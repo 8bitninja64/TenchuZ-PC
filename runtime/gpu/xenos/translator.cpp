@@ -631,10 +631,13 @@ struct Emitter {
 
     std::string execCondition(const CfInstruction& cf) {
         switch (cf.opcode()) {
+        // COND_EXEC_PRED_CLEAN is a cexec on a bool constant too, despite its name (Xenia's
+        // ucode.h: "This is cexec with a bool constant ..., not a kCondExecPred"). Testing the
+        // predicate instead skipped Tenchu Z's shadow receivers (g_bShadowEnable is b0).
         case CfOpcode::CondExec: case CfOpcode::CondExecEnd:
+        case CfOpcode::CondExecPredClean: case CfOpcode::CondExecPredCleanEnd:
             return std::string(cf.condition() ? "" : "!") + "BoolConstant(" + std::to_string(cf.boolAddress()) + ")";
         case CfOpcode::CondPredExec: case CfOpcode::CondPredExecEnd:
-        case CfOpcode::CondExecPredClean: case CfOpcode::CondExecPredCleanEnd:
             return cf.condition() ? "p" : "!p";
         default:
             return "";

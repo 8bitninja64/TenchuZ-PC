@@ -496,7 +496,8 @@ ID3D11ShaderResourceView* PostEffects::processScene(ID3D11Texture2D* scene, ID3D
     bool withOcclusion = camera != nullptr;
     if (withOcclusion) {
         depth->GetDesc(&depthDesc);
-        withOcclusion = depthDesc.Format == DXGI_FORMAT_R32_FLOAT && depthDesc.Width == sceneDesc.Width &&
+        // Resolved depth is R32G32 (x: the k_24_8 reading these passes use, y: k_24_8_FLOAT).
+        withOcclusion = depthDesc.Format == DXGI_FORMAT_R32G32_FLOAT && depthDesc.Width == sceneDesc.Width &&
                         depthDesc.Height == sceneDesc.Height;
     }
     if (occlusion && !withOcclusion) {

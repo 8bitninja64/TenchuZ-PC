@@ -84,10 +84,12 @@ float4 ps(float4 position : SV_Position) : SV_Target {
 }
 )";
 
-// Depth resolve: the first sample's depth becomes an R32_FLOAT texel, as k_24_8
-// textures sample on the GPU. MULTISAMPLED selects the source type. Float depth
-// buffers (D24FS8) hold 20e4 floats in EDRAM; those bits are what a k_24_8 fetch
-// returns as unorm, so they are re-encoded (`swap` carries that flag here).
+// Depth resolve: the first sample's depth becomes an R32G32_FLOAT texel holding the two
+// ways the GPU reads the 24 depth bits that a resolve copies out of EDRAM: x as a k_24_8
+// fetch returns them (unorm), y as a k_24_8_FLOAT fetch returns them (a 20e4 float).
+// bindTextures selects the channel by the fetch format. MULTISAMPLED selects the source
+// type. Float depth buffers (D24FS8) hold 20e4 floats in EDRAM (`swap` carries that flag
+// here), unorm ones (D24S8) 24-bit integers.
 const char* kDepthCopyShader = R"(
 #ifdef MULTISAMPLED
 Texture2DMS<float> source : register(t0);
@@ -95,7 +97,7 @@ Texture2DMS<float> source : register(t0);
 Texture2D<float> source : register(t0);
 #endif
 cbuffer Copy : register(b0) { int2 sourceOrigin; int2 destOrigin; uint swap; uint3 unused; };
-float Float20e4AsUnorm(float value) {
+uint Float20e4Bits(float value) {
     uint bits = asuint(saturate(value));
     if (bits < 0x38800000u) {  // below the smallest normal 20e4 exponent
         uint shift = 113u - (bits >> 23);
@@ -103,8 +105,12 @@ float Float20e4AsUnorm(float value) {
     } else {
         bits += 0xC8000000u;  // rebias the exponent from 127 to 15
     }
-    uint encoded = ((bits + 3u + ((bits >> 3) & 1u)) >> 3) & 0xFFFFFFu;
-    return float(encoded) / 16777215.0;
+    return ((bits + 3u + ((bits >> 3) & 1u)) >> 3) & 0xFFFFFFu;
+}
+float Float20e4Value(uint bits) {
+    uint exponent = bits >> 20, mantissa = bits & 0xFFFFFu;
+    if (exponent == 0u) return float(mantissa) * exp2(-34.0);  // denormal: exact in float32
+    return asfloat(((exponent + 112u) << 23) | (mantissa << 3));
 }
 float4 ps(float4 position : SV_Position) : SV_Target {
     int2 coord = int2(position.xy) - destOrigin + sourceOrigin;
@@ -113,9 +119,12 @@ float4 ps(float4 position : SV_Position) : SV_Target {
 #else
     float depth = source.Load(int3(coord, 0));
 #endif
-    return (swap ? Float20e4AsUnorm(depth) : depth).xxxx;
+    uint bits = swap ? Float20e4Bits(depth) : uint(round(saturate(depth) * 16777215.0));
+    float asUnorm = swap ? float(bits) / 16777215.0 : depth;
+    return float4(asUnorm, Float20e4Value(bits), 0.0, 0.0);
 }
 )";
+constexpr DXGI_FORMAT kResolvedDepthFormat = DXGI_FORMAT_R32G32_FLOAT;
 
 // Expands Xenos rectangle lists: three corners in, the fourth extrapolated opposite
 // the right-angle corner.
@@ -794,7 +803,23 @@ struct XenosBackend::Impl {
         uint32_t guestSize = 0;  // bytes covered in guest memory (tiled, 4 bytes per pixel)
         ID3D11RenderTargetView* target = nullptr;
         bool swapped = false;    // red and blue exchanged (RB_COPY_DEST_INFO bit 24)
+        bool depth = false;      // a depth resolve (kResolvedDepthFormat: x k_24_8, y k_24_8_FLOAT)
     };
+
+    // The swizzle a fetch applies to a depth resolve. The texture's x is the k_24_8 reading and
+    // y the k_24_8_FLOAT one; the GPU returns one depth value, so selector X picks the fetch
+    // format's channel and Y reads 0, as it did from the single-channel copy before.
+    static uint32_t depthResolveSwizzle(uint32_t swizzle, uint32_t fetchFormat) {
+        constexpr uint32_t kFloat24 = 23;  // k_24_8_FLOAT (k_24_8 is 22)
+        uint32_t result = 0;
+        for (uint32_t i = 0; i < 4; ++i) {
+            uint32_t select = (swizzle >> (i * 3)) & 7;
+            if (select == 1) select = 4;  // constant 0
+            else if (select == 0 && fetchFormat == kFloat24) select = 1;
+            result |= select << (i * 3);
+        }
+        return result;
+    }
     std::map<uint32_t, ResolvedTexture> resolved;  // by physical base address
 
     void discardResolved(std::map<uint32_t, ResolvedTexture>::iterator it) {
@@ -1136,9 +1161,11 @@ struct XenosBackend::Impl {
             auto it = resolved.find(fetch.baseAddress() & 0x1FFFFFFF);
             if (validResolved(it)) {
                 if (traceFrame())
-                    logf("[draw]   texture %u uses resolved %08X (%ux%u; fetch %ux%u)", uint32_t(slot), it->first,
-                         it->second.width, it->second.height, fetch.width(), fetch.height());
+                    logf("[draw]   texture %u uses resolved %08X (%ux%u; fetch %ux%u format %u swizzle %03X)",
+                         uint32_t(slot), it->first, it->second.width, it->second.height, fetch.width(), fetch.height(),
+                         fetch.format(), fetch.swizzle());
                 views[slot] = it->second.view;
+                if (it->second.depth) shared.textureSwizzle[slot] = depthResolveSwizzle(fetch.swizzle(), fetch.format());
                 shared.textureScale[slot][0] = float(fetch.width()) / float((std::max)(1u, it->second.width));
                 shared.textureScale[slot][1] = float(fetch.height()) / float((std::max)(1u, it->second.height));
                 continue;
@@ -1177,7 +1204,7 @@ struct XenosBackend::Impl {
         }
         ResolvedTexture* scene = sceneSlot >= 0 ? resolvedBinding(info, UINT(sceneSlot)) : nullptr;
         ResolvedTexture* depth = depthSlot >= 0 ? resolvedBinding(info, UINT(depthSlot)) : nullptr;
-        if (!scene || !depth || views[sceneSlot] != scene->view) {
+        if (!scene || !depth || !depth->depth || views[sceneSlot] != scene->view) {
             postEffects.skipped("the composite does not read a resolved scene and depth");
             return;
         }
@@ -1214,7 +1241,7 @@ struct XenosBackend::Impl {
         UINT width = 0, height = 0;
         for (UINT slot = 0; slot < count; ++slot)
             if (ResolvedTexture* texture = resolvedBinding(info, slot)) {
-                if (texture->format == DXGI_FORMAT_R32_FLOAT) depth = true;
+                if (texture->depth) depth = true;
                 else if (texture->format == DXGI_FORMAT_R8G8B8A8_UNORM) color = true;
                 else continue;
                 if (width && (texture->width != width || texture->height != height)) return;
@@ -1885,7 +1912,7 @@ struct XenosBackend::Impl {
             source = renderTarget(info & 0xFFF, pitch, (info >> 16) & 1, samples, true);
         }
         const bool depthSource = sourceSelect == 4;
-        const DXGI_FORMAT destFormat = !source ? DXGI_FORMAT_UNKNOWN : depthSource ? DXGI_FORMAT_R32_FLOAT : source->format;
+        const DXGI_FORMAT destFormat = !source ? DXGI_FORMAT_UNKNOWN : depthSource ? kResolvedDepthFormat : source->format;
         TZ_TRACE("resolve", "[d3d11] resolve src %u verts %.1f,%.1f-%.1f,%.1f wo %08X mode %08X surf %08X dinfo %08X",
                  sourceSelect, minX, minY, maxX, maxY, windowOffset, reg(reg::PA_SU_SC_MODE_CNTL), surfaceInfo,
                  reg(reg::RB_DEPTH_INFO));
@@ -1924,13 +1951,22 @@ struct XenosBackend::Impl {
                 target = resolvedTexture(destination, destWidth, destHeight, destFormat);
                 destX = destY = 0;
             }
+            // The copy lands at the rectangle's position (after the window offset) relative to
+            // the destination address, as in Xenia's GetResolveInfo. D3D's tiled resolves start
+            // at 0 with the tile's position in the address; a later tile's resolve issued while
+            // an earlier tile is in EDRAM (shadow maps wider than EDRAM) starts further right.
+            destX += UINT(rect.left);
+            destY += UINT(rect.top);
             textures.invalidate(base);
             TZ_TRACE("resolve", "[d3d11]   into %08X at %u,%u (%ux%u)", base, destX, destY, target ? target->width : 0,
                      target ? target->height : 0);
+            // Clip the copy to the destination texture (the clear below keeps the EDRAM rectangle).
+            D3D11_RECT copy = rect;
             if (target) {
-                // Clip the copy to the destination texture.
-                rect.right = (std::min)(rect.right, LONG(rect.left + (target->width - (std::min)(destX, target->width))));
-                rect.bottom = (std::min)(rect.bottom, LONG(rect.top + (target->height - (std::min)(destY, target->height))));
+                copy.right = (std::min)(copy.right, LONG(copy.left + (target->width - (std::min)(destX, target->width))));
+                copy.bottom = (std::min)(copy.bottom, LONG(copy.top + (target->height - (std::min)(destY, target->height))));
+            }
+            if (target && copy.right > copy.left && copy.bottom > copy.top) {
                 // Multisampled targets are averaged first; the copy shader then
                 // places the rectangle and applies the red/blue swap.
                 ID3D11Texture2D* single = nullptr;
@@ -1946,14 +1982,14 @@ struct XenosBackend::Impl {
                 watchResolved(base, *target);
                 const bool swap = !depthSource && ((reg(reg::RB_COPY_DEST_INFO) >> 24) & 1);
                 const bool float24 = depthSource && ((reg(reg::RB_DEPTH_INFO) >> 16) & 1);
-                const int32_t constants[8] = {int32_t(scaled(rect.left)), int32_t(scaled(rect.top)),
+                const int32_t constants[8] = {int32_t(scaled(copy.left)), int32_t(scaled(copy.top)),
                                               int32_t(scaled(UINT(destX))), int32_t(scaled(UINT(destY))),
                                               swap || float24 ? 1 : 0, 0, 0, 0};
                 writeBuffer(copyConstants, constants, sizeof(constants));
                 context->OMSetRenderTargets(1, &target->target, nullptr);
                 const D3D11_VIEWPORT viewport{float(scaled(UINT(destX))), float(scaled(UINT(destY))),
-                                              float(scaled(rect.right) - scaled(rect.left)),
-                                              float(scaled(rect.bottom) - scaled(rect.top)), 0, 1};
+                                              float(scaled(copy.right) - scaled(copy.left)),
+                                              float(scaled(copy.bottom) - scaled(copy.top)), 0, 1};
                 context->RSSetViewports(1, &viewport);
                 context->RSSetState(nullptr);
                 context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
@@ -1969,6 +2005,7 @@ struct XenosBackend::Impl {
                 ID3D11ShaderResourceView* none = nullptr;
                 context->PSSetShaderResources(0, 1, &none);
                 target->swapped = swap;
+                target->depth = depthSource;
                 if (dumpFrame() && single) {
                     CreateDirectoryA("build/resolved", nullptr);
                     char path[96];
@@ -2006,11 +2043,14 @@ struct XenosBackend::Impl {
         }
     }
 
-    // Saves an RGBA8 texture as a 32-bit BMP (debugging).
-    void saveTexture(ID3D11Texture2D* texture, const char* path) {
+    // Saves an RGBA8 texture as a 32-bit BMP (debugging). Resolved depth is saved as gray (its
+    // k_24_8 reading), stretched from its smallest to its largest value; the range is logged.
+    void saveTexture(ID3D11Texture2D* texture, const char* path, bool depthResolve = false) {
         D3D11_TEXTURE2D_DESC desc{};
         texture->GetDesc(&desc);
-        if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.SampleDesc.Count != 1) return;
+        const bool depth = depthResolve && desc.Format == kResolvedDepthFormat;
+        const UINT depthStride = 2;  // floats per texel: x = k_24_8, y = k_24_8_FLOAT
+        if ((desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM && !depth) || desc.SampleDesc.Count != 1) return;
         desc.Usage = D3D11_USAGE_STAGING;
         desc.BindFlags = 0;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -2034,8 +2074,31 @@ struct XenosBackend::Impl {
                 fwrite(&file, sizeof(file), 1, out);
                 fwrite(&info, sizeof(info), 1, out);
                 std::vector<uint8_t> row(desc.Width * 4);
+                float low = 1e30f, high = -1e30f;
+                if (depth) {
+                    for (UINT y = 0; y < desc.Height; ++y) {
+                        const float* values = reinterpret_cast<const float*>(static_cast<const uint8_t*>(mapped.pData) +
+                                                                             size_t(y) * mapped.RowPitch);
+                        for (UINT x = 0; x < desc.Width; ++x) {
+                            low = (std::min)(low, values[x * depthStride]);
+                            high = (std::max)(high, values[x * depthStride]);
+                        }
+                    }
+                    logf("[dump] %s depth %.7f..%.7f", path, low, high);
+                }
                 for (UINT y = desc.Height; y-- > 0;) {
                     const uint8_t* source = static_cast<const uint8_t*>(mapped.pData) + size_t(y) * mapped.RowPitch;
+                    if (depth) {
+                        const float* values = reinterpret_cast<const float*>(source);
+                        for (UINT x = 0; x < desc.Width; ++x) {
+                            const float unit = high > low ? (values[x * depthStride] - low) / (high - low) : 0.0f;
+                            const uint8_t gray = uint8_t(std::lround(unit * 255.0f));
+                            row[x * 4 + 0] = row[x * 4 + 1] = row[x * 4 + 2] = gray;
+                            row[x * 4 + 3] = 255;
+                        }
+                        fwrite(row.data(), 1, row.size(), out);
+                        continue;
+                    }
                     for (UINT x = 0; x < desc.Width; ++x) {
                         row[x * 4 + 0] = source[x * 4 + 2];
                         row[x * 4 + 1] = source[x * 4 + 1];
@@ -2108,7 +2171,7 @@ struct XenosBackend::Impl {
             for (const auto& [address, entry] : resolved) {
                 char path[96];
                 snprintf(path, sizeof(path), "build/resolved/%08X_%ux%u.bmp", address, entry.width, entry.height);
-                if (entry.texture) saveTexture(entry.texture, path);
+                if (entry.texture) saveTexture(entry.texture, path, entry.depth);
             }
         }
         // The scene before the HUD, when this frame had a composite of the front buffer's size.

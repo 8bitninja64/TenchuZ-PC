@@ -9,10 +9,12 @@ $scratch = Join-Path $root ('build/regressions-' + [guid]::NewGuid().ToString('N
 function Check-Exit([string]$step) {
   if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)." }
 }
-foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language', 'release_layout', 'resolve_watch', 'network') {
+foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language', 'release_layout', 'resolve_watch', 'network',
+                  'shader_control') {
   $sources = @("tools/test_$test.cpp")
   $includes = @('/Iruntime')
   if ($test -in @('language', 'animation_timing')) { $sources += 'runtime/host/settings.cpp' }
+  if ($test -eq 'shader_control') { $sources += 'runtime/gpu/xenos/translator.cpp', 'runtime/gpu/xenos/ucode.cpp' }
   if ($test -in @('resolve_watch', 'network')) {
     $sources += 'runtime/kernel/memory.cpp', 'runtime/kernel/fault.cpp'
     $includes += "/I$root/../_Tools/XenonRecomp-tenchu/thirdparty/simde"
@@ -28,6 +30,8 @@ foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language
 Check-Exit 'Frame timing'
 & "$scratch/test_animation_timing.exe"
 Check-Exit 'Animation timing'
+& "$scratch/test_shader_control.exe"
+Check-Exit 'Shader control flow'
 & "$scratch/test_resolve_watch.exe"
 Check-Exit 'Resolve write watching'
 & "$scratch/test_network.exe"

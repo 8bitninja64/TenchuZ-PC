@@ -414,3 +414,27 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   ../_Tools/XenonRecomp (also used by the Lollipop Chainsaw port) carries a manual float16_2 edit
   that duplicates xenonrecomp-system-link-half.patch, so it no longer compiles with Tenchu's
   series ("case value '3' already used").
+
+## Character shadows (2026-11-28, issue #11)
+- Shadow map: a 1024x1024 D24FS8 depth target rendered from the shadow light in two 512-wide
+  passes (window offset 0 / -512 into a 560-pitch EDRAM surface), resolved (src 4) into one
+  texture at 063F0000 in mission 1. Receivers (K2XMesh/K2XSkinMesh, e.g. ps 85EE37AF86486514)
+  read it as g_ZbufferSamp = fetch constant 8, format 23 (k_24_8_FLOAT), with a 13-tap filter.
+  The effect parameters and their registers are in DATA/*.FXO (raw D3D constant tables,
+  header 0x1C, no CTAB magic): g_bShadowEnable = PS bool b0 (BoolConstant(128) in the
+  microcode), g_bImpactLightFlag = c10, g_vImpactLightRange = c8 (500).
+- Cause 1: control-flow opcode 13/14 (COND_EXEC_PRED_CLEAN) tests a bool constant like
+  COND_EXEC (Xenia ucode.h), not the predicate. The translator tested p, so the shadow blocks
+  ran only when a stale predicate happened to be set: never. tools/test_shader_control.cpp.
+- Cause 2: depth resolves were stored as the k_24_8 reading (20e4 bits as unorm). A
+  k_24_8_FLOAT fetch returns the 20e4 value itself. Depth resolves are now R32G32_FLOAT
+  (x k_24_8, y k_24_8_FLOAT; ResolvedTexture::depth) and bindTextures remaps the fetch
+  swizzle by format (depthResolveSwizzle). The scene composite still reads x.
+- Resolves land at the rectangle's position after the window offset (Xenia GetResolveInfo):
+  the shadow map's second-tile resolve during the first pass used to overwrite 48 columns of
+  the left half. Copies clipped to nothing are skipped; clears keep the EDRAM rectangle.
+- Debug aids: dumpframe saves depth resolves as gray (range logged as [dump]); traceframe
+  logs fetch format and swizzle of resolved textures. build/live/shadow_m1.py (mission 1
+  frame capture) and shadow_run.sh (runs around, screenshots after each move).
+- Cost: the shadows are real work again. RTX 3070: no measurable change (168 -> 176 fps,
+  noise). Intel UHD: 29 -> 22-25 fps at msaa 2 (MSAA off gains more than that back).
