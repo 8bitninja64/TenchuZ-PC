@@ -68,6 +68,9 @@ sharpening = 0
 ; At resolution_scale 2 and above, bloom samples the scene averaged to 720p like the
 ; original, instead of sparkling on small highlights.
 stable_bloom = true
+; The game's depth of field: distant scenery is slightly blurred, as on the Xbox 360.
+; false keeps the whole scene sharp.
+depth_of_field = true
 ; Multisample anti-aliasing of the 3D scene: 1 (off: fastest, for integrated graphics),
 ; 2 (the original), 4 or 8 samples. Applied at the next start; more samples need more video
 ; memory (at most 4 from resolution_scale 3).
@@ -184,6 +187,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "indirect_light") settings.indirectLight = parseBool(value);
             else if (key == "sharpening") settings.sharpening = std::clamp(std::stoi(value), 0, 100);
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
+            else if (key == "depth_of_field") settings.depthOfField = parseBool(value);
             else if (key == "msaa") {
                 const int samples = std::stoi(value);
                 settings.msaa = samples >= 8 ? 8 : samples >= 4 ? 4 : samples >= 2 ? 2 : 1;
@@ -344,6 +348,7 @@ void saveSettings() {
         {"graphics", "indirect_light", text(s.indirectLight)},
         {"graphics", "sharpening", std::to_string(s.sharpening)},
         {"graphics", "stable_bloom", text(s.stableBloom)},
+        {"graphics", "depth_of_field", text(s.depthOfField)},
         {"graphics", "msaa", std::to_string(s.msaa)},
         {"audio", "volume", std::to_string(s.volume)},
         {"audio", "mute", text(s.mute)},

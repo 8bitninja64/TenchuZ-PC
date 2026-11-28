@@ -474,6 +474,7 @@ struct XenosBackend::Impl {
     struct CompiledShader {
         ID3D11VertexShader* vertex = nullptr;
         ID3D11PixelShader* pixel = nullptr;
+        ID3D11PixelShader* pixelNoDepthOfField = nullptr;  // the scene composite without depth of field
         ID3D11GeometryShader* streamOut = nullptr;  // TENCHU_PROBE_VS: captures SV_Position + t0
         xenos::ShaderInfo info;
         bool failed = false;
@@ -564,6 +565,49 @@ struct XenosBackend::Impl {
 
     // Translates and compiles one shader into entry (any thread: the D3D11 device
     // is thread-safe for resource creation).
+    // Compiles HLSL, or loads its bytecode from the disk cache. Compiled bytecode is keyed by
+    // the source, profile and flags, so a translator change never reuses stale code.
+    ID3DBlob* compileCached(const std::string& hlsl, const char* profile, UINT flags, uint64_t hash, bool pixel,
+                            ID3DBlob** errorsOut) {
+        ID3DBlob* code = nullptr;
+        ID3DBlob*& errors = *errorsOut;
+        uint64_t sourceHash = 1469598103934665603ull;
+        for (const char c : hlsl) sourceHash = (sourceHash ^ uint8_t(c)) * 1099511628211ull;
+        sourceHash = (sourceHash ^ flags) * 1099511628211ull;
+        char cacheName[64];
+        snprintf(cacheName, sizeof(cacheName), "%s_%016llX.dxbc", profile, (unsigned long long)sourceHash);
+        const auto cachePath = shaderCacheDirectory() / cacheName;
+        if (std::FILE* file = _wfopen(cachePath.c_str(), L"rb")) {
+            std::fseek(file, 0, SEEK_END);
+            const long size = std::ftell(file);
+            std::fseek(file, 0, SEEK_SET);
+            if (size > 0 && SUCCEEDED(D3DCreateBlob(size_t(size), &code)) &&
+                std::fread(code->GetBufferPointer(), 1, size_t(size), file) != size_t(size))
+                release(code);
+            std::fclose(file);
+        }
+        TZ_TRACE("compile", "[d3d11] %s %s shader %016llX (%zu cached)", code ? "loading" : "compiling",
+                 pixel ? "pixel" : "vertex", (unsigned long long)hash, size_t(0));
+        const auto compileStart = std::chrono::steady_clock::now();
+        struct CompileTimer {
+            std::chrono::steady_clock::time_point start;
+            uint64_t hash;
+            ~CompileTimer() {
+                TZ_TRACE("compile", "[d3d11] shader %016llX ready in %.0f ms", (unsigned long long)hash,
+                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+            }
+        } compileTimer{compileStart, hash};
+        if (!code &&
+            SUCCEEDED(D3DCompile(hlsl.data(), hlsl.size(), nullptr, nullptr, nullptr, "main",
+                                 profile, flags, 0, &code, &errors))) {
+            if (std::FILE* file = _wfopen(cachePath.c_str(), L"wb")) {
+                std::fwrite(code->GetBufferPointer(), 1, code->GetBufferSize(), file);
+                std::fclose(file);
+            }
+        }
+        return code;
+    }
+
     void build(uint64_t hash, xenos::ShaderType type, const std::vector<uint32_t>& words, CompiledShader& entry) {
         auto translated = xenos::translate(xenos::decode(type, words));
         entry.info = translated.info;
@@ -611,42 +655,7 @@ struct XenosBackend::Impl {
                          : optimization == 1 ? D3DCOMPILE_OPTIMIZATION_LEVEL1
                          : optimization == 2 ? D3DCOMPILE_OPTIMIZATION_LEVEL2
                                              : D3DCOMPILE_OPTIMIZATION_LEVEL3;
-        // Compiled bytecode is cached on disk, keyed by the translated source, profile and
-        // flags, so a translator change never reuses stale code.
-        uint64_t sourceHash = 1469598103934665603ull;
-        for (const char c : translated.hlsl) sourceHash = (sourceHash ^ uint8_t(c)) * 1099511628211ull;
-        sourceHash = (sourceHash ^ flags) * 1099511628211ull;
-        char cacheName[64];
-        snprintf(cacheName, sizeof(cacheName), "%s_%016llX.dxbc", profile, (unsigned long long)sourceHash);
-        const auto cachePath = shaderCacheDirectory() / cacheName;
-        if (std::FILE* file = _wfopen(cachePath.c_str(), L"rb")) {
-            std::fseek(file, 0, SEEK_END);
-            const long size = std::ftell(file);
-            std::fseek(file, 0, SEEK_SET);
-            if (size > 0 && SUCCEEDED(D3DCreateBlob(size_t(size), &code)) &&
-                std::fread(code->GetBufferPointer(), 1, size_t(size), file) != size_t(size))
-                release(code);
-            std::fclose(file);
-        }
-        TZ_TRACE("compile", "[d3d11] %s %s shader %016llX (%zu cached)", code ? "loading" : "compiling",
-                 pixel ? "pixel" : "vertex", (unsigned long long)hash, size_t(0));
-        const auto compileStart = std::chrono::steady_clock::now();
-        struct CompileTimer {
-            std::chrono::steady_clock::time_point start;
-            uint64_t hash;
-            ~CompileTimer() {
-                TZ_TRACE("compile", "[d3d11] shader %016llX ready in %.0f ms", (unsigned long long)hash,
-                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-            }
-        } compileTimer{compileStart, hash};
-        if (!code &&
-            SUCCEEDED(D3DCompile(translated.hlsl.data(), translated.hlsl.size(), nullptr, nullptr, nullptr, "main",
-                                 profile, flags, 0, &code, &errors))) {
-            if (std::FILE* file = _wfopen(cachePath.c_str(), L"wb")) {
-                std::fwrite(code->GetBufferPointer(), 1, code->GetBufferSize(), file);
-                std::fclose(file);
-            }
-        }
+        code = compileCached(translated.hlsl, profile, flags, hash, pixel, &errors);
         if (!code) {
             logf("[d3d11] shader %016llX failed to compile: %s", (unsigned long long)hash,
                  errors ? static_cast<const char*>(errors->GetBufferPointer()) : "");
@@ -666,6 +675,31 @@ struct XenosBackend::Impl {
         }
         release(code);
         release(errors);
+        // The scene composite without its depth of field ([graphics] depth_of_field = false):
+        // it blends a blurred copy of the scene with the sharp one by a depth-based factor,
+        // saturate((depth - c4.x)^2 * c255.x * c5.x); this variant forces the factor to sharp.
+        // Bloom and the rest of the composite are unchanged.
+        if (pixel && hash == kSceneCompositeShader && entry.pixel) {
+            static const std::string kFactor =
+                "        float4 v = XMul((r[0]).xxxx, (c[5]).xxxx);\n        v = saturate(v);\n";
+            const size_t at = translated.hlsl.find(kFactor);
+            if (at == std::string::npos || translated.hlsl.find(kFactor, at + 1) != std::string::npos) {
+                logf("[d3d11] scene composite: depth of field factor not found; depth_of_field = false has no effect");
+            } else {
+                std::string sharp = translated.hlsl;
+                sharp.insert(at + kFactor.size(), "        v = 1.0;  // depth of field off\n");
+                ID3DBlob* sharpErrors = nullptr;
+                ID3DBlob* sharpCode = compileCached(sharp, profile, flags, hash, pixel, &sharpErrors);
+                if (sharpCode)
+                    device->CreatePixelShader(sharpCode->GetBufferPointer(), sharpCode->GetBufferSize(), nullptr,
+                                              &entry.pixelNoDepthOfField);
+                else
+                    logf("[d3d11] scene composite without depth of field failed to compile: %s",
+                         sharpErrors ? static_cast<const char*>(sharpErrors->GetBufferPointer()) : "");
+                release(sharpCode);
+                release(sharpErrors);
+            }
+        }
     }
 
     // ---- Resolution scaling ----------------------------------------------------------
@@ -1701,6 +1735,8 @@ struct XenosBackend::Impl {
             static const bool flatAll = traceEnabled("flat");
             const bool flat = flatAll || int(primitive) == flatPrimitive;
             ID3D11PixelShader* pixel = flat ? flatShader : ps->pixel;
+            if (!flat && psHash == kSceneCompositeShader && ps->pixelNoDepthOfField && !host::settings().depthOfField)
+                pixel = ps->pixelNoDepthOfField;
             if (!bound.valid || pixel != bound.pixel) {
                 context->PSSetShader(pixel, nullptr, 0);
                 bound.pixel = pixel;

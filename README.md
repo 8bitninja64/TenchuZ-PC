@@ -23,7 +23,7 @@ hideout and missions with D3D11 rendering at the original 30 fps.
 | Audio | XAudio2 output (Linux: SDL3); XMA decoder hardware emulated with FFmpeg |
 | Movies | the game's own WMV player, real time |
 | Input | any controller via SDL3 (Xbox, PlayStation, Switch, 8BitDo...), keyboard and mouse (rebindable) |
-| Modern features | 60 fps and higher, resolution scaling up to 4x (4K = scale 3), borderless fullscreen, HDR10, ambient occlusion, sharpening, MSAA up to 8x |
+| Modern features | 60 fps and higher, resolution scaling up to 4x (4K = scale 3), borderless fullscreen, HDR10, ambient occlusion, sharpening, MSAA up to 8x, optional depth of field |
 
 **Experimental multiplayer** is included since v0.3.7: System Link over a LAN, or
 online play through a private VPN. Start it with `Multiplayer.cmd` (Windows) or

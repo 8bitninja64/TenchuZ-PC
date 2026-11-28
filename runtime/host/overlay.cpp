@@ -443,6 +443,8 @@ bool drawGraphics(Settings& st) {
     changed |= ImGui::SliderInt("Sharpening", &st.sharpening, 0, 100, st.sharpening ? "%d%%" : "Off");
     changed |= ImGui::Checkbox("Stable bloom", &st.stableBloom);
     ImGui::TextDisabled("Above 720p internal resolution: bloom from the original footprint, no sparkle.");
+    changed |= ImGui::Checkbox("Depth of field", &st.depthOfField);
+    ImGui::TextDisabled("The original blurs distant scenery slightly; off keeps everything sharp.");
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextDisabled("Applied on the next start:");

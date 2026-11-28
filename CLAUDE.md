@@ -438,3 +438,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   frame capture) and shadow_run.sh (runs around, screenshots after each move).
 - Cost: the shadows are real work again. RTX 3070: no measurable change (168 -> 176 fps,
   noise). Intel UHD: 29 -> 22-25 fps at msaa 2 (MSAA off gains more than that back).
+- Depth of field: the scene composite (ps 7582CB38B8D839B4) reads the scene depth resolve as
+  k_24_8_FLOAT too, so before #11 its depth of field got the wrong reading and barely blurred.
+  Now it softens distant scenery like the original (far gate edge energy at scale 3: 2.13 -> 1.76).
+  [graphics] depth_of_field = false (F1/Esc > Graphics) binds a variant of that shader whose blend
+  factor saturate((depth - c4.x)^2 * c255.x * c5.x) is forced to sharp (CompiledShader::
+  pixelNoDepthOfField, built from the translated HLSL; bloom unchanged; far gate back to 2.12).
+  The scene depth resolve needs both readings (composite k_24_8_FLOAT, our ambient occlusion
+  k_24_8): keep depth resolves R32G32. A single-channel variant with lazy conversion was tried
+  and dropped for that reason.
+- Test runs: build/live scripts force fullscreen=false and a 1280x720 window whatever the player's
+  TenchuZ.ini says, and restore the file afterwards.
