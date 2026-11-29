@@ -4,6 +4,7 @@
 #include "gpu/d3d11/post_effects.h"
 #include "kernel/kernel.h"
 #include "kernel/control.h"
+#include "host/overlay.h"
 #include "host/settings.h"
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
@@ -1577,6 +1578,7 @@ struct XenosBackend::Impl {
         }
         if (ps && psHash == kSceneCompositeShader) {
             if (postEffects.enabled()) substituteCompositeScene(ps->info, pixelViews, pixelViewCount);
+            noteSceneDepth(ps->info, pixelViewCount);
         } else if (ps && psHash == kBloomShrinkShader) {
             if (renderScale >= 2 && host::settings().stableBloom)
                 substituteBloomSource(ps->info, pixelViews, pixelViewCount);
@@ -1862,7 +1864,10 @@ struct XenosBackend::Impl {
             release(target);
         }
         context->Draw(UINT(vertexCount), 0);
-        if (psHash == kSceneCompositeShader && renderer.hdrOutput()) copySceneOnly(*firstTarget, hostScissor);
+        // The scene before the HUD: for HDR, color grading, and while the menu is open (the Color
+        // page grades the paused frame live).
+        if (psHash == kSceneCompositeShader && (renderer.wantsSceneOnly() || host::overlay::isOpen()))
+            copySceneOnly(*firstTarget, hostScissor);
         addTime(hostTime[5], drawStart);
         if (statistics) {
             context->End(statistics);
@@ -2154,6 +2159,22 @@ struct XenosBackend::Impl {
     // A copy of the composite's target taken before the HUD is drawn over it: the present
     // expands the highlights only where the front buffer still matches it, so the HUD,
     // menus and movies (no composite) stay at paper white.
+    // The scene composite's depth resolve (fetch constant 3), for the color grading's haze.
+    ID3D11ShaderResourceView* sceneDepthView = nullptr;
+    uint64_t sceneDepthFrame = ~0ull;
+    void noteSceneDepth(const xenos::ShaderInfo& info, UINT count) {
+        if (host::settings().haze <= 0 && !host::overlay::isOpen()) return;  // open: haze may be turned on
+        for (UINT slot = 0; slot < count; ++slot) {
+            if (info.textures[slot].fetchConstant != 3) continue;
+            ResolvedTexture* depth = resolvedBinding(info, slot);
+            if (!depth || !depth->depth || !depth->view) return;
+            depth->view->AddRef();
+            release(sceneDepthView);
+            sceneDepthView = depth->view;
+            sceneDepthFrame = frames;
+            return;
+        }
+    }
     ID3D11Texture2D* sceneOnly = nullptr;
     ID3D11ShaderResourceView* sceneOnlyView = nullptr;
     uint64_t sceneOnlyFrame = ~0ull;
@@ -2218,9 +2239,16 @@ struct XenosBackend::Impl {
             if (desc.Width == scaled(UINT(it->second.width)) && desc.Height == scaled(UINT(it->second.height)))
                 scene = sceneOnlyView;
         }
+        // The haze's depth: this frame's composite depth and camera (same size as the scene).
+        SceneDepth depth;
+        if (scene && sceneDepthView && sceneDepthFrame == frames) {
+            if (const Projection* camera = postEffects.cameraProjection()) {
+                depth = {sceneDepthView, camera->a, camera->b, camera->zScale, camera->zOffset};
+            }
+        }
         const auto presentStart = stamp();
         renderer.present(it != resolved.end() ? it->second.view : nullptr,
-                         it != resolved.end() && it->second.swapped, scene);
+                         it != resolved.end() && it->second.swapped, scene, depth.view ? &depth : nullptr);
         TZ_TRACE("swap", "[d3d11] swap %llu %08X (%s), tiles %u/%u, resolves %u, %llu draws, dropped %llu/%llu/%llu/%llu/%llu/%llu/%llu",
                  (unsigned long long)frames, frontBuffer, it != resolved.end() ? "resolved" : "missing", tileDraws[0],
                  tileDraws[1], resolves, (unsigned long long)draws,

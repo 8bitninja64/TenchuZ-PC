@@ -449,3 +449,28 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   and dropped for that reason.
 - Test runs: build/live scripts force fullscreen=false and a 1280x720 window whatever the player's
   TenchuZ.ini says, and restore the file afterwards.
+
+## Color & lighting (2026-11-29)
+- F1/Esc > Color ([color] in TenchuZ.ini): exposure, temperature, tint, contrast, saturation,
+  vibrance, atmospheric haze (strength, distance, color) and presets (Original, Moonlit night,
+  Warm lanterns, Vivid; overlay.cpp kColorPresets). host::colorGradingActive() is false at the
+  neutral defaults, and then nothing changes: no scene copy, the plain blit.
+- Graded at presentation (renderer.cpp kBlitShader psGraded), not mid-frame: the F1 menu
+  re-presents the paused frame, so slider changes show at once. Only pixels that still match
+  the copy of the composite's target taken before the HUD (sceneOnly, the HDR mask's test) are
+  graded: HUD, menus and movies keep their colors. Linear light: white balance and exposure,
+  haze, contrast around mid grey on luminance, saturation and vibrance; alpha = scene mask (HDR).
+- Haze distance: the composite's depth resolve (fetch constant 3, y = k_24_8_FLOAT reading)
+  and the voted camera projection (PostEffects::cameraProjection; wantsProjection is on while
+  haze > 0), handed to present as SceneDepth (held for presentAgain). The sky gets full haze.
+- Live preview from neutral settings: the scene copy is also taken while the menu is open, and
+  VdSwap lets the game finish one more frame after each opening before it pauses (controls are
+  already neutral; overlay::openings), so the paused frame has its copy; notePauseEnded re-arms
+  takePause for the resume. The haze's depth and camera are noted while the menu is open too.
+- Cost (mission 1, unlimited): RTX 3070 at scale 3, neutral 171/165 fps, Moonlit night 161/155
+  (~0.37 ms: the 4K scene copy); Intel UHD at scale 1, 26.6/26.9 -> 26.2/26.3 (~1.5%).
+  Neutral settings cost nothing (no copy, plain blit).
+- Testing: control-file 'set <section> <key> <value>' changes a setting for the run; 'shot' also
+  takes the paused frame under the menu (captured before the menu is drawn).
+- build/live/shadow_m1.py and perf_m1.py add [color]/depth_of_field keys missing from the
+  player's TenchuZ.ini for a run (and restore the file).

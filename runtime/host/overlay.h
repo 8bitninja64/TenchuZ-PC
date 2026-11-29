@@ -22,6 +22,10 @@ bool isOpen();
 bool pausesGame();  // experimental network sessions keep simulating under the menu
 // True once after the menu paused the game (the next frame's time excludes the pause).
 bool takePause();
+// Counts the menu's openings; the game pauses from the frame after an opening (null_gpu.cpp).
+uint32_t openings();
+// The game resumes after a pause: the next frame's time excludes it (see takePause).
+void notePauseEnded();
 bool ownsInput();  // the game sees neutral controls (open, or buttons still held from closing)
 // Game's controller read: opens the menu on Back + Start; true when the game must
 // see neutral controls instead (the combo itself never reaches it).

@@ -22,6 +22,7 @@
 //   clock                  log host milliseconds (timing measurements)
 //   cheat <id> [on|off]    F1 > Cheats (ids in kernel/cheats.cpp); actions run with on
 //   fps <limit>            frame_rate_limit for the rest of the run (testing game speed)
+//   set <section> <key> <value>  a TenchuZ.ini setting for the rest of the run (not saved)
 //   quit                   exit the process
 #include <cstdint>
 #include <string>

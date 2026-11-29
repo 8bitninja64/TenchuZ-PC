@@ -213,6 +213,12 @@ void execute(Controller& c, Clock::time_point now) {
             stream >> limit;
             host::editableSettings().frameRateLimit = (std::max)(0, limit);
             logf("[control] frame rate limit %d", limit);
+        } else if (command == "set") {
+            // set <section> <key> <value>: a TenchuZ.ini setting for the rest of the run (not saved).
+            std::string section, key, value;
+            stream >> section >> key >> value;
+            host::applySetting(section, key, value);
+            logf("[control] set [%s] %s = %s", section.c_str(), key.c_str(), value.c_str());
         } else if (command == "traceframe" || command == "dumpframe" || command == "profile") {
             c.flags.insert(command);
         } else if (command == "peek") {

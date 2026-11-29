@@ -46,6 +46,17 @@ cbuffer Blit : register(b0) {
     uint taps;            // box: samples per axis
     float2 sourceSize;    // texels
     float2 footprint;     // source texels per window pixel
+    float3 whiteBalance;  // color grading ([color]): linear channel gains
+    float exposure;       // linear gain (2^stops)
+    float contrast;       // exponent around mid grey
+    float saturation;
+    float vibrance;
+    float hazeAmount;     // 0 = off
+    float3 hazeColor;     // linear
+    float hazeInvDistance;
+    float projA, projB;   // view distance from the stored depth: z_ndc = projA + projB / z
+    float depthScale, depthOffset;
+    uint hasDepth;
 };
 // Catmull-Rom (bicubic) from 9 bilinear samples: the 4x4 kernel's two middle weights per
 // axis merge into one sample between them (after Phill Djonov and Matt Pettineo). Sharper
@@ -98,6 +109,41 @@ float4 psMasked(Output i) : SV_Target {
     }
     return float4(Scaled(i.uv), scene);
 }
+
+// Color grading of the 3D scene: the pixels that still match the copy taken before the HUD
+// (as psMasked) are graded in linear light: white balance and exposure, atmospheric haze by
+// view distance, contrast around mid grey (on luminance, so hues stay), saturation and
+// vibrance. Alpha carries the scene mask for the HDR conversion.
+Texture2D<float2> sceneDepth : register(t2);
+static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
+float3 Grade(float3 color, float2 uv) {
+    float3 c = pow(saturate(color), 2.2) * whiteBalance * exposure;
+    if (hazeAmount > 0.0 && hasDepth) {
+        uint width, height;
+        sceneDepth.GetDimensions(width, height);
+        int2 p = min(int2(uv * float2(width, height)), int2(width, height) - 1);
+        float zNdc = (sceneDepth.Load(int3(p, 0)).y - depthOffset) / depthScale;
+        float z = zNdc >= 1.0 ? 1e9 : projB / (zNdc - projA);  // the far plane and the cleared sky
+        c = lerp(c, hazeColor, hazeAmount * (1.0 - exp(-max(z, 0.0) * hazeInvDistance)));
+    }
+    float luminance = dot(c, kLuma);
+    if (luminance > 0.0) c *= 0.18 * pow(luminance / 0.18, contrast) / luminance;
+    luminance = dot(c, kLuma);
+    float high = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
+    float chroma = high > 0.0 ? (high - low) / high : 0.0;
+    c = max(luminance + (c - luminance) * saturation * (1.0 + vibrance * (1.0 - chroma)), 0.0);
+    return pow(saturate(c), 1.0 / 2.2);
+}
+float4 psGraded(Output i) : SV_Target {
+    float3 color = Scaled(i.uv);
+    float scene = 0.0;
+    if (hasScene) {
+        float3 shown = source.SampleLevel(linearSampler, i.uv, 0).rgb;
+        if (swapRedBlue) shown = shown.bgr;
+        scene = all(abs(shown - sceneOnly.SampleLevel(linearSampler, i.uv, 0).rgb) <= 2.0 / 255.0) ? 1.0 : 0.0;
+    }
+    return float4(scene > 0.0 ? Grade(color, i.uv) : color, scene);
+}
 )";
 
 // SDR game image + menu -> HDR10. The game's output is display-referred SDR (gamma 2.2):
@@ -141,7 +187,31 @@ template <typename T> void release(T*& object) {
 struct BlitConstants {
     uint32_t hasScene, swapRedBlue, filter, taps;
     float sourceSize[2], footprint[2];
+    float whiteBalance[3], exposure;
+    float contrast, saturation, vibrance, hazeAmount;
+    float hazeColor[3], hazeInvDistance;
+    float projA, projB, depthScale, depthOffset;
+    uint32_t hasDepth, unused[3];
 };
+static_assert(sizeof(BlitConstants) == 112, "Blit layout");
+
+// The color grading of kBlitShader's psGraded from the [color] settings.
+void gradingConstants(const host::Settings& s, BlitConstants& k) {
+    // White balance: warm raises red and lowers blue, tint trades green for magenta; the
+    // gains are normalized so white keeps its luminance.
+    const float t = float(s.temperature) / 100.0f, m = float(s.tint) / 100.0f;
+    float gains[3] = {1.0f + 0.25f * t + 0.05f * m, 1.0f - 0.15f * m, 1.0f - 0.25f * t + 0.05f * m};
+    const float white = 0.2126f * gains[0] + 0.7152f * gains[1] + 0.0722f * gains[2];
+    for (int i = 0; i < 3; ++i) k.whiteBalance[i] = gains[i] / white;
+    k.exposure = std::exp2(s.exposure);
+    k.contrast = float(s.contrast) / 100.0f;
+    k.saturation = float(s.saturation) / 100.0f;
+    k.vibrance = float(s.vibrance) / 100.0f;
+    k.hazeAmount = float(s.haze) / 100.0f;
+    for (int i = 0; i < 3; ++i)
+        k.hazeColor[i] = std::pow(float((s.hazeColor >> (16 - 8 * i)) & 0xFF) / 255.0f, 2.2f);
+    k.hazeInvDistance = 1.0f / float((std::max)(s.hazeDistance, 1));
+}
 
 // Size of the texture behind a shader resource view.
 void viewSize(ID3D11ShaderResourceView* view, UINT& width, UINT& height) {
@@ -334,6 +404,10 @@ bool D3D11Renderer::initialize(HWND target) {
     if (ID3DBlob* masked = compile(kBlitShader, "psMasked", "ps_5_0")) {
         device_->CreatePixelShader(masked->GetBufferPointer(), masked->GetBufferSize(), nullptr, &blitMaskedPixelShader_);
         release(masked);
+    }
+    if (ID3DBlob* graded = compile(kBlitShader, "psGraded", "ps_5_0")) {
+        device_->CreatePixelShader(graded->GetBufferPointer(), graded->GetBufferSize(), nullptr, &blitGradedPixelShader_);
+        release(graded);
     }
     if (ID3DBlob* scaled = compile(kBlitShader, "psScaled", "ps_5_0")) {
         device_->CreatePixelShader(scaled->GetBufferPointer(), scaled->GetBufferSize(), nullptr, &blitScaledPixelShader_);
@@ -579,14 +653,22 @@ void D3D11Renderer::resizeIfNeeded() {
     if (hdr_) createHdrTextures();
 }
 
-void D3D11Renderer::present(ID3D11ShaderResourceView* source, bool swapRedBlue, ID3D11ShaderResourceView* sceneOnly) {
-    presentFrame(source, swapRedBlue, sceneOnly, false);
+void D3D11Renderer::present(ID3D11ShaderResourceView* source, bool swapRedBlue, ID3D11ShaderResourceView* sceneOnly,
+                            const SceneDepth* depth) {
+    presentFrame(source, swapRedBlue, sceneOnly, depth, false);
 }
 
-void D3D11Renderer::presentAgain() { presentFrame(lastSource_, lastSwapRedBlue_, lastSceneOnly_, true); }
+// The last frame again with the current settings: color grading changes show at once.
+void D3D11Renderer::presentAgain() {
+    presentFrame(lastSource_, lastSwapRedBlue_, lastSceneOnly_, lastDepth_.view ? &lastDepth_ : nullptr, true);
+}
+
+bool D3D11Renderer::wantsSceneOnly() const {
+    return hdr_ || (blitGradedPixelShader_ && host::colorGradingActive(host::settings()));
+}
 
 void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedBlue, ID3D11ShaderResourceView* sceneOnly,
-                                 bool repeat) {
+                                 const SceneDepth* depth, bool repeat) {
     ++frame_;
     updateHdr();
     resizeIfNeeded();
@@ -600,6 +682,10 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
         if (sceneOnly) sceneOnly->AddRef();
         if (lastSceneOnly_) lastSceneOnly_->Release();
         lastSceneOnly_ = sceneOnly;
+        SceneDepth held = depth ? *depth : SceneDepth{};
+        if (held.view) held.view->AddRef();
+        if (lastDepth_.view) lastDepth_.view->Release();
+        lastDepth_ = held;
         // Frame rate of new game frames, averaged over half a second.
         static auto windowStart = std::chrono::steady_clock::now();
         static uint32_t frames = 0;
@@ -640,30 +726,45 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
             constants.filter = 1;
         }
         if (!blitScaledPixelShader_) constants.filter = 0;
-        if (hdr || constants.filter) {
-            // The scene mask goes into alpha in HDR mode (kBlitShader psMasked).
+        // Color grading needs the scene mask too: frames without a scene (menus, movies) stay as drawn.
+        const host::Settings& settings = host::settings();
+        const bool grade = sceneOnly && blitGradedPixelShader_ && host::colorGradingActive(settings);
+        const bool haze = grade && settings.haze > 0 && depth && depth->view;
+        if (grade) {
+            gradingConstants(settings, constants);
+            if (haze) {
+                constants.hasDepth = 1;
+                constants.projA = depth->projA;
+                constants.projB = depth->projB;
+                constants.depthScale = depth->depthScale;
+                constants.depthOffset = depth->depthOffset;
+            }
+        }
+        if (hdr || constants.filter || grade) {
+            // The scene mask goes into alpha in HDR mode (kBlitShader psMasked, psGraded).
             writeBuffer(context_, blitConstants_, &constants, sizeof(constants));
-            context_->PSSetShader(hdr ? blitMaskedPixelShader_ : blitScaledPixelShader_, nullptr, 0);
+            context_->PSSetShader(grade ? blitGradedPixelShader_ : hdr ? blitMaskedPixelShader_ : blitScaledPixelShader_,
+                                  nullptr, 0);
             context_->PSSetConstantBuffers(0, 1, &blitConstants_);
         } else {
             context_->PSSetShader(swapRedBlue ? blitSwappedPixelShader_ : blitPixelShader_, nullptr, 0);
         }
-        ID3D11ShaderResourceView* views[2] = {source, hdr ? sceneOnly : nullptr};
-        context_->PSSetShaderResources(0, hdr ? 2 : 1, views);
+        ID3D11ShaderResourceView* views[3] = {source, hdr || grade ? sceneOnly : nullptr, haze ? depth->view : nullptr};
+        context_->PSSetShaderResources(0, 3, views);
         context_->PSSetSamplers(0, 1, &linearSampler_);
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         context_->OMSetDepthStencilState(nullptr, 0);
         context_->RSSetState(nullptr);
         context_->Draw(3, 0);
-        ID3D11ShaderResourceView* none[2] = {};
-        context_->PSSetShaderResources(0, hdr ? 2 : 1, none);
+        ID3D11ShaderResourceView* none[3] = {};
+        context_->PSSetShaderResources(0, 3, none);
     } else {
         // Nothing resolved yet: a slowly cycling color shows frame pacing.
         const float t = float(frame_) / 60.0f;
         const float color[4] = {0.1f + 0.1f * std::sin(t), 0.1f, 0.1f + 0.1f * std::cos(t), 1.0f};
         context_->ClearRenderTargetView(target, color);
     }
-    if (!repeat) captureIfRequested();  // game frames only, without the menu
+    captureIfRequested(repeat);  // before the menu is drawn
     if (hdr) {
         const float clear[4] = {0, 0, 0, 0};
         context_->ClearRenderTargetView(uiView_, clear);
@@ -714,7 +815,7 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
     }
 }
 
-void D3D11Renderer::captureIfRequested() {
+void D3D11Renderer::captureIfRequested(bool repeat) {
     static const auto settings = [] {
         wchar_t value[MAX_PATH]{};
         std::pair<std::filesystem::path, uint64_t> result{{}, 0};
@@ -729,7 +830,7 @@ void D3D11Renderer::captureIfRequested() {
     std::filesystem::path target;
     if (std::string requested = control::takeScreenshotRequest(); !requested.empty()) {
         target = requested;
-    } else if (!settings.first.empty() && settings.second && frame_ % settings.second == 0) {
+    } else if (!repeat && !settings.first.empty() && settings.second && frame_ % settings.second == 0) {
         char name[64];
         snprintf(name, sizeof(name), "frame_%06llu.bmp", (unsigned long long)frame_);
         target = settings.first / name;

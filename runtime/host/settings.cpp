@@ -76,6 +76,24 @@ depth_of_field = true
 ; memory (at most 4 from resolution_scale 3).
 msaa = 2
 
+[color]
+; Color and lighting of the 3D scene (the HUD and menus are not affected); F1 > Color has
+; presets. Exposure in stops (-2..2); white balance temperature (-100 cool .. 100 warm) and
+; tint (-100 green .. 100 magenta); contrast and saturation in percent; vibrance (0..100)
+; saturates muted colors more than vivid ones.
+exposure = 0
+temperature = 0
+tint = 0
+contrast = 100
+saturation = 100
+vibrance = 0
+; Atmospheric haze: distant scenery fades into haze_color (#RRGGBB). haze is its strength in
+; percent (0 = off), haze_distance the distance in game units (about centimeters) at which
+; it is 63% thick.
+haze = 0
+haze_distance = 6000
+haze_color = #4A5C80
+
 [audio]
 ; Master volume in percent, and mute.
 volume = 100
@@ -192,6 +210,19 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
                 const int samples = std::stoi(value);
                 settings.msaa = samples >= 8 ? 8 : samples >= 4 ? 4 : samples >= 2 ? 2 : 1;
             }
+        } else if (section == "color") {
+            if (key == "exposure") settings.exposure = std::clamp(std::stof(value), -2.0f, 2.0f);
+            else if (key == "temperature") settings.temperature = std::clamp(std::stoi(value), -100, 100);
+            else if (key == "tint") settings.tint = std::clamp(std::stoi(value), -100, 100);
+            else if (key == "contrast") settings.contrast = std::clamp(std::stoi(value), 50, 150);
+            else if (key == "saturation") settings.saturation = std::clamp(std::stoi(value), 0, 200);
+            else if (key == "vibrance") settings.vibrance = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "haze") settings.haze = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "haze_distance") settings.hazeDistance = std::clamp(std::stoi(value), 500, 50000);
+            else if (key == "haze_color") {
+                const std::string hex = !value.empty() && value.front() == '#' ? value.substr(1) : value;
+                if (hex.size() == 6) settings.hazeColor = uint32_t(std::stoul(hex, nullptr, 16)) & 0xFFFFFF;
+            }
         } else if (section == "audio") {
             if (key == "volume") settings.volume = std::clamp(std::stoi(value), 0, 100);
             else if (key == "mute") settings.mute = parseBool(value);
@@ -260,6 +291,13 @@ uint32_t gameLanguage() {
     return language;
 }
 Settings& editableSettings() { return instance(); }
+void applySetting(const std::string& section, const std::string& key, const std::string& value) {
+    apply(instance(), section, key, value);
+}
+bool colorGradingActive(const Settings& s) {
+    return s.exposure != 0.0f || s.temperature != 0 || s.tint != 0 || s.contrast != 100 ||
+           s.saturation != 100 || s.vibrance != 0 || s.haze != 0;
+}
 std::string settingsFilePath() {
     const std::u8string text = settingsPath().u8string();
     return std::string(text.begin(), text.end());
@@ -327,6 +365,9 @@ std::string scaleText(float scale) {
 
 void saveSettings() {
     const Settings& s = instance();
+    char exposureText[16], hazeColorText[16];
+    snprintf(exposureText, sizeof(exposureText), "%.2f", s.exposure);
+    snprintf(hazeColorText, sizeof(hazeColorText), "#%06X", unsigned(s.hazeColor & 0xFFFFFF));
     std::vector<std::tuple<std::string, std::string, std::string>> values = {
         {"game", "disc", s.disc},
         {"game", "language", languageOption(s.language).code},
@@ -350,6 +391,15 @@ void saveSettings() {
         {"graphics", "stable_bloom", text(s.stableBloom)},
         {"graphics", "depth_of_field", text(s.depthOfField)},
         {"graphics", "msaa", std::to_string(s.msaa)},
+        {"color", "exposure", exposureText},
+        {"color", "temperature", std::to_string(s.temperature)},
+        {"color", "tint", std::to_string(s.tint)},
+        {"color", "contrast", std::to_string(s.contrast)},
+        {"color", "saturation", std::to_string(s.saturation)},
+        {"color", "vibrance", std::to_string(s.vibrance)},
+        {"color", "haze", std::to_string(s.haze)},
+        {"color", "haze_distance", std::to_string(s.hazeDistance)},
+        {"color", "haze_color", hazeColorText},
         {"audio", "volume", std::to_string(s.volume)},
         {"audio", "mute", text(s.mute)},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},

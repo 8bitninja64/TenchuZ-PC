@@ -23,7 +23,7 @@ hideout and missions with D3D11 rendering at the original 30 fps.
 | Audio | XAudio2 output (Linux: SDL3); XMA decoder hardware emulated with FFmpeg |
 | Movies | the game's own WMV player, real time |
 | Input | any controller via SDL3 (Xbox, PlayStation, Switch, 8BitDo...), keyboard and mouse (rebindable) |
-| Modern features | 60 fps and higher, resolution scaling up to 4x (4K = scale 3), borderless fullscreen, HDR10, ambient occlusion, sharpening, MSAA up to 8x, optional depth of field |
+| Modern features | 60 fps and higher, resolution scaling up to 4x (4K = scale 3), borderless fullscreen, HDR10, ambient occlusion, sharpening, MSAA up to 8x, optional depth of field, color grading and atmospheric haze |
 
 **Experimental multiplayer** is included since v0.3.7: System Link over a LAN, or
 online play through a private VPN. Start it with `Multiplayer.cmd` (Windows) or
@@ -197,7 +197,9 @@ RTX 3070 laptop; menus and the hideout run far higher.
 
 - **Esc** (or **Back + Start** on a controller): settings menu ("F1 menu"), which pauses the game and its sound:
   display (frame rate limit, resolution, FPS counter, HDR), graphics (ambient occlusion,
-  sharpening, anti-aliasing), audio volume, controls (controller and keyboard remapping,
+  sharpening, anti-aliasing, depth of field), color (presets, exposure, white balance,
+  contrast, saturation, vibrance, atmospheric haze; the 3D scene only, previewed live),
+  audio volume, controls (controller and keyboard remapping,
   mouse), unlocking all missions in your save, cheats, and updates. A controller works it
   too: LB/RB switch sections, A selects, B goes back.
 - **Cheats** (F1 > Cheats; all off at every start): infinite health, one-hit kills, invisible

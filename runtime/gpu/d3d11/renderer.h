@@ -9,6 +9,13 @@
 
 namespace tz::gpu {
 
+// The 3D scene's depth for the color grading's haze: the scene depth resolve (R32G32, y = the
+// k_24_8_FLOAT reading) and the camera projection that turns it into a view distance.
+struct SceneDepth {
+    ID3D11ShaderResourceView* view = nullptr;
+    float projA = 0, projB = 0, depthScale = 1, depthOffset = 0;  // z_ndc = a + b / z; stored = scale * z_ndc + offset
+};
+
 class D3D11Renderer {
 public:
     bool initialize(HWND window);
@@ -18,13 +25,16 @@ public:
 
     // Shows a frame. `source` is the front buffer contents when available;
     // `swapRedBlue` is set when it was resolved with red and blue exchanged. `sceneOnly`
-    // (HDR output only) is the same image before the HUD was drawn, without the swap.
+    // (HDR output or color grading) is the same image before the HUD was drawn, without the
+    // swap; `depth` (haze) the scene's depth.
     void present(ID3D11ShaderResourceView* source, bool swapRedBlue = false,
-                 ID3D11ShaderResourceView* sceneOnly = nullptr);
+                 ID3D11ShaderResourceView* sceneOnly = nullptr, const SceneDepth* depth = nullptr);
     // Shows the last frame again (the F1 menu over a paused game).
     void presentAgain();
     // True while the swap chain is HDR10 (frames then want a sceneOnly image).
     bool hdrOutput() const { return hdr_; }
+    // True when frames should come with a sceneOnly image: HDR output or color grading.
+    bool wantsSceneOnly() const;
     // True when Present's vsync interval holds frames at the frame rate limit.
     bool pacedByVsync() const;
     // True when the last captured frame looked like a flicker frame (trace 'flickerlog').
@@ -68,13 +78,18 @@ private:
     ID3D11PixelShader* blitScaledPixelShader_ = nullptr;  // SDR with a bicubic or box filter
     ID3D11Buffer* blitConstants_ = nullptr;
     ID3D11ShaderResourceView* lastSceneOnly_ = nullptr;
+    // Color grading ([color]): the game image graded where it still matches sceneOnly.
+    ID3D11PixelShader* blitGradedPixelShader_ = nullptr;
+    SceneDepth lastDepth_;  // view held (AddRef) for presentAgain
     void resizeIfNeeded();
     uint32_t refreshRate() const;
     uint32_t syncInterval();
     uint32_t refresh_ = 0;
     bool lastCaptureSuspicious_ = false;
-    // TENCHU_SCREENSHOTS=<dir>,<every N frames> saves presented frames as BMP (the SDR image).
-    void captureIfRequested();
+    // TENCHU_SCREENSHOTS=<dir>,<every N frames> saves presented frames as BMP (the SDR image);
+    // a control-file shot also takes a repeated frame (the paused game under the menu, which is
+    // drawn after the capture).
+    void captureIfRequested(bool repeat);
     ID3D11Device* device_ = nullptr;
     ID3D11DeviceContext* context_ = nullptr;
     IDXGISwapChain1* swapChain_ = nullptr;
@@ -91,7 +106,7 @@ private:
     bool repeating_ = false;
     float fps_ = 0.0f;  // new game frames per second (F1 menu counter)
     void presentFrame(ID3D11ShaderResourceView* source, bool swapRedBlue, ID3D11ShaderResourceView* sceneOnly,
-                      bool repeat);
+                      const SceneDepth* depth, bool repeat);
 };
 
 // The window the game renders into, created by the app's UI thread.

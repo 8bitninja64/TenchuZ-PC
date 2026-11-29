@@ -930,10 +930,19 @@ TZ_IMPORT(VdSwap) {
     // actions apply at once).
     cheats::applyFrame();
     // The F1 menu pauses the game here, between two frames; the command processor
-    // keeps presenting the last one under the menu.
-    while (host::overlay::pausesGame()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        cheats::applyFrame();
+    // keeps presenting the last one under the menu. The game first finishes the frame after
+    // the opening (its controls are already neutral): that frame is drawn with the menu open,
+    // so it carries the scene copy that the Color page's live preview grades.
+    static uint32_t pausedOpening = 0;
+    const uint32_t opening = host::overlay::openings();
+    if (host::overlay::pausesGame() && opening != pausedOpening) {
+        pausedOpening = opening;
+    } else if (host::overlay::pausesGame()) {
+        while (host::overlay::pausesGame()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            cheats::applyFrame();
+        }
+        host::overlay::notePauseEnded();
     }
     ctx.r3.u64 = 0;
 }

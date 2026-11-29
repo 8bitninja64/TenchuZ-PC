@@ -1,5 +1,6 @@
 #include "gpu/d3d11/post_effects.h"
 #include "kernel/kernel.h"
+#include "host/overlay.h"
 #include "host/settings.h"
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -363,7 +364,9 @@ bool PostEffects::enabled() const {
 
 bool PostEffects::wantsProjection() const {
     static const bool trace = traceEnabled("postfx");
-    return ready_ && (host::settings().ambientOcclusion || trace);
+    const host::Settings& s = host::settings();
+    // While the menu is open the haze may be turned on for the paused frame (live preview).
+    return ready_ && (s.ambientOcclusion || s.haze > 0 || host::overlay::isOpen() || trace);
 }
 
 void PostEffects::noteProjection(const float* constants, float zScale, float zOffset) {

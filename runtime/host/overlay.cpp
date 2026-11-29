@@ -20,6 +20,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -47,6 +48,7 @@ namespace {
 // mouse button release sends WM_CAPTURECHANGED), which locked it twice and threw.
 std::recursive_mutex g_mutex;
 std::atomic<bool> g_open{false};
+std::atomic<uint32_t> g_openings{0};
 std::atomic<bool> g_holdInput{false};  // after closing: pads stay away from the game until released
 // Opened by Back+Start on the title's thread: the menu's own pad poll (command processor
 // thread) may see that same press as new, so closing waits until the combo is released.
@@ -65,9 +67,9 @@ bool g_padCaptureArmed = false;
 ULONGLONG g_padCaptureSince = 0;
 std::atomic<bool> g_popupOpen{false};
 
-enum Section { kDisplay, kGraphics, kAudio, kGame, kControls, kMissions, kCheats, kUpdate, kAbout, kSectionCount };
-const char* kSectionNames[kSectionCount] = {"Display", "Graphics", "Audio", "Game", "Controls", "Missions",
-                                            "Cheats",  "Update",   "About"};
+enum Section { kDisplay, kGraphics, kColor, kAudio, kGame, kControls, kMissions, kCheats, kUpdate, kAbout, kSectionCount };
+const char* kSectionNames[kSectionCount] = {"Display", "Graphics", "Color",   "Audio",  "Game",
+                                            "Controls", "Missions", "Cheats", "Update", "About"};
 int g_section = 0;
 // Two panes: choosing a section moves the highlight into its options; B
 // (Backspace) moves it back to the list. Only Esc or Back+Start close the menu.
@@ -85,6 +87,7 @@ constexpr float kFontPx = 40.0f;  // rasterized large, scaled down to the window
 void setOpen(bool open) {
     if (g_open.exchange(open) == open) return;
     if (open && !net::enabled()) g_paused = true;
+    if (open) ++g_openings;
     logf("[menu] %s", open ? "opened" : "closed");
     g_focusTo = Focus::Sections;
     g_capture = -1;
@@ -465,6 +468,84 @@ bool drawGraphics(Settings& st) {
     return changed;
 }
 
+// Color & lighting ([color]): graded at presentation on the 3D scene only, so changes show
+// at once over the paused game.
+struct ColorPreset {
+    const char* name;
+    float exposure;
+    int temperature, tint, contrast, saturation, vibrance, haze, hazeDistance;
+    uint32_t hazeColor;
+};
+const ColorPreset kColorPresets[] = {
+    {"Original", 0.0f, 0, 0, 100, 100, 0, 0, 6000, 0x4A5C80},
+    {"Moonlit night", 0.25f, -20, 0, 110, 90, 20, 25, 5000, 0x3E4E6E},
+    {"Warm lanterns", 0.15f, 25, 0, 108, 105, 15, 15, 7000, 0x5E5040},
+    {"Vivid", 0.1f, 0, 0, 115, 125, 30, 0, 6000, 0x4A5C80},
+};
+bool matches(const Settings& st, const ColorPreset& p) {
+    return std::fabs(st.exposure - p.exposure) < 0.005f && st.temperature == p.temperature && st.tint == p.tint &&
+           st.contrast == p.contrast && st.saturation == p.saturation && st.vibrance == p.vibrance &&
+           st.haze == p.haze && (p.haze == 0 || (st.hazeDistance == p.hazeDistance && st.hazeColor == p.hazeColor));
+}
+bool drawColor(Settings& st) {
+    bool changed = false;
+    focusFirstOption();
+    const char* current = "Custom";
+    for (const auto& preset : kColorPresets)
+        if (matches(st, preset)) current = preset.name;
+    if (ImGui::BeginCombo("Preset", current)) {
+        for (const auto& preset : kColorPresets)
+            if (ImGui::Selectable(preset.name, preset.name == current)) {
+                st.exposure = preset.exposure;
+                st.temperature = preset.temperature;
+                st.tint = preset.tint;
+                st.contrast = preset.contrast;
+                st.saturation = preset.saturation;
+                st.vibrance = preset.vibrance;
+                st.haze = preset.haze;
+                st.hazeDistance = preset.hazeDistance;
+                st.hazeColor = preset.hazeColor;
+                changed = true;
+            }
+        ImGui::EndCombo();
+    }
+    ImGui::TextDisabled("The 3D scene only: the HUD and menus keep their colors.");
+    ImGui::Spacing();
+    changed |= ImGui::SliderFloat("Exposure", &st.exposure, -2.0f, 2.0f, "%+.2f stops");
+    changed |= ImGui::SliderInt("Temperature", &st.temperature, -100, 100, st.temperature < 0 ? "%d (cool)" : st.temperature > 0 ? "+%d (warm)" : "0");
+    changed |= ImGui::SliderInt("Tint", &st.tint, -100, 100, st.tint < 0 ? "%d (green)" : st.tint > 0 ? "+%d (magenta)" : "0");
+    changed |= ImGui::SliderInt("Contrast", &st.contrast, 50, 150, "%d%%");
+    changed |= ImGui::SliderInt("Saturation", &st.saturation, 0, 200, "%d%%");
+    changed |= ImGui::SliderInt("Vibrance", &st.vibrance, 0, 100, "%d%%");
+    ImGui::TextDisabled("Vibrance saturates muted colors more than vivid ones.");
+    ImGui::Spacing();
+    changed |= ImGui::SliderInt("Atmospheric haze", &st.haze, 0, 100, st.haze ? "%d%%" : "Off");
+    if (st.haze) {
+        changed |= ImGui::SliderInt("Haze distance", &st.hazeDistance, 500, 30000, "%d units");
+        float color[3] = {float((st.hazeColor >> 16) & 0xFF) / 255.0f, float((st.hazeColor >> 8) & 0xFF) / 255.0f,
+                          float(st.hazeColor & 0xFF) / 255.0f};
+        if (ImGui::ColorEdit3("Haze color", color)) {
+            auto channel = [](float v) { return uint32_t(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+            st.hazeColor = channel(color[0]) << 16 | channel(color[1]) << 8 | channel(color[2]);
+            changed = true;
+        }
+    }
+    ImGui::TextDisabled("Distant scenery fades into the haze color (moonlight blue by default).");
+    ImGui::Spacing();
+    if (ImGui::Button("Reset to original")) {
+        const ColorPreset& original = kColorPresets[0];
+        st.exposure = original.exposure;
+        st.temperature = original.temperature;
+        st.tint = original.tint;
+        st.contrast = original.contrast;
+        st.saturation = original.saturation;
+        st.vibrance = original.vibrance;
+        st.haze = original.haze;
+        changed = true;
+    }
+    return changed;
+}
+
 bool drawAudio(Settings& st) {
     bool changed = false;
     focusFirstOption();
@@ -828,6 +909,7 @@ void drawMenu() {
     switch (g_section) {
     case kDisplay: changed |= drawDisplay(st); break;
     case kGraphics: changed |= drawGraphics(st); break;
+    case kColor: changed |= drawColor(st); break;
     case kAudio: changed |= drawAudio(st); break;
     case kGame: changed |= drawGame(st); break;
     case kControls: changed |= drawControls(st); break;
@@ -889,6 +971,8 @@ void finishCapture(int virtualKey) {
 bool isOpen() { return g_open; }
 bool pausesGame() { return g_open && !net::enabled(); }
 bool takePause() { return g_paused.exchange(false); }
+uint32_t openings() { return g_openings; }
+void notePauseEnded() { g_paused = true; }
 
 bool filterGamePad(uint16_t buttons) {
     static bool comboHeld = false;

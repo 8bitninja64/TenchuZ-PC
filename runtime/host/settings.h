@@ -32,6 +32,16 @@ struct Settings {
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
     bool stableBloom = true;      // bloom from the 720p footprint at resolution scales above 1
     bool depthOfField = true;     // the game's depth of field (distant scenery slightly blurred)
+    // Color & lighting ([color]): graded at presentation, on the 3D scene only (not the HUD)
+    float exposure = 0.0f;        // stops, -2..2
+    int temperature = 0;          // white balance, -100 (cool) .. 100 (warm)
+    int tint = 0;                 // -100 (green) .. 100 (magenta)
+    int contrast = 100;           // percent, 50..150, around mid grey
+    int saturation = 100;         // percent, 0..200
+    int vibrance = 0;             // percent, 0..100: saturates muted colors more than vivid ones
+    int haze = 0;                 // atmospheric haze, percent (0 = off)
+    int hazeDistance = 6000;      // game units (about centimeters) at which the haze is 63% thick
+    uint32_t hazeColor = 0x4A5C80;  // 0xRRGGBB
     // Game
     std::string disc;             // the disc image chosen on the first start (UTF-8)
     GameLanguage language = GameLanguage::English;  // applied at the next start
@@ -48,6 +58,12 @@ struct Settings {
     // Controller remapping: game control -> the physical button driving it (Xbox names).
     std::map<std::string, std::string> pad;
 };
+
+// Any [color] setting away from neutral (the presentation then grades the scene).
+bool colorGradingActive(const Settings& settings);
+// Applies one TenchuZ.ini setting (as read from the file) to the live settings, unsaved
+// (control file 'set'; values the file would reject are ignored the same way).
+void applySetting(const std::string& section, const std::string& key, const std::string& value);
 
 const Settings& settings();
 // Captured before guest threads start; menu edits affect only the next launch.

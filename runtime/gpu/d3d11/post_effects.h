@@ -24,8 +24,10 @@ public:
     // Ambient occlusion or sharpening is on (settings [graphics]).
     bool enabled() const;
     // Draws that write depth offer their vertex constants (c0-c10 are read) while ambient
-    // occlusion is on: the frame's camera projection is the one most of them hold.
+    // occlusion or the color grading's haze is on: the frame's camera projection is the one most of them hold.
     bool wantsProjection() const;
+    // This frame's camera (or the last frame's), when one was found; call before endFrame.
+    const Projection* cameraProjection() const { return projection(); }
     void noteProjection(const float* constants, float zScale, float zOffset);
     // The composite's scene input with the effects applied (a texture of the same size and
     // format), or nullptr to leave the frame as the title drew it. scene is the resolved
