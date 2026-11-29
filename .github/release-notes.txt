@@ -1,11 +1,14 @@
-Fixes the multiplayer launchers in v0.3.6.
+Character shadows are back, plus new color and lighting controls.
 
-- Multiplayer.cmd and `sh Multiplayer.sh` now start from a normal installation. In v0.3.6 they stopped with a message about portable.txt, left over from the multiplayer beta. The Windows launcher now writes its logs to the game's data folder (%APPDATA%\TenchuZRecomp, or `user` beside the game for a portable install) and shows where.
-- The multiplayer guide and report form are now for the regular release: see the [multiplayer guide](https://github.com/8bitninja64/TenchuZ-PC/blob/v0.3.7/docs/multiplayer-guide.md). The separate beta download is retired. Everyone in a session needs v0.3.7.
-- If you created an empty portable.txt to get around the v0.3.6 message, you can delete it: the game then returns to your normal saves.
+- Players and NPCs cast shadows on the ground again (#11). The game always rendered its shadow map, but two renderer bugs meant nothing used it: a shader instruction that switches the shadows on was read as a different condition, and the shadow map's depth values were in the wrong format. At higher resolution scales the shadow map is rendered at higher resolution too (3072x3072 at scale 3), so shadow edges are cleaner than on the Xbox 360.
+- With correct depth values, the game's depth of field now softens distant scenery like the original. New option: Esc > Graphics > Depth of field. Turn it off for a fully sharp scene.
+- New Esc > Color page: exposure, white balance (temperature and tint), contrast, saturation, vibrance and atmospheric haze (strength, distance and color), with presets (Original, Moonlit night, Warm lanterns, Vivid). Only the 3D scene is graded; the HUD, menus and movies keep their colors. Changes show at once over the paused game. The haze uses the scene's depth, so distant scenery fades while nearby objects stay clear.
+- Small changes.
 
-Everything from v0.3.6 is included: lower CPU load while waiting for the GPU, anti-aliasing Off, and fullscreen with vsync off no longer held to the display's refresh rate.
+Performance: the shadows are real work again, as on the console. Measured on an RTX 3070 there is no measurable cost. On Intel integrated graphics mission 1 runs about 15% slower than v0.3.7 at the same settings; turning anti-aliasing off (Esc > Graphics) gains more than that back. The Original color preset (the default) adds nothing; a look with haze costs about 0.4 ms per frame at 4K internal resolution.
 
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
+Verified on Windows: shadows and depth of field in mission 1 at resolution scales 1 and 3, each color preset and the live preview, the full regression suite, and frame rate measurements on an RTX 3070 and an Intel integrated GPU. Linux runtime builds passed. Not yet confirmed on Linux/Steam Deck hardware or AMD graphics: reports welcome.
+
+Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or v0.3.7; the first level loads may take a little longer once while the changed shaders are prepared. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
 
 Known reports still under investigation: overbright training floors on some AMD GPUs, and reports of lower image quality since v0.3.5 that do not reproduce here yet. No game data is included.
