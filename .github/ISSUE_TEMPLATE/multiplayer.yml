@@ -9,7 +9,7 @@ body:
     id: version
     attributes:
       label: Game version
-      placeholder: v0.3.8
+      placeholder: v0.3.9
     validations:
       required: true
   - type: dropdown

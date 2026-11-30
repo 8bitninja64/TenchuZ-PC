@@ -1,14 +1,13 @@
-Character shadows are back, plus new color and lighting controls.
+Fixes the regular sound stutter on Linux and the Steam Deck.
 
-- Players and NPCs cast shadows on the ground again (#11). The game always rendered its shadow map, but two renderer bugs meant nothing used it: a shader instruction that switches the shadows on was read as a different condition, and the shadow map's depth values were in the wrong format. At higher resolution scales the shadow map is rendered at higher resolution too (3072x3072 at scale 3), so shadow edges are cleaner than on the Xbox 360.
-- With correct depth values, the game's depth of field now softens distant scenery like the original. New option: Esc > Graphics > Depth of field. Turn it off for a fully sharp scene.
-- New Esc > Color page: exposure, white balance (temperature and tint), contrast, saturation, vibrance and atmospheric haze (strength, distance and color), with presets (Original, Moonlit night, Warm lanterns, Vivid). Only the 3D scene is graded; the HUD, menus and movies keep their colors. Changes show at once over the paused game. The haze uses the scene's depth, so distant scenery fades while nearby objects stay clear.
-- Small changes.
+- Linux / Steam Deck: the sound no longer slows down and crackles for a few seconds every 80 seconds (#12). The audio timer ran very slightly fast, and the sound queue held exactly one of the audio device's blocks with no spare room, so every 80 seconds the device briefly ran dry. The timer is now exact, and Linux keeps four extra chunks queued (about 21 ms more audio delay, not noticeable in play). In tests the missing sound dropped from 3.5% to 0.02%.
+- The log now notes when sound ran short ("[audio] N underruns in the last 10 s"), which helps with sound reports.
+- Windows is unchanged in practice: its audio system was not affected.
 
-Performance: the shadows are real work again, as on the console. Measured on an RTX 3070 there is no measurable cost. On Intel integrated graphics mission 1 runs about 15% slower than v0.3.7 at the same settings; turning anti-aliasing off (Esc > Graphics) gains more than that back. The Original color preset (the default) adds nothing; a look with haze costs about 0.4 ms per frame at 4K internal resolution.
+Everything from v0.3.8 is included: character shadows, the depth of field option and the Esc > Color page.
 
-Verified on Windows: shadows and depth of field in mission 1 at resolution scales 1 and 3, each color preset and the live preview, the full regression suite, and frame rate measurements on an RTX 3070 and an Intel integrated GPU. Linux runtime builds passed. Not yet confirmed on Linux/Steam Deck hardware or AMD graphics: reports welcome.
+Verified: five-minute sound tests of the Linux build (in WSL) before and after, sound on Windows, and the full regression suite. Not yet confirmed on a Steam Deck: reports welcome.
 
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or v0.3.7; the first level loads may take a little longer once while the changed shaders are prepared. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
+Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
 
 Known reports still under investigation: overbright training floors on some AMD GPUs, and reports of lower image quality since v0.3.5 that do not reproduce here yet. No game data is included.
