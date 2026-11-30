@@ -13,7 +13,9 @@
 #else
 #include <SDL3/SDL.h>
 #endif
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstring>
 #include <chrono>
 #include <mutex>
@@ -26,8 +28,11 @@ constexpr uint32_t kChannels = 6;
 constexpr uint32_t kFrameSamples = 256;
 constexpr uint32_t kRate = 48000;
 constexpr uint32_t kBufferCount = 16;
-// Frames kept queued ahead of the device (5.33 ms each).
+// Frames kept queued ahead of the device (5.33 ms each). XAudio2 takes 10 ms passes; on Linux
+// the device takes whole buffers (SDL's default is 1024 samples, exactly 4 frames), so the
+// target there is the device's buffer plus kHeadroom frames (Output::refreshTarget).
 constexpr uint32_t kQueuedTarget = 4;
+constexpr uint32_t kHeadroom = 4;
 #ifdef _WIN32
 // KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, spelled out to avoid ksmedia.h's GUID linkage.
 constexpr GUID kFloatSubFormat = {0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71}};
@@ -41,10 +46,25 @@ struct Client {
 Client clients[8];
 std::atomic<bool> started{false};
 
+// Underruns: the device asked for sound that was not queued (it plays silence there).
+// Logged as a summary every 10 s; TENCHU_TRACE=audioq logs each one with its time.
+std::atomic<uint32_t> underruns{0}, missingBytes{0};
+const auto audioStart = std::chrono::steady_clock::now();
+void noteUnderrun(uint32_t bytes) {
+    underruns.fetch_add(1, std::memory_order_relaxed);
+    missingBytes.fetch_add(bytes, std::memory_order_relaxed);
+    TZ_TRACE("audioq", "[audio] underrun at %.3f s: %u bytes missing",
+             std::chrono::duration<double>(std::chrono::steady_clock::now() - audioStart).count(), bytes);
+}
+
 #ifdef _WIN32
 struct VoiceCallback : IXAudio2VoiceCallback {
     void STDMETHODCALLTYPE OnBufferEnd(void*) noexcept override {}
-    void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32) noexcept override {}
+    // BytesRequired: what the voice needs now and has not got queued.
+    void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32 required) noexcept override {
+        if (required && armed) noteUnderrun(required);
+    }
+    std::atomic<bool> armed{false};  // after the first submission (the start is empty)
     void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() noexcept override {}
     void STDMETHODCALLTYPE OnStreamEnd() noexcept override {}
     void STDMETHODCALLTYPE OnBufferStart(void*) noexcept override {}
@@ -98,7 +118,9 @@ struct Output {
 // Linux: an SDL3 audio stream in the title's format (SDL's 5.1 order matches XAudio's).
 struct Output {
     SDL_AudioStream* stream = nullptr;
+    std::atomic<bool> armed{false};  // after the first submission (the start is empty)
     std::array<float, kFrameSamples * kChannels> buffer{};
+    std::atomic<uint32_t> queuedTarget{kQueuedTarget};
     std::mutex mutex;
 
     bool open() {
@@ -115,10 +137,42 @@ struct Output {
             return false;
         }
         SDL_SetAudioStreamGain(stream, host::settings().mute ? 0.0f : host::settings().volume / 100.0f);
+        // Called on SDL's audio thread whenever the device pulls; it only watches for underruns.
+        SDL_SetAudioStreamGetCallback(
+            stream,
+            [](void* self, SDL_AudioStream*, int additional, int) {
+                if (additional > 0 && static_cast<Output*>(self)->armed) noteUnderrun(uint32_t(additional));
+            },
+            this);
         SDL_ResumeAudioStreamDevice(stream);
         logf("[audio] SDL audio output ready (%s)", SDL_GetCurrentAudioDriver());
+        refreshTarget();
         return true;
     }
+    // Queue the device's buffer plus headroom: with exactly one buffer queued, each pull
+    // depends on the tick landing before it, and the two clocks drift (Steam Deck: a 3 s
+    // stutter every 80 s, #12). PipeWire can resize the buffer after the start, so this
+    // is read again every 10 s.
+    void refreshTarget() {
+        SDL_AudioSpec device{};
+        int sampleFrames = 0;
+        if (!SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(stream), &device, &sampleFrames) || sampleFrames <= 0)
+            return;
+        // Device frames at the device's rate, in 256-sample frames at 48 kHz (rounded up).
+        const double seconds = double(sampleFrames) / double(device.freq > 0 ? device.freq : int(kRate));
+        const uint32_t frames = uint32_t(seconds * kRate / kFrameSamples + 0.999);
+        // TENCHU_AUDIO_HEADROOM=<frames> overrides the headroom (tuning).
+        static const uint32_t headroom = [] {
+            char value[8]{};
+            return GetEnvironmentVariableA("TENCHU_AUDIO_HEADROOM", value, sizeof(value)) ? uint32_t(atoi(value))
+                                                                                          : kHeadroom;
+        }();
+        const uint32_t target = (std::min)((std::max)(frames + headroom, kQueuedTarget), kBufferCount - 2);
+        if (queuedTarget.exchange(target) != target)
+            logf("[audio] device buffer %d samples at %d Hz: keeping %u frames queued", sampleFrames, device.freq,
+                 target);
+    }
+    uint32_t target() const { return queuedTarget; }
     uint32_t queued() {
         const int bytes = SDL_GetAudioStreamQueued(stream);
         return bytes > 0 ? uint32_t(bytes) / uint32_t(sizeof(buffer)) : 0;
@@ -141,6 +195,7 @@ struct Output {
             }
         record(buffer.data());
         SDL_PutAudioStreamData(stream, buffer.data(), int(sizeof(buffer)));
+        armed = true;
     }
 #endif
     // Six-channel float WAV of everything submitted (debugging).
@@ -180,6 +235,8 @@ struct Output {
     void setVolume(float volume) {
         if (master) master->SetVolume(volume);
     }
+    uint32_t target() const { return kQueuedTarget; }
+    void refreshTarget() {}
     uint32_t queued() {
         XAUDIO2_VOICE_STATE state{};
         voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
@@ -206,6 +263,7 @@ struct Output {
         submission.AudioBytes = UINT32(sizeof(buffer));
         submission.pAudioData = reinterpret_cast<const BYTE*>(buffer.data());
         voice->SubmitSourceBuffer(&submission);
+        callback.armed = true;
     }
 #endif
 };
@@ -223,9 +281,24 @@ void audioMain() {
     // The callback only wakes the title's mixer thread, which submits a frame
     // later; tick at the hardware rate and skip ticks while the device queue is
     // full, so the device's consumption paces the mixer.
-    auto next = std::chrono::steady_clock::now();
+    // Ticks at exactly 256 samples at 48 kHz (5333.33 us) from a start time. Steps of 5333 us
+    // ran 62.5 ppm fast: the ticks slid past the device's pulls by a frame every 85 s.
+    auto tickStart = std::chrono::steady_clock::now();
+    uint64_t ticks = 0;
+    const auto tickTime = [&](uint64_t n) {
+        return tickStart + std::chrono::nanoseconds(n * 1000000000ull * kFrameSamples / kRate);
+    };
+    auto summaryAt = tickStart + std::chrono::seconds(10);
     bool paused = false;
     for (;;) {
+        if (std::chrono::steady_clock::now() >= summaryAt) {
+            summaryAt += std::chrono::seconds(10);
+            if (outputReady) output.refreshTarget();
+            if (const uint32_t count = underruns.exchange(0)) {
+                const double ms = double(missingBytes.exchange(0)) / (kRate * kChannels * 4) * 1000.0;
+                logf("[audio] %u underruns in the last 10 s (%.0f ms of sound missing)", count, ms);
+            }
+        }
         // The menu pauses the game: no mixing and no sound until it closes.
         if (host::overlay::pausesGame() != paused) {
             paused = !paused;
@@ -233,14 +306,18 @@ void audioMain() {
         }
         if (paused) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            next = std::chrono::steady_clock::now();
+            tickStart = std::chrono::steady_clock::now();
+            ticks = 0;
             continue;
         }
-        next += std::chrono::microseconds(5333);
+        auto next = tickTime(++ticks);
         const auto now = std::chrono::steady_clock::now();
-        if (next < now - std::chrono::milliseconds(50)) next = now;  // resync after a stall
+        if (next < now - std::chrono::milliseconds(50)) {  // resync after a stall
+            tickStart = next = now;
+            ticks = 0;
+        }
         std::this_thread::sleep_until(next);
-        if (outputReady && output.queued() >= kQueuedTarget) continue;
+        if (outputReady && output.queued() >= output.target()) continue;
         runClients();
     }
 }

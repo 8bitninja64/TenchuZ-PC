@@ -474,3 +474,17 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   takes the paused frame under the menu (captured before the menu is drawn).
 - build/live/shadow_m1.py and perf_m1.py add [color]/depth_of_field keys missing from the
   player's TenchuZ.ini for a run (and restore the file).
+
+## Linux audio stutter (2026-11-30, issue #12)
+- Steam Deck: a 3 s stutter every 80 s. The audio thread ticked every 5333 us (true frame
+  5333.33 us: 62.5 ppm fast, so ticks slid past the device's pulls by a frame every ~85 s), and
+  kept 4 frames (1024 samples) queued: exactly SDL3's default device buffer at 48 kHz
+  (SDL_GetDefaultSampleFramesFromFreq; PipeWire's node.latency), so pulls had no margin.
+- Fix (audio_driver.cpp): exact ticks (start + n * 256/48000 s); on Linux the queue target is the
+  device buffer (SDL_GetAudioDeviceFormat, re-read every 10 s) plus kHeadroom = 4 frames.
+  TENCHU_AUDIO_HEADROOM overrides it. Windows keeps 4 frames (XAudio2 takes 10 ms passes).
+- Underrun detector: SDL's get callback (additional_amount) / XAudio2 OnVoiceProcessingPassStart
+  (BytesRequired). Logged as "[audio] N underruns in the last 10 s"; TENCHU_TRACE=audioq logs each.
+- WSL (PulseAudio over WSLg, 768-sample buffer), title screen 300 s: before 2018 underruns
+  (3.5% of the sound missing), exact tick + 2 frames 456 (0.8%), + 4 frames 18 (0.02%, a few ms
+  each). build/linux/audio_log.sh summarizes a run. Not verified on a Steam Deck.
