@@ -806,8 +806,15 @@ struct XenosBackend::Impl {
             srv.Texture2D.MipLevels = 1;
             if (FAILED(device->CreateShaderResourceView(target.texture, &srv, &target.depthView)))
                 logf("[d3d11] cannot create depth shader view (format %u, %u samples)", format, samples);
+            // New GPU memory is undefined: some drivers (AMD) hand back a freed texture's
+            // contents. Start every target from zero, as other GPUs happen to (issue #3).
+            if (target.depth) context->ClearDepthStencilView(target.depth, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.0f, 0);
         } else {
             device->CreateRenderTargetView(target.texture, nullptr, &target.color);
+            if (target.color) {
+                const float zero[4] = {0, 0, 0, 0};
+                context->ClearRenderTargetView(target.color, zero);  // undefined otherwise (see above)
+            }
             if (hostSamples > 1) {
                 desc.SampleDesc.Count = 1;
                 desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -926,6 +933,12 @@ struct XenosBackend::Impl {
             if (FAILED(device->CreateTexture2D(&desc, nullptr, &entry.texture))) return nullptr;
             device->CreateShaderResourceView(entry.texture, nullptr, &entry.view);
             device->CreateRenderTargetView(entry.texture, nullptr, &entry.target);
+            if (entry.target) {
+                // Parts a resolve never wrote read as zero on every GPU, not a freed texture's
+                // leftovers (AMD; issue #3).
+                const float zero[4] = {0, 0, 0, 0};
+                context->ClearRenderTargetView(entry.target, zero);
+            }
             entry.width = width;
             entry.height = height;
             entry.format = format;

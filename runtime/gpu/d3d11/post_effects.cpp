@@ -433,6 +433,8 @@ bool PostEffects::ensure(Target& target, UINT width, UINT height, DXGI_FORMAT fo
         release(target.texture);
         return false;
     }
+    const float zero[4] = {0, 0, 0, 0};
+    context_->ClearRenderTargetView(target.target, zero);  // new GPU memory is undefined (AMD)
     target.width = width;
     target.height = height;
     target.format = format;
