@@ -8,6 +8,7 @@
 #else
 #include <csignal>
 #include <ucontext.h>
+#include "kernel/arm64_access.h"
 #endif
 
 namespace tz::fault {
@@ -41,14 +42,22 @@ void install() { AddVectoredExceptionHandler(1, onException); }
 #else
 struct sigaction g_previous[2];
 
+
 void onSignal(int signal, siginfo_t* signalInfo, void* data) {
     auto* context = static_cast<ucontext_t*>(data);
+#if defined(__aarch64__)
+    mcontext_t& m = context->uc_mcontext;
+    Info info{reinterpret_cast<uintptr_t>(signalInfo->si_addr), arm64::faultWasWrite(m), {}, reinterpret_cast<uint64_t*>(&m.pc)};
+    for (int i = 0; i < 31; ++i) info.regs[i] = reinterpret_cast<uint64_t*>(&m.regs[i]);
+    info.regs[31] = reinterpret_cast<uint64_t*>(&m.sp);
+#else
     auto* gregs = reinterpret_cast<uint64_t*>(context->uc_mcontext.gregs);
     Info info{reinterpret_cast<uintptr_t>(signalInfo->si_addr), (gregs[REG_ERR] & 2) != 0,
               {&gregs[REG_RAX], &gregs[REG_RCX], &gregs[REG_RDX], &gregs[REG_RBX], &gregs[REG_RSP], &gregs[REG_RBP],
                &gregs[REG_RSI], &gregs[REG_RDI], &gregs[REG_R8], &gregs[REG_R9], &gregs[REG_R10], &gregs[REG_R11],
                &gregs[REG_R12], &gregs[REG_R13], &gregs[REG_R14], &gregs[REG_R15]},
               &gregs[REG_RIP]};
+#endif
     if (dispatch(info)) return;
     // Not ours: the previous handler, or the default action (the fault repeats and kills us).
     const struct sigaction& previous = g_previous[signal == SIGBUS];

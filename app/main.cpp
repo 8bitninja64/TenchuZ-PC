@@ -261,15 +261,20 @@ void startWindowThread() {
 void crashSignal(int signal, siginfo_t* info, void* data) {
     const auto* context = static_cast<const ucontext_t*>(data);
     const uintptr_t address = uintptr_t(info->si_addr);
-    fprintf(stderr, "[FATAL] host signal %d at %p", signal,
-            reinterpret_cast<void*>(context->uc_mcontext.gregs[REG_RIP]));
+#if defined(__aarch64__)
+    const uintptr_t pc = uintptr_t(context->uc_mcontext.pc);
+    const bool write = false;  // unknown here (kernel/fault.cpp reads the syndrome for its handlers)
+#else
+    const uintptr_t pc = uintptr_t(context->uc_mcontext.gregs[REG_RIP]);
+    const bool write = context->uc_mcontext.gregs[REG_ERR] & 2;
+#endif
+    fprintf(stderr, "[FATAL] host signal %d at %p", signal, reinterpret_cast<void*>(pc));
     if ((signal == SIGSEGV || signal == SIGBUS) && tz::memory) {
         const uintptr_t base = uintptr_t(tz::memory->base());
-        const bool write = context->uc_mcontext.gregs[REG_ERR] & 2;
         if (address >= base && address - base < 0x100000000ull)
-            fprintf(stderr, " (%s guest 0x%08llX)", write ? "write" : "read", (unsigned long long)(address - base));
+            fprintf(stderr, " (%s guest 0x%08llX)", write ? "write" : "access", (unsigned long long)(address - base));
         else
-            fprintf(stderr, " (%s host %p)", write ? "write" : "read", info->si_addr);
+            fprintf(stderr, " (%s host %p)", write ? "write" : "access", info->si_addr);
     }
     fputc('\n', stderr);
     if (auto* thread = tz::currentThread()) {

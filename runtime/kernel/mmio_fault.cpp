@@ -1,9 +1,10 @@
 // Guest MMIO through access faults. Recompiled loads and stores are plain host
 // accesses (no per-access range checks); the GPU and APU register ranges are left
 // unmapped, so the few accesses that reach them per frame fault here. The handler
-// decodes the faulting x86 move, performs it on the device emulation and resumes
-// after the instruction.
+// decodes the faulting x86 move (ARM64: load or store, kernel/arm64_access.h), performs
+// it on the device emulation and resumes after the instruction.
 #include "kernel.h"
+#include "kernel/arm64_access.h"
 #include "kernel/fault.h"
 #include "kernel/memory.h"
 
@@ -26,6 +27,7 @@ bool isMmio(uint32_t address) {
     return (address >= 0x7FC00000u && address < 0x7FD00000u) || (address >= 0x7FE00000u && address < 0x7FF00000u);
 }
 
+#if !defined(__aarch64__)
 // A decoded register <-> memory move.
 struct Move {
     unsigned length = 0;     // instruction bytes
@@ -98,6 +100,24 @@ bool decode(const uint8_t* code, Move& move) {
     return true;
 }
 
+#endif
+
+#if defined(__aarch64__)
+// One register of an ARM64 load or store at `address` (guest MMIO). Registers hold guest values
+// byte-swapped (memory order), as on x86: swap on the way through. Device registers are 32-bit;
+// other widths read as zero and are not written, as on x86.
+void emulate(fault::Info& info, const arm64::Access& a, unsigned rt, uint32_t address) {
+    if (a.store) {
+        const uint64_t raw = rt == 31 ? 0 : *info.regs[rt];
+        if (a.size == 4) PPCMmioWrite32(address, _byteswap_ulong(uint32_t(raw)));
+        return;
+    }
+    uint64_t value = a.size == 4 ? _byteswap_ulong(PPCMmioRead32(address)) : 0;
+    if (a.signExtend) value = uint64_t(arm64::signExtendBits(value, a.size * 8));
+    if (!a.to64) value = uint32_t(value);  // W registers: the upper half is zeroed
+    if (rt != 31) *info.regs[rt] = value;
+}
+
 bool mmioFault(fault::Info& info) {
     if (!memory) return false;
     const uintptr_t base = reinterpret_cast<uintptr_t>(memory->base());
@@ -105,7 +125,30 @@ bool mmioFault(fault::Info& info) {
     if (host < base || host >= base + 0x100000000ull) return false;
     const uint32_t address = uint32_t(host - base);
     if (!isMmio(address)) return false;
-    const auto* code = reinterpret_cast<const uint8_t*>(*info.rip);
+    const uint32_t instruction = *reinterpret_cast<const uint32_t*>(*info.pc);
+    arm64::Access a;
+    if (!arm64::decode(instruction, a)) {
+        logf("[mmio] cannot emulate the access to %08X at %p: instruction %08X", address,
+             reinterpret_cast<void*>(*info.pc), instruction);
+        return false;
+    }
+    // The fault address is the access's own (pre-index included, post-index before it adds);
+    // a pair faults at its lower half.
+    emulate(info, a, a.rt, address);
+    if (a.rt2 != 32) emulate(info, a, a.rt2, address + a.size);
+    if (a.writeback) *info.regs[a.rn] += uint64_t(a.offset);
+    *info.pc += 4;
+    return true;
+}
+#else
+bool mmioFault(fault::Info& info) {
+    if (!memory) return false;
+    const uintptr_t base = reinterpret_cast<uintptr_t>(memory->base());
+    const uintptr_t host = info.address;
+    if (host < base || host >= base + 0x100000000ull) return false;
+    const uint32_t address = uint32_t(host - base);
+    if (!isMmio(address)) return false;
+    const auto* code = reinterpret_cast<const uint8_t*>(*info.pc);
     Move move;
     if (!decode(code, move)) {
         logf("[mmio] cannot emulate the access to %08X at %p: %02X %02X %02X %02X %02X %02X", address, code, code[0],
@@ -127,9 +170,10 @@ bool mmioFault(fault::Info& info) {
         else if (move.highByte) reg = (reg & ~0xFF00ull) | ((raw & 0xFF) << 8);
         else reg = (reg & ~0xFFull) | (raw & 0xFF);
     }
-    *info.rip += move.length;
+    *info.pc += move.length;
     return true;
 }
+#endif
 
 }  // namespace
 
