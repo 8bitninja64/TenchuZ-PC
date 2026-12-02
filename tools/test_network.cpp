@@ -9,7 +9,9 @@
 #endif
 #include "kernel/kernel.h"
 #include "kernel/network.h"
+#include "net/identity.h"
 #include "guest/host.h"
+#include <filesystem>
 #include <cassert>
 #include <chrono>
 #include <thread>
@@ -21,6 +23,7 @@ std::map<uint32_t, bool> events;
 GuestThread* currentThread() { return nullptr; }
 std::string guestBacktrace(const PPCContext&, int) { return {}; }
 void logf(const char*, ...) {}
+std::filesystem::path userDataDirectory() { return std::filesystem::temp_directory_path(); }
 bool traceEnabled(const char*) { return false; }
 uint32_t load32(uint32_t p) { return memory->read32(p); }
 uint16_t load16(uint32_t p) { return memory->read16(p); }
@@ -68,12 +71,15 @@ void address(uint32_t p, uint16_t port, uint32_t ip = 0x7F000001) {
     std::memset(memory->host(p), 0, 16); store16(p, 2); store16(p + 2, port); store32(p + 4, ip);
 }
 int main(int argc, char**) {
+    const std::string key = (std::filesystem::temp_directory_path() / "tz_network_test.key").string();
 #ifdef _WIN32
     _putenv_s("TENCHU_SYSTEM_LINK", argc > 1 ? "0" : "1");
     _putenv_s("TENCHU_NET_BIND", "127.0.0.1");
+    _putenv_s("TENCHU_IDENTITY_FILE", key.c_str());
 #else
     setenv("TENCHU_SYSTEM_LINK", argc > 1 ? "0" : "1", 1);
     setenv("TENCHU_NET_BIND", "127.0.0.1", 1);
+    setenv("TENCHU_IDENTITY_FILE", key.c_str(), 1);
 #endif
     Memory guest; memory = &guest;
     uint32_t p = guest.allocateVirtual(0x10000), a = p, b = p + 32, len = p + 64, data = p + 128, out = p + 256;
@@ -213,6 +219,9 @@ int main(int argc, char**) {
         assert(call("XNetInAddrToXnAddr", {1,ip,p+1200,0}) == 0);
         assert(std::memcmp(memory->host(p+1000),memory->host(p+1200),36) == 0);
     }
-    assert(net::playerId() == 0xE00000007F000001ull);
+    // The player's XUID comes from the persistent identity, not the address.
+    assert(net::playerId() == net::identity::self().xuid);
+    assert((net::playerId() >> 32) == 0xE0000000u);
     std::puts("Guest networking: UDP, TCP, nonblocking errors, events, select and addresses passed.");
+    std::filesystem::remove(key);
 }

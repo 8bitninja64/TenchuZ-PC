@@ -86,6 +86,12 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/imports_io.cpp
     runtime/kernel/imports_xam.cpp
     runtime/kernel/imports_net.cpp
+    runtime/net/config.cpp
+    runtime/net/identity.cpp
+    runtime/net/presence.cpp
+    runtime/net/session.cpp
+    runtime/net/steam.cpp
+    runtime/third_party/monocypher/monocypher.c
     runtime/kernel/diagnostics.cpp
     runtime/kernel/native_overrides.cpp
     runtime/kernel/cheats.cpp
@@ -103,6 +109,8 @@ add_library(TenchuRuntime OBJECT
     runtime/audio/xma.cpp
     runtime/movie/movie_player.cpp)
 target_include_directories(TenchuRuntime PUBLIC "${CMAKE_SOURCE_DIR}/runtime" "${TENCHU_SIMDE_DIR}")
+# Monocypher (Ed25519 for the player identity, BSD-2/CC0) compiles as C++ like the rest.
+set_source_files_properties(runtime/third_party/monocypher/monocypher.c PROPERTIES LANGUAGE CXX)
 if(WIN32)
     target_compile_options(TenchuRuntime PRIVATE /clang:-msse4.1 -Wno-unused-parameter /Z7)
 else()
@@ -113,7 +121,7 @@ endif()
 include(cmake/BuildVersion.cmake)
 set_source_files_properties(runtime/host/update_check.cpp PROPERTIES COMPILE_DEFINITIONS "TENCHU_VERSION=\"${TENCHU_VERSION}\"")
 if(WIN32)
-    target_link_libraries(TenchuRuntime PUBLIC TenchuXenos ws2_32 winhttp bcrypt synchronization xinput winmm shell32 ole32 d3d11 dxgi d3dcompiler xaudio2 dbghelp)
+    target_link_libraries(TenchuRuntime PUBLIC TenchuXenos ws2_32 iphlpapi winhttp bcrypt synchronization xinput winmm shell32 ole32 d3d11 dxgi d3dcompiler xaudio2 dbghelp)
 else()
     # DXVK-native (d3d11, dxgi and their Windows-compatible headers) and vkd3d-shader.
     if(NOT EXISTS "${TENCHU_DXVK}/include/dxvk/d3d11.h" OR NOT EXISTS "${TENCHU_VKD3D}/include/vkd3d/vkd3d_shader.h")

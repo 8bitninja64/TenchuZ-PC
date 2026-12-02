@@ -1,4 +1,7 @@
 #include "control.h"
+#include "net/config.h"
+#include "net/identity.h"
+#include "net/presence.h"
 #include "cheats.h"
 #include "host/settings.h"
 
@@ -219,6 +222,27 @@ void execute(Controller& c, Clock::time_point now) {
             stream >> section >> key >> value;
             host::applySetting(section, key, value);
             logf("[control] set [%s] %s = %s", section.c_str(), key.c_str(), value.c_str());
+        } else if (command == "mp") {
+            // mp add <code|address> | mp invite <code> | mp accept | mp decline | mp players: Esc > Multiplayer.
+            std::string action, argument;
+            stream >> action >> argument;
+            if (action == "add") {
+                logf("[control] mp add: %s", net::presence::add(argument).c_str());
+            } else if (action == "invite") {
+                const std::string code = net::identity::normalizeCode(argument);
+                for (const auto& p : net::presence::players())
+                    if (p.code == code && p.idKnown) logf("[control] mp invite: %s", net::presence::invite(p.id).c_str());
+            } else if (action == "accept" || action == "decline") {
+                net::presence::answerInvite(action == "accept");
+            } else if (action == "players") {
+                for (const auto& p : net::presence::players()) {
+                    std::string where;
+                    for (const auto& e : p.endpoints)
+                        where += std::string(" ") + net::presence::viaName(e.via) + ":" + net::addressText(e.address);
+                    logf("[control] mp player %s %s %s%s%s%s", p.code.c_str(), p.name.c_str(), p.online ? "online" : "offline",
+                         p.hosting ? " hosting" : "", p.isFriend ? " friend" : "", where.c_str());
+                }
+            }
         } else if (command == "traceframe" || command == "dumpframe" || command == "profile") {
             c.flags.insert(command);
         } else if (command == "peek") {

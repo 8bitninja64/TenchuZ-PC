@@ -8,6 +8,7 @@
 #include "host/settings.h"
 #include "host/overlay.h"
 #include "host/update_check.h"
+#include "net/session.h"
 #ifdef _WIN32
 #include <dbghelp.h>
 #else
@@ -324,6 +325,8 @@ int run(int argc, wchar_t** argv) {
         // The disc and a game module translated from it (built on the first start).
         tz::GameSource game;
         if (!tz::prepareGame(argc, argv, game)) return 1;
+        // Multiplayer (Esc > Multiplayer or the launcher): decided before the menu or the title ask.
+        tz::net::startMultiplayer(tz::host::settings(), update::version());
         if (!GetEnvironmentVariableW(L"TENCHU_HEADLESS", nullptr, 0)) startWindowThread();
         tz::initializeKernel(game.xex);
         for (const char* device : {"game", "d"}) {

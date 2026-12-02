@@ -53,6 +53,12 @@ struct Settings {
     float mouseSensitivity = 1.0f;
     bool invertMouseY = false;
     int rumble = 100;             // controller vibration strength, percent (0 = off)
+    // Multiplayer ([multiplayer], Esc > Multiplayer; net/config.h). Applied at the next start.
+    bool multiplayer = false;     // System Link (LAN, VPN or Steam); the game then runs at 30 fps
+    bool multiplayerSteam = false;  // network = steam: other players through the Steam client
+    std::string multiplayerAddress = "auto";  // this PC's address for LAN/VPN play
+    std::string onlineName;       // empty = the computer's user name
+    bool steamFindable = true;    // Steam: players who know your friend code can find you
     // Keyboard bindings: controller control -> key names ("w", "space", "mouse1", ...).
     std::map<std::string, std::string> keys;
     // Controller remapping: game control -> the physical button driving it (Xbox names).
@@ -77,6 +83,10 @@ void resetKeyboardDefaults();
 // Restores the [controller] mapping of the default settings file (every button as itself).
 void resetControllerDefaults();
 std::string settingsFilePath();
+
+// Multiplayer runs at 30 fps (every player alike); this is the limit the player chose,
+// which TenchuZ.ini keeps meanwhile.
+int chosenFrameRateLimit();
 
 // The selected frame rate, capped to 30 during front-end screens and in-engine
 // cutscenes whose scripts and animations advance once per frame.

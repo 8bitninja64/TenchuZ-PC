@@ -6,6 +6,10 @@
 #include "host/update_check.h"
 #include "kernel/kernel.h"
 #include "kernel/network.h"
+#include "net/config.h"
+#include "net/identity.h"
+#include "net/presence.h"
+#include "net/steam.h"
 #include "kernel/cheats.h"
 #include "kernel/control.h"
 
@@ -67,8 +71,10 @@ bool g_padCaptureArmed = false;
 ULONGLONG g_padCaptureSince = 0;
 std::atomic<bool> g_popupOpen{false};
 
-enum Section { kDisplay, kGraphics, kColor, kAudio, kGame, kControls, kMissions, kCheats, kUpdate, kAbout, kSectionCount };
-const char* kSectionNames[kSectionCount] = {"Display", "Graphics", "Color",   "Audio",  "Game",
+enum Section {
+    kDisplay, kGraphics, kColor, kAudio, kGame, kMultiplayer, kControls, kMissions, kCheats, kUpdate, kAbout, kSectionCount
+};
+const char* kSectionNames[kSectionCount] = {"Display",  "Graphics", "Color",  "Audio",  "Game", "Multiplayer",
                                             "Controls", "Missions", "Cheats", "Update", "About"};
 int g_section = 0;
 // Two panes: choosing a section moves the highlight into its options; B
@@ -88,6 +94,7 @@ void setOpen(bool open) {
     if (g_open.exchange(open) == open) return;
     if (open && !net::enabled()) g_paused = true;
     if (open) ++g_openings;
+    if (!open) net::presence::setFast(false);
     logf("[menu] %s", open ? "opened" : "closed");
     g_focusTo = Focus::Sections;
     g_capture = -1;
@@ -344,7 +351,10 @@ bool drawDisplay(Settings& st) {
     for (const auto& [value, label] : rates)
         if (value == st.frameRateLimit) current = label;
     static const int startRate = st.frameRateLimit;
-    if (ImGui::BeginCombo("Frame rate limit", current)) {
+    // Multiplayer holds every player at 30 fps; the player's own choice comes back without it.
+    const bool held = net::resolved().requested;
+    ImGui::BeginDisabled(held);
+    if (ImGui::BeginCombo("Frame rate limit", held ? "30 (multiplayer)" : current)) {
         for (const auto& [value, label] : rates)
             if (ImGui::Selectable(label, value == st.frameRateLimit)) {
                 st.frameRateLimit = value;
@@ -352,7 +362,11 @@ bool drawDisplay(Settings& st) {
             }
         ImGui::EndCombo();
     }
-    if ((startRate == 30) != (st.frameRateLimit == 30))
+    ImGui::EndDisabled();
+    if (held)
+        ImGui::TextDisabled("Multiplayer runs at 30 fps for everyone; your limit (%d) returns when it is off.",
+                            chosenFrameRateLimit());
+    else if ((startRate == 30) != (st.frameRateLimit == 30))
         ImGui::TextColored(kGold, "Switching to or from 30 fps applies on the next start.");
     changed |= ImGui::Checkbox("VSync", &st.vsync);
     changed |= ImGui::Checkbox("Show FPS counter", &st.showFps);
@@ -659,6 +673,242 @@ bool drawControls(Settings& st) {
 // Missions: the same edit as tools/save_unlock.py, on the save the game uses.
 std::string g_missionMessage;
 
+// ---- Multiplayer (net/config.h, net/presence.h, net/steam.h) ----------------------------
+
+constexpr int64_t kNoticeMs = 8000;
+
+// Invites and answers while the menu is closed: a line at the top of the screen.
+void drawNotice(const std::string& text) {
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.04f), ImGuiCond_Always, ImVec2(0.5f, 0));
+    ImGui::SetNextWindowBgAlpha(0.8f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoInputs;
+    if (ImGui::Begin("##notice", nullptr, flags)) {
+        ImGui::TextColored(kGold, "Multiplayer");
+        ImGui::SameLine();
+        ImGui::TextUnformatted(text.c_str());
+    }
+    ImGui::End();
+}
+
+// A text field bound to a std::string (ImGui edits a fixed buffer).
+bool inputText(const char* label, std::string& value, size_t capacity, ImGuiInputTextFlags flags = 0) {
+    std::vector<char> buffer(capacity + 1, 0);
+    std::memcpy(buffer.data(), value.data(), (std::min)(value.size(), capacity));
+    const bool entered = ImGui::InputText(label, buffer.data(), buffer.size(), flags);
+    value = buffer.data();
+    return entered;
+}
+
+std::string endpointsText(const net::presence::Player& p) {
+    std::string text;
+    for (const auto& e : p.endpoints) {
+        if (!text.empty()) text += ", ";
+        text += net::presence::viaName(e.via);
+        if (e.via != net::presence::Via::Steam) text += " " + net::addressText(e.address);
+    }
+    return text.empty() ? "-" : text;
+}
+
+bool drawMultiplayer(Settings& st) {
+    namespace presence = net::presence;
+    namespace update = tz::host::update;
+    bool changed = false;
+    const net::Resolved& r = net::resolved();
+    const ImVec4 kGreen(0.4f, 0.9f, 0.5f, 1);
+    const char* modeName = r.mode == net::Mode::Steam ? "Steam" : "LAN/VPN";
+    if (net::enabled())
+        ImGui::TextColored(kGreen, "On: %s, %s (%s), as \"%s\".", modeName, net::addressText(r.bindAddress).c_str(),
+                           r.bindName.c_str(), r.name.c_str());
+    else if (r.requested)
+        ImGui::TextColored(kCrimson, "Multiplayer could not start: %s", r.problem.c_str());
+    else
+        ImGui::TextDisabled("Off: the game runs on its own.");
+    if (r.fromEnvironment) ImGui::TextDisabled("Started by the Multiplayer launcher: its settings apply this time.");
+    ImGui::Spacing();
+
+    focusFirstOption();
+    changed |= ImGui::Checkbox("Play with other PCs (System Link)", &st.multiplayer);
+    ImGui::BeginDisabled(!st.multiplayer);
+    const char* networks[] = {"LAN or VPN (Tailscale, ZeroTier, Radmin...)", "Steam (through the Steam client)"};
+    int network = st.multiplayerSteam ? 1 : 0;
+    if (ImGui::Combo("Network", &network, networks, 2)) {
+        st.multiplayerSteam = network == 1;
+        changed = true;
+    }
+    if (!st.multiplayerSteam) {
+        static std::vector<net::Adapter> adapters;
+        static ULONGLONG listedAt = 0;
+        if (GetTickCount64() - listedAt > 5000) {  // the adapters, refreshed while the page shows
+            adapters = net::adapters();
+            listedAt = GetTickCount64();
+        }
+        auto label = [](const net::Adapter& a) {
+            return net::addressText(a.address) + "  " + a.name + (a.vpn ? "  (VPN)" : "");
+        };
+        std::string current = st.multiplayerAddress == "auto" ? "Automatic" : st.multiplayerAddress;
+        for (const auto& a : adapters)
+            if (net::addressText(a.address) == st.multiplayerAddress) current = label(a);
+        if (ImGui::BeginCombo("This PC's address", current.c_str())) {
+            if (ImGui::Selectable("Automatic (a VPN if there is one, else the LAN)", st.multiplayerAddress == "auto")) {
+                st.multiplayerAddress = "auto";
+                changed = true;
+            }
+            for (const auto& a : adapters) {
+                const std::string text = net::addressText(a.address);
+                if (ImGui::Selectable(label(a).c_str(), text == st.multiplayerAddress)) {
+                    st.multiplayerAddress = text;
+                    changed = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+    } else {
+        changed |= ImGui::Checkbox("Players who know my friend code can find me", &st.steamFindable);
+    }
+    static std::string name = st.onlineName;
+    inputText("Online name", name, 15);
+    if (ImGui::IsItemDeactivatedAfterEdit() && name != st.onlineName) {
+        st.onlineName = name;
+        changed = true;
+    }
+    ImGui::EndDisabled();
+    // Settings apply at the next start: offer it.
+    const bool pending = !r.fromEnvironment &&
+                         (st.multiplayer != r.requested ||
+                          (st.multiplayer && ((st.multiplayerSteam != (r.mode == net::Mode::Steam)) ||
+                                              (!st.multiplayerSteam && st.multiplayerAddress != "auto" &&
+                                               net::parseAddress(st.multiplayerAddress) != r.bindAddress))));
+    if (pending) {
+        ImGui::TextColored(kGold, "Restart the game to apply this.");
+        ImGui::SameLine();
+        if (ImGui::Button("Restart now")) ImGui::OpenPopup("Restart?");
+    }
+    if (ImGui::BeginPopupModal("Restart?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::Text("Restart Tenchu Z now?");
+        ImGui::TextDisabled("Progress since your last save is lost.");
+        ImGui::Spacing();
+        if (ImGui::Button("Restart")) {
+            saveSettings();
+            if (update::restart()) ExitProcess(0);
+        }
+        ImGui::SameLine();
+        ImGui::SetItemDefaultFocus();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    if (!r.requested && !st.multiplayer) {
+        ImGui::TextWrapped("Turn it on, choose the network, restart, then in the game choose System Link: one player "
+                           "Creates a Game, the others Search for Game. Everyone needs the same version of the game.");
+        return changed;
+    }
+    std::string code;
+    try {
+        code = net::identity::self().code;
+    } catch (const std::exception& error) {
+        ImGui::TextColored(kCrimson, "Your player identity could not be saved: %s", error.what());
+    }
+    if (!code.empty()) {
+        ImGui::Text("Your friend code:");
+        ImGui::SameLine();
+        ImGui::TextColored(kGold, "%s", code.c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(code.c_str());
+        ImGui::TextDisabled("It stays the same on every network. Friends add you with it.");
+    }
+    if (!presence::running()) return changed;
+
+    if (net::steam::running()) {
+        const net::steam::Status steam = net::steam::status();
+        ImGui::Text("Steam: signed in as %s%s; %d player%s connected through Steam.", steam.persona.c_str(),
+                    steam.fake ? " (test transport)" : "", steam.friendsPlaying, steam.friendsPlaying == 1 ? "" : "s");
+        if (!steam.lookup.empty()) ImGui::TextDisabled("%s", steam.lookup.c_str());
+    }
+    presence::Invite invite;
+    if (presence::pendingInvite(invite)) {
+        ImGui::Spacing();
+        if (!invite.accepted) {
+            ImGui::TextColored(kGold, "%s (%s) invites you to a System Link game.", invite.name.c_str(), invite.code.c_str());
+            if (ImGui::Button("Accept")) presence::answerInvite(true);
+            ImGui::SameLine();
+            if (ImGui::Button("Decline")) presence::answerInvite(false);
+        } else {
+            ImGui::TextColored(kGreen, "Joining %s: choose System Link > Search for Game.", invite.name.c_str());
+        }
+    }
+    std::string noticeText;
+    int64_t noticeAge = 0;
+    if (presence::notice(noticeText, noticeAge) && noticeAge < 30000) ImGui::TextWrapped("%s", noticeText.c_str());
+
+    ImGui::Spacing();
+    static std::string addText, addMessage;
+    const bool entered = inputText("##add", addText, 40, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if ((ImGui::Button("Add player") || entered) && !addText.empty()) {
+        addMessage = presence::add(addText);
+        const std::string friendCode = net::identity::normalizeCode(addText);
+        if (!friendCode.empty() && net::steam::running()) net::steam::findByCode(friendCode);
+        addText.clear();
+    }
+    ImGui::TextDisabled(r.mode == net::Mode::Steam ? "A friend code, or nothing: Steam friends running the game appear "
+                                                     "by themselves."
+                                                   : "A friend code or an IPv4 address (a VPN address over the internet).");
+    if (!addMessage.empty()) ImGui::TextWrapped("%s", addMessage.c_str());
+
+    ImGui::Spacing();
+    const auto players = presence::players();
+    if (players.empty()) {
+        ImGui::TextDisabled("No other players found yet. Players on this network appear by themselves.");
+    } else if (ImGui::BeginTable("##players", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Player", ImGuiTableColumnFlags_WidthStretch, 1.4f);
+        ImGui::TableSetupColumn("Friend code", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("Reached at", ImGuiTableColumnFlags_WidthStretch, 1.8f);
+        ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+        ImGui::TableHeadersRow();
+        const std::string version = update::version();
+        for (size_t i = 0; i < players.size(); ++i) {
+            const auto& p = players[i];
+            ImGui::PushID(int(i));
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(p.name.c_str());
+            if (p.isFriend) {
+                ImGui::SameLine();
+                ImGui::TextColored(kGold, "*");
+            }
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(p.code.c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(endpointsText(p).c_str());
+            ImGui::TableNextColumn();
+            if (!p.online) ImGui::TextDisabled("offline");
+            else if (!p.version.empty() && p.version != version)
+                ImGui::TextColored(kCrimson, "version %s", p.version.c_str());
+            else if (p.hosting) ImGui::TextColored(kGreen, "hosting a game");
+            else ImGui::TextUnformatted(p.invitedThem ? "invited" : "online");
+            ImGui::TableNextColumn();
+            if (p.online && p.idKnown && ImGui::SmallButton("Invite")) addMessage = presence::invite(p.id);
+            if (p.online && p.idKnown) ImGui::SameLine();
+            if (ImGui::SmallButton(p.isFriend ? "Unfriend" : "Add friend")) presence::setFriend(p.id, p.code, !p.isFriend);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+        ImGui::TextDisabled("* friend: remembered with their last addresses, and searched for each time.");
+    }
+    ImGui::Spacing();
+    ImGui::TextWrapped("In the game choose System Link: the host Creates a Game, the others Search for Game: games of "
+                       "the players above are searched too. Everyone needs the same version.");
+    if (r.mode == net::Mode::Lan)
+        ImGui::TextDisabled("Firewall: allow the game on private networks (UDP 11000, 11001, 11004, 11010; TCP 11003).");
+    return changed;
+}
+
 std::filesystem::path savePath() {
     return userDataDirectory() / "content" / "00000001" / "TENCHU_Z" / "tenchu.bin";
 }
@@ -912,6 +1162,7 @@ void drawMenu() {
     case kColor: changed |= drawColor(st); break;
     case kAudio: changed |= drawAudio(st); break;
     case kGame: changed |= drawGame(st); break;
+    case kMultiplayer: changed |= drawMultiplayer(st); break;
     case kControls: changed |= drawControls(st); break;
     case kMissions: drawMissions(); break;
     case kCheats: drawCheats(); break;
@@ -919,6 +1170,7 @@ void drawMenu() {
     case kAbout: drawAbout(); break;
     }
     ImGui::PopItemWidth();
+    net::presence::setFast(g_section == kMultiplayer);  // the player list refreshes faster while shown
     if (g_focusTo == Focus::Content) g_focusTo = Focus::None;  // a page without controls (About)
     ImGui::EndChild();
     // Footer: controller hints, Resume and Quit game.
@@ -1073,7 +1325,10 @@ void render(ID3D11RenderTargetView* target, float fps) {
     if (!g_initialized) return;
     pollPads();
     const bool showFps = settings().showFps;
-    if (!g_open && !showFps) return;
+    std::string noticeText;
+    int64_t noticeAge = 0;
+    const bool notice = !g_open && net::presence::notice(noticeText, noticeAge) && noticeAge < kNoticeMs;
+    if (!g_open && !showFps && !notice) return;
     std::lock_guard lock(g_mutex);
     ImGui_ImplDX11_NewFrame();
 #ifdef _WIN32
@@ -1089,6 +1344,7 @@ void render(ID3D11RenderTargetView* target, float fps) {
     if (g_open) feedNavigation();
     ImGui::NewFrame();
     if (showFps) drawFps(fps);
+    if (notice) drawNotice(noticeText);
     if (g_open) drawMenu();
     ImGui::Render();
     g_context->OMSetRenderTargets(1, &target, nullptr);

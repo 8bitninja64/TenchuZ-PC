@@ -99,6 +99,20 @@ haze_color = #4A5C80
 volume = 100
 mute = false
 
+[multiplayer]
+; System Link play with other PCs (Esc > Multiplayer). Changes apply at the next start.
+; While it is on the game runs at 30 fps, like every other player.
+enabled = false
+; lan: players on this network or a VPN (Tailscale, ZeroTier, ...); steam: Steam friends,
+; through the Steam client (it must be running).
+network = lan
+; This PC's address for lan: auto, or one of its IPv4 addresses.
+address = auto
+; The name other players see (at most 15 letters, digits, spaces, _ - .). Empty = your user name.
+name =
+; steam: players who know your friend code can find you (friends always can).
+steam_findable = true
+
 [input]
 mouse_sensitivity = 1.0
 invert_mouse_y = false
@@ -230,6 +244,12 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             if (key == "mouse_sensitivity") settings.mouseSensitivity = std::stof(value);
             else if (key == "invert_mouse_y") settings.invertMouseY = parseBool(value);
             else if (key == "rumble") settings.rumble = std::clamp(std::stoi(value), 0, 100);
+        } else if (section == "multiplayer") {
+            if (key == "enabled") settings.multiplayer = parseBool(value);
+            else if (key == "network") settings.multiplayerSteam = value == "steam";
+            else if (key == "address") settings.multiplayerAddress = value.empty() ? "auto" : value;
+            else if (key == "name") settings.onlineName = value;
+            else if (key == "steam_findable") settings.steamFindable = parseBool(value);
         } else if (section == "keyboard") {
             settings.keys[key] = value;
         } else if (section == "controller") {
@@ -258,6 +278,10 @@ void parse(Settings& settings, std::istream& input) {
 }
 
 
+// The frame rate limit from TenchuZ.ini, kept when a test or multiplayer overrides it.
+int chosenRate = 60;
+bool rateOverridden = false;
+
 Settings& instance() {
     static Settings instance = [] {
         Settings result;
@@ -274,8 +298,14 @@ Settings& instance() {
         char value[16]{};
         if (GetEnvironmentVariableA("TENCHU_RESOLUTION_SCALE", value, sizeof(value)))
             apply(result, "display", "resolution_scale", value);
+        chosenRate = result.frameRateLimit;
         if (GetEnvironmentVariableA("TENCHU_FRAME_RATE", value, sizeof(value)))
             apply(result, "display", "frame_rate_limit", value);
+        // Multiplayer: every player at the original 30 fps (the launcher sets it as well).
+        char link[8]{};
+        const bool launcher = GetEnvironmentVariableA("TENCHU_SYSTEM_LINK", link, sizeof(link)) != 0;
+        if (launcher ? std::string(link) == "1" : result.multiplayer) result.frameRateLimit = 30;
+        rateOverridden = result.frameRateLimit != chosenRate;
         return result;
     }();
     return instance;
@@ -291,6 +321,10 @@ uint32_t gameLanguage() {
     return language;
 }
 Settings& editableSettings() { return instance(); }
+int chosenFrameRateLimit() {
+    instance();
+    return rateOverridden ? chosenRate : instance().frameRateLimit;
+}
 void applySetting(const std::string& section, const std::string& key, const std::string& value) {
     apply(instance(), section, key, value);
 }
@@ -376,7 +410,7 @@ void saveSettings() {
         {"display", "vsync", text(s.vsync)},
         {"display", "resolution_scale", scaleText(s.resolutionScale)},
         {"display", "anisotropic_filtering", std::to_string(s.anisotropy)},
-        {"display", "frame_rate_limit", std::to_string(s.frameRateLimit)},
+        {"display", "frame_rate_limit", std::to_string(rateOverridden ? chosenRate : s.frameRateLimit)},
         {"display", "show_fps", text(s.showFps)},
         {"display", "hdr", text(s.hdr)},
         {"display", "hdr_peak_nits", std::to_string(s.hdrPeakNits)},
@@ -402,6 +436,11 @@ void saveSettings() {
         {"color", "haze_color", hazeColorText},
         {"audio", "volume", std::to_string(s.volume)},
         {"audio", "mute", text(s.mute)},
+        {"multiplayer", "enabled", text(s.multiplayer)},
+        {"multiplayer", "network", s.multiplayerSteam ? "steam" : "lan"},
+        {"multiplayer", "address", s.multiplayerAddress},
+        {"multiplayer", "name", s.onlineName},
+        {"multiplayer", "steam_findable", text(s.steamFindable)},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},
         {"input", "rumble", std::to_string(s.rumble)},

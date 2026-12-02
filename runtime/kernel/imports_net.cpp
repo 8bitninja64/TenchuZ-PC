@@ -16,6 +16,9 @@
 #endif
 #include "kernel.h"
 #include "network.h"
+#include "net/config.h"
+#include "net/identity.h"
+#include "net/presence.h"
 #include "guest/host.h"
 #include <algorithm>
 #include <array>
@@ -63,10 +66,9 @@ void fail(PPCContext& ctx, uint32_t error = 10050) {
 void result(PPCContext& ctx, int value) {
     if (value < 0) fail(ctx, socketError()); else ctx.r3.u64 = uint32_t(value);
 }
-uint32_t envAddress(const char* name) {
-    in_addr ip{}; const char* value = std::getenv(name);
-    return value && inet_pton(AF_INET, value, &ip) == 1 ? ip.s_addr : 0;
-}
+// The address the title's sockets use (net/config.h): the chosen adapter, or Steam's
+// virtual address for this player.
+uint32_t bindAddress() { return net::resolved().bindAddress; }
 bool startup() {
     static const bool ok = [] {
 #ifdef _WIN32
@@ -86,6 +88,7 @@ struct SocketObject : KernelObject {
     uint32_t mask = 0;
     bool writeNotified = false;
     bool deferredTitleBind = false;
+    bool titleListener = false;  // the System Link host's listener (presence: hosting)
     sockaddr_in titleBind{};
     std::map<uint32_t, std::chrono::steady_clock::time_point> peers;
 };
@@ -198,18 +201,17 @@ void beginDisconnect(uint32_t handle) {
     }
 }
 bool enabled() {
-    static const bool value = [] {
-        const char* opt = std::getenv("TENCHU_SYSTEM_LINK");
-        return opt && std::strcmp(opt, "1") == 0 && startup() && envAddress("TENCHU_NET_BIND");
-    }(); return value;
+    // Decided at start (net/config.h): the launcher's environment or Esc > Multiplayer.
+    static const bool value = resolved().enabled && startup();
+    return value;
 }
 uint64_t playerId() {
-    // Explicit local address distinguishes test copies. Save paths stay fixed.
-    return enabled() ? 0xE000000000000000ull | uint64_t(ntohl(envAddress("TENCHU_NET_BIND"))) : 0xE000000054454E43ull;
+    // The persistent identity's XUID (net/identity.h): the same on every network and
+    // address. Offline, the fixed profile XUID; save paths never depend on it.
+    return enabled() ? identity::self().xuid : 0xE000000054454E43ull;
 }
 const char* playerName() {
-    const char* name = std::getenv("TENCHU_NET_NAME");
-    return enabled() && name && *name ? name : "Player";
+    return enabled() ? resolved().name.c_str() : "Player";
 }
 void randomBytes(uint32_t ptr, uint32_t count) {
     static std::mutex mutex; static std::random_device random;
@@ -217,7 +219,7 @@ void randomBytes(uint32_t ptr, uint32_t count) {
     for (uint32_t i = 0; i < count; ++i) *memory->host(ptr + i) = uint8_t(random());
 }
 void titleAddress(uint32_t ptr) {
-    writeXnAddress(ptr, ntohl(envAddress("TENCHU_NET_BIND")));
+    writeXnAddress(ptr, ntohl(bindAddress()));
 }
 uint32_t dispatch(uint32_t app, uint32_t message, uint32_t buffer, uint32_t size) {
     if (!enabled()) return kErrorFunctionFailed;
@@ -334,6 +336,7 @@ TZ_IMPORT(NetDll_closesocket) {
     // Outstanding calls keep the native socket alive; avoid recycling its OS
     // descriptor underneath a polling/receive thread.
     { std::lock_guard lock(s->mutex); s->event.reset(); }
+    if (s->titleListener) net::presence::setHosting(false);
     ctx.r3.u64 = closeHandle(handle) ? 0 : 0xFFFFFFFF;
 }
 TZ_IMPORT(NetDll_shutdown) { auto s = socketFor(ctx); if (s) result(ctx, shutdown(s->native, ctx.r5.s32)); }
@@ -386,7 +389,7 @@ TZ_IMPORT(NetDll_bind) {
     auto s = socketFor(ctx); if (!s) return;
     sockaddr_in addr{};
     if (!readAddress(ctx.r5.u32, ctx.r6.u32, addr)) { fail(ctx, 10014); return; }
-    if (!addr.sin_addr.s_addr) addr.sin_addr.s_addr = envAddress("TENCHU_NET_BIND");
+    if (!addr.sin_addr.s_addr) addr.sin_addr.s_addr = bindAddress();
     int type = 0; Length typeLength = sizeof(type);
     if (ntohs(addr.sin_port) == 11003 &&
         !getsockopt(s->native, SOL_SOCKET, SO_TYPE, reinterpret_cast<char*>(&type), &typeLength) && type == SOCK_STREAM) {
@@ -418,9 +421,11 @@ TZ_IMPORT(NetDll_connect) {
 }
 TZ_IMPORT(NetDll_listen) {
     auto s = socketFor(ctx); if (!s) return;
+    const bool titlePort = s->deferredTitleBind && ntohs(s->titleBind.sin_port) == 11003;
     if (bindTitleSocket(*s, false) < 0) { fail(ctx, socketError()); return; }
     int rc = listen(s->native, ctx.r5.s32);
     if (!rc) s->pollReady.store(true);
+    if (!rc && titlePort) { s->titleListener = true; net::presence::setHosting(true); }
     result(ctx, rc);
 }
 TZ_IMPORT(NetDll_accept) {
@@ -465,8 +470,17 @@ TZ_IMPORT(NetDll_sendto) {
     if (!bufferValid(ctx.r5.u32, ctx.r6.u32) || !readAddress(ctx.r8.u32, ctx.r9.u32, addr)) { fail(ctx, 10014); return; }
     std::vector<uint32_t> destinations;
     if (addr.sin_addr.s_addr == INADDR_BROADCAST) {
-        if (auto join = envAddress("TENCHU_NET_JOIN")) destinations.push_back(join);
-        else destinations.push_back(INADDR_BROADCAST);
+        // Discovery goes to every player known by address: the launcher's host address,
+        // friends and players found by presence (net/presence.h, which finds the LAN by its own
+        // broadcast), Steam players at their virtual addresses. Only without presence does the
+        // title's broadcast go out as such: both would reach a host twice and list its game twice.
+        const auto& join = net::resolved().joinAddresses;
+        destinations.assign(join.begin(), join.end());
+        if (destinations.empty() && net::resolved().mode == net::Mode::Lan && !net::presence::running())
+            destinations.push_back(INADDR_BROADCAST);
+        for (uint32_t ip : net::presence::discoveryTargets())
+            if (ip != bindAddress() && std::find(destinations.begin(), destinations.end(), ip) == destinations.end())
+                destinations.push_back(ip);
         std::lock_guard lock(s->mutex); auto now = std::chrono::steady_clock::now();
         for (auto it = s->peers.begin(); it != s->peers.end();) {
             if (now - it->second > std::chrono::seconds(10)) it = s->peers.erase(it);
@@ -500,7 +514,7 @@ TZ_IMPORT(NetDll_recvfrom) {
         if (rc >= 8) TZ_TRACE("netpack", "[netpack] recv h=%X ip=%08X port=%u n=%d header=%08X %08X", ctx.r4.u32, ntohl(addr.sin_addr.s_addr), ntohs(addr.sin_port), rc, load32(ctx.r5.u32), load32(ctx.r5.u32+4));
         if (ntohs(addr.sin_port) == 11004) TZ_TRACE("net", "[net] discovery recv ip=%08X bytes=%d", ntohl(addr.sin_addr.s_addr), rc);
         writeAddress(ctx.r8.u32, ctx.r9.u32, addr); std::lock_guard lock(s->mutex);
-        if (addr.sin_addr.s_addr != envAddress("TENCHU_NET_BIND") &&
+        if (addr.sin_addr.s_addr != bindAddress() &&
             (s->peers.size() < 64 || s->peers.count(addr.sin_addr.s_addr)))
             s->peers[addr.sin_addr.s_addr] = std::chrono::steady_clock::now();
     }

@@ -488,3 +488,36 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - WSL (PulseAudio over WSLg, 768-sample buffer), title screen 300 s: before 2018 underruns
   (3.5% of the sound missing), exact tick + 2 frames 456 (0.8%), + 4 frames 18 (0.02%, a few ms
   each). build/linux/audio_log.sh summarizes a run. Not verified on a Steam Deck.
+
+## Online identity, presence and Steam (2026-12-02)
+- Esc > Multiplayer ([multiplayer] enabled/network/address/name/steam_findable) or the launcher's
+  environment (TENCHU_SYSTEM_LINK=1 wins: TENCHU_NET_BIND/JOIN/NAME, TENCHU_NET_MODE=steam) decide
+  multiplayer once at start (net/config.cpp, app/main.cpp -> net::startMultiplayer). Menu changes
+  apply after "Restart now". While on, frame_rate_limit is held at 30 in memory; TenchuZ.ini keeps
+  the player's own value (settings.cpp chosenRate / rateOverridden).
+- Identity (net/identity.cpp): Ed25519 key (Monocypher 4.0.2, runtime/third_party, BSD-2/CC0,
+  compiled as C++) in <user dir>/identity.key (TENCHU_IDENTITY_FILE overrides). Player ID =
+  BLAKE2b-128(public key), friend code = its first 40 bits in Crockford base 32 (XXXX-XXXX), XUID =
+  0xE0000000 | first 32 bits (XamUserGetXUID while multiplayer is on; offline keeps the fixed one).
+- Presence (net/presence.cpp): UDP 11010, packets "TZP1" + type + time + public key + key=value
+  fields + signature (decode checks signature, +-15 min clock window). HELLO every 6 s (2 s while
+  the page shows) to broadcast (LAN mode, not on 127.x), launcher join address, typed addresses,
+  friends' saved addresses, known players, Steam peers; HERE answers. Players keyed by Player ID with
+  all their addresses (LAN/VPN/Steam/this PC). friends.txt in the user dir. INVITE/ANSWER to one
+  player (notice drawn at the top while the menu is closed). The title's System Link broadcast
+  (imports_net sendto 255.255.255.255) also goes to presence::discoveryTargets(); hosting = the
+  title listening on TCP 11003. Control commands: mp add|invite|accept|decline|players.
+- Steam (net/steam.cpp): no SDK; steamclient64.dll (registry ActiveProcess/SteamClientDll64) or
+  ~/.steam/sdk64/steamclient.so, CreateInterface("SteamClient023"), vtable slots from the SDK's
+  steam_api.json (Steamworks.NET CodeGen copy), manual callbacks through Steam_BGetCallback /
+  Steam_FreeLastCallback / Steam_GetAPICallResult. App 480 (Spacewar), rich presence tenchuz=1 and
+  code; friends running it become peers. Findable: an invisible lobby with tenchuz/code/sid/name,
+  found by RequestLobbyList string filters (worldwide). Virtual address per SteamID in 127.64/10;
+  the bridge binds each peer's address on UDP 11000/11001/11004/11010 and TCP 11003; channel 0
+  datagrams [src port][dst port][data] unreliable, channel 1 streams [op][opener][id] OPEN/DATA/
+  FIN/RESET reliable. CSteamID returns go through a hidden pointer on Windows (MSVC member ABI).
+  TENCHU_STEAM_FAKE=<n> + TENCHU_STEAM_FAKE_PEERS ("id:name@ip") + TENCHU_STEAM_FAKE_BIND replace
+  Steam by UDP <ip>:21000+n for tests. Two copies on ONE PC cannot run Steam mode: the title puts
+  its own address in what it sends, so each player's virtual address must be the same everywhere,
+  and both copies would bind it. Test it in two Linux network namespaces (tools/virtual_network.sh).
+  tools/start_system_link_test.ps1 -NoJoin tests presence-only discovery in LAN mode.
