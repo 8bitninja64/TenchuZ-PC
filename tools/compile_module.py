@@ -8,6 +8,10 @@ unit's compiler output.
 
   compile_module.py --gen <generated dir> --out <module> --obj <dir> --include <dir>...
   compile_module.py unpack <archive.tar.xz> <dir>   (Linux: the bundled compiler, updates)
+
+Android (docs/ANDROID_PORT.md): --android arm64-v8a|x86_64 --android-kit <dir> --zig <zig> builds
+tenchu_game.so for the APK with the bundled Zig and the NDK pieces in the kit (make_android_kit.py),
+on Windows or Linux.
 """
 from __future__ import annotations
 
@@ -28,6 +32,29 @@ FLAGS = ["/nologo", "/O2", "/Ob2", "/DNDEBUG", "-MD", "-std:c++20", "/EHsc", "/f
 LINUX_FLAGS = ["-std=c++20", "-O2", "-fPIC", "-DNDEBUG", "-ffp-model=strict", "-mssse3", "-msse4.1",
                "-fvisibility=hidden", "-w"]
 WINDOWS = sys.platform == "win32"
+ANDROID_TRIPLES = {"arm64-v8a": "aarch64-linux-android", "x86_64": "x86_64-linux-android"}
+ANDROID_API = 30
+
+
+def android_setup(abi: str, kit: Path, zig: Path) -> tuple[list[str], list[str], list[str]]:
+    """Compiler, compile flags and link command (without inputs/output) for an Android module."""
+    triple = ANDROID_TRIPLES[abi]
+    include = kit / "include"
+    lib = kit / "lib" / triple
+    compiler = [str(zig), "c++", "-target", triple]
+    # libc++'s headers must come before the compiler's own (an -I directory precedes -isystem).
+    flags = ["-std=c++20", "-O2", "-fPIC", "-DNDEBUG", "-ffp-model=strict", "-fvisibility=hidden", "-w",
+             "-U__ANDROID_API__", f"-D__ANDROID_API__={ANDROID_API}", "-nostdinc++", "-nostdlibinc",
+             f"-I{include / 'c++' / 'v1'}", "-isystem", str(include / triple), "-isystem", str(include)]
+    if abi == "x86_64":
+        flags += ["-mssse3", "-msse4.1"]
+    link = [str(zig), "ld.lld", "-m", "aarch64linux" if abi == "arm64-v8a" else "elf_x86_64", "-shared",
+            "-soname", "tenchu_game.so", "--eh-frame-hdr", "--hash-style=gnu", "--build-id=sha1", "-z", "now",
+            "-z", "relro", "-z", "max-page-size=16384", "-Bsymbolic", "--no-undefined", "-s"]
+    tail = [str(lib / name) for name in ("libc++_static.a", "libc++abi.a", "libunwind.a")]
+    tail += [str(next(lib.glob("libclang_rt.builtins-*-android.a")))]
+    tail += [str(lib / name) for name in ("libc.so", "libm.so", "libdl.so", "crtend_so.o")]
+    return compiler, flags, link + ["@head", str(lib / "crtbegin_so.o"), "@tail"] + tail
 
 
 def physical_memory_gb() -> float:
@@ -83,7 +110,11 @@ def main() -> int:
     parser.add_argument("--include", type=Path, action="append", default=[])
     parser.add_argument("--extra", type=Path, action="append", default=[], help="additional source")
     parser.add_argument("--zig", type=Path, help="portable Windows compiler (no Visual Studio or SDK required)")
+    parser.add_argument("--android", choices=sorted(ANDROID_TRIPLES), help="build for Android (needs --zig)")
+    parser.add_argument("--android-kit", type=Path, help="the unpacked tools/android_kit.tar.xz")
     args = parser.parse_args()
+    if args.android and (not args.zig or not args.android_kit):
+        parser.error("--android needs --zig and --android-kit")
 
     sources = [args.gen / line.strip()
                for line in (args.gen / "sources.txt").read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -96,8 +127,14 @@ def main() -> int:
         flags = ["-std=c++20", "-O2", "-DNDEBUG", "-ffp-model=strict", "-mssse3", "-msse4.1",
                  "-DNOMINMAX", "-DWIN32_LEAN_AND_MEAN", "-w"]
     link_flags = ["-static-libstdc++", "-static-libgcc"] if portable_windows else ["-Wl,-Bsymbolic"]
+    android_link: list[str] = []
+    if args.android:
+        compiler, flags, android_link = android_setup(args.android, args.android_kit.resolve(), args.zig.resolve())
+        portable_windows = False
+        version = (args.android_kit / "VERSION").read_text(encoding="utf-8").strip()
+        link_flags = [version] + android_link
     content = content_hash(sources, [args.gen] + args.include, compiler,
-                           flags + (link_flags if portable_windows else []))
+                           flags + (link_flags if portable_windows or args.android else []))
     stamp = args.out.with_name(args.out.name + ".content")
     if args.out.exists() and stamp.exists() and stamp.read_text().strip() == content:
         print(f"# The game code is unchanged: keeping {args.out.name}", flush=True)
@@ -115,13 +152,14 @@ def main() -> int:
     lock = threading.Lock()
     done = [0]
 
-    suffix = ".obj" if WINDOWS else ".o"
+    suffix = ".obj" if WINDOWS and not args.android else ".o"
 
     def compile_one(source: Path) -> None:
         if failed.is_set():
             return
         target = args.obj / (source.stem + suffix)
-        command = (["clang-cl", *FLAGS, *includes, "-c", str(source), f"/Fo{target}"] if WINDOWS and not portable_windows else
+        command = (["clang-cl", *FLAGS, *includes, "-c", str(source), f"/Fo{target}"]
+                   if WINDOWS and not portable_windows and not args.android else
                    [*compiler, *flags, *includes, "-c", str(source), "-o", str(target)])
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         with lock:
@@ -141,6 +179,26 @@ def main() -> int:
 
     print("# Linking", flush=True)
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    if args.android:
+        temporary = args.out.with_name(args.out.name + ".tmp")
+        response = args.obj / "link.rsp"
+        response.write_text("\n".join('"' + str(args.obj / (source.stem + suffix)).replace("\\", "/") + '"'
+                                      for source in sources), encoding="utf-8")
+        head = android_link.index("@head")
+        command = (android_link[:head] + ["-o", str(temporary), android_link[head + 1], f"@{response}"] +
+                   android_link[android_link.index("@tail") + 1:])
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if result.returncode:
+            sys.stdout.write(result.stdout.decode(errors="replace"))
+            print(f"linking {args.out.name} failed", flush=True)
+            return 1
+        with temporary.open("rb") as library:
+            if library.read(4) != b"\x7fELF":
+                print("The compiler did not produce an Android library.", flush=True)
+                return 1
+        os.replace(temporary, args.out)
+        stamp.write_text(content)
+        return 0
     if not WINDOWS or portable_windows:
         temporary = args.out.with_suffix(".tmp.dll") if portable_windows else args.out.with_name(args.out.name + ".tmp")
         response = args.obj / "link.rsp"

@@ -343,6 +343,10 @@ void installCrashHandler() {
 
 int run(int argc, wchar_t** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
+#ifndef __ANDROID__
+    // The Android APK's game code, built here from the disc ("Android module.cmd").
+    if (argc >= 2 && std::wcscmp(argv[1], L"--android-module") == 0) return tz::buildAndroidModule(argc, argv);
+#endif
     namespace update = tz::host::update;
     update::cleanup();  // the files the last update replaced
     // Automated runs stay offline unless they test the updater (TENCHU_UPDATE_API).

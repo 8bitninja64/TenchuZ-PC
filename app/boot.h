@@ -21,4 +21,8 @@ struct GameSource {
 // Returns false when the player cancelled or the game cannot start (already reported).
 bool prepareGame(int argc, wchar_t** argv, GameSource& source);
 
+// TenchuZ --android-module [arm64-v8a|x86_64] [disc]: builds the Android APK's game module from the
+// disc on this PC. Returns the process exit code.
+int buildAndroidModule(int argc, wchar_t** argv);
+
 }  // namespace tz

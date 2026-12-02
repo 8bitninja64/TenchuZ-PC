@@ -539,4 +539,9 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   29.0.14206865, Java 17) build build/android-<abi>/TenchuZ-<abi>.apk; android/ is the Gradle project.
 - Emulator (Windows SDK in ../_Tools/android-sdk, AVD tenchu_x86_64): renders nothing (no
   VK_EXT_robustness2 for DXVK); test headless through env.txt in the app's files folder. Start it
-  from a background task: it stops when the starting shell ends.
+  from a background task: it stops when the starting shell ends. Keep it in landscape (the user asked):
+  AVD hw.initialOrientation=landscape, `adb emu rotate` and `adb shell cmd window user-rotation lock 1`.
+- Players build the APK's module on their PC: "Android module.cmd" / `TenchuZ --android-module` (boot.cpp
+  buildAndroidModule -> make_module -AndroidAbi / TENCHU_ANDROID_ABI -> compile_module.py --android with
+  the bundled Zig and tools/android_kit.tar.xz from tools/make_android_kit.py). PowerShell variables are
+  case-insensitive: $p and $P are the same variable in test scripts.

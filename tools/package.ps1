@@ -43,6 +43,14 @@ Copy-To "tools" @($generator, "tools/recompile.py", "tools/xex_image.py", "tools
   "tools/prerequisites.ps1", "tools/setup_windows.ps1")
 Copy-To "tools/xbox" @("$tools/XenonUtils/xbox/xboxkrnl_table.inc", "$tools/XenonUtils/xbox/xam_table.inc")
 Copy-To "." @("Multiplayer.cmd")
+# Android: the NDK pieces TenchuZ.exe --android-module needs (tools/make_android_kit.py; CI makes
+# build/android/android_kit.tar.xz from the pinned NDK). No game code.
+if (Test-Path -LiteralPath "build/android/android_kit.tar.xz") {
+  Copy-To "tools" @("build/android/android_kit.tar.xz")
+  Copy-To "." @("Android module.cmd")
+} else {
+  Write-Warning "No Android kit (build/android/android_kit.tar.xz): the package cannot build Android game code."
+}
 # RecompLauncher reads this next to the executable at the top of the zip.
 Copy-To "." @("recomplauncher.json")
 Copy-To "tools" @("tools/launch_system_link.ps1")

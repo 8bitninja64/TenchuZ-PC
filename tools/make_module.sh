@@ -7,6 +7,8 @@
 # other systems without a compiler), else clang++. As in the NFL Blitz 2003 port.
 #   tools/make_module.sh <default.xex> [out, default build/linux/tenchu_game.so] [work dir]
 # TENCHU_CXX=<compiler> picks one (e.g. clang++, or "zig" for the bundled toolchain).
+# TENCHU_ANDROID_ABI=arm64-v8a (or x86_64) builds the Android APK's tenchu_game.so instead, with the
+# bundled Zig and tools/android_kit.tar.xz (./TenchuZ --android-module; docs/ANDROID_PORT.md).
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 xex=${1:?usage: make_module.sh <default.xex> [out] [work dir]}
@@ -24,6 +26,8 @@ echo "Tenchu Z: compiling the game code from your disc. This is done once."
 # (the generated code needs Clang; g++ cannot build it).
 zig_kit="$root/tools/zig.tar.xz"
 pick=${TENCHU_CXX:-}
+android=${TENCHU_ANDROID_ABI:-}
+[ -z "$android" ] || pick=zig  # only Zig can use the Android kit
 if [ -z "$pick" ]; then
   if [ -f "$zig_kit" ] || [ -x "$root/tools/zig/zig" ]; then pick=zig
   elif command -v clang++ >/dev/null; then pick=clang++
@@ -34,15 +38,18 @@ fi
 # (signals become a normal exit so that every shell runs the EXIT trap).
 zig_tmp=""
 cleanup() {
-  if [ -n "$zig_tmp" ]; then rm -rf "$zig_tmp" "$work/zig-cache"; fi
-  rm -rf "$work/gen" "$work/obj"
+  if [ -n "$zig_tmp" ]; then rm -rf "$zig_tmp"; fi
+  rm -rf "$work/zig-cache"
+  rm -rf "$work/gen" "$work/obj" "$work/android-kit"
   return 0
 }
 trap cleanup EXIT
 trap 'exit 143' TERM INT HUP
 if [ "$pick" = zig ]; then
-  if [ -x "$root/tools/zig/zig" ]; then zig="$root/tools/zig/zig"
+  if [ -n "${TENCHU_ZIG:-}" ]; then zig="$TENCHU_ZIG"  # a source checkout's Zig
+  elif [ -x "$root/tools/zig/zig" ]; then zig="$root/tools/zig/zig"
   else
+    [ -f "$zig_kit" ] || { echo "the bundled compiler (tools/zig.tar.xz) is missing" >&2; exit 1; }
     echo "# Unpacking the compiler"
     zig_tmp="$work/zig"
     rm -rf "$zig_tmp"; mkdir -p "$zig_tmp"
@@ -66,6 +73,16 @@ python3 -I tools/recompile.py --xex "$xex" --output "$work/gen" --strict
 simde="$root/third_party/simde"
 [ -f "$simde/x86/avx.h" ] || simde="$root/../_Tools/XenonRecomp-tenchu/thirdparty/simde"
 [ -f "$simde/x86/avx.h" ] || { echo "simde headers are missing (third_party/simde)" >&2; exit 1; }
+set --
+if [ -n "$android" ]; then
+  kit="$root/tools/android_kit.tar.xz"
+  [ -f "$kit" ] || kit="$root/build/android/android_kit.tar.xz"
+  [ -f "$kit" ] || { echo "the Android kit (tools/android_kit.tar.xz) is missing" >&2; exit 1; }
+  echo "# Preparing the Android kit"
+  rm -rf "$work/android-kit"
+  python3 -I tools/compile_module.py unpack "$kit" "$work/android-kit"
+  set -- --android "$android" --android-kit "$work/android-kit/android-kit" --zig "$zig"
+fi
 python3 -I tools/compile_module.py --gen "$work/gen" --out "$out" --obj "$work/obj" \
-  --include "$root/runtime/guest" --include "$simde" --extra "$root/runtime/guest/module_rt.cpp"
+  --include "$root/runtime/guest" --include "$simde" --extra "$root/runtime/guest/module_rt.cpp" "$@"
 echo "built $out"

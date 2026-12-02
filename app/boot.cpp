@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #else
 #include <SDL3/SDL.h>
 #include <sys/wait.h>
@@ -284,14 +285,14 @@ bool tryModule(const std::filesystem::path& path, const std::string& xexHash, bo
 #ifdef _WIN32
 // Runs tools/make_module.ps1 in its own console window and waits for it.
 bool buildModule(const std::filesystem::path& xexPath, const std::filesystem::path& out,
-                 const std::filesystem::path& work) {
+                 const std::filesystem::path& work, const std::wstring& extra = L"") {
     const auto script = executableDirectory() / "tools" / "make_module.ps1";
     wchar_t system[MAX_PATH]{};
     GetSystemDirectoryW(system, MAX_PATH);
     const std::wstring powershell = std::wstring(system) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
     std::wstring command = L"\"" + powershell + L"\" -NoProfile -ExecutionPolicy Bypass -File \"" + script.wstring() +
                            L"\" -Xex \"" + xexPath.wstring() + L"\" -Out \"" + out.wstring() + L"\" -Work \"" +
-                           work.wstring() + L"\" -PauseOnError";
+                           work.wstring() + L"\" -PauseOnError" + extra;
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
     const std::wstring directory = executableDirectory().wstring();
@@ -409,6 +410,63 @@ bool loadModule(const GameSource& source) {
 }
 
 }  // namespace
+
+#ifndef __ANDROID__
+// TenchuZ --android-module [arm64-v8a|x86_64] [disc]: the Android APK's game module, built on this PC
+// from the player's disc (make_module with the Android kit), saved as <user dir>/android/<abi>/
+// tenchu_game.so for copying to the phone (docs/ANDROID_PORT.md).
+int buildAndroidModule(int argc, wchar_t** argv) {
+    std::wstring abi = L"arm64-v8a";
+    std::vector<wchar_t*> rest{argv[0]};
+    for (int i = 2; i < argc; ++i) {
+        const std::wstring argument = argv[i];
+        if (argument == L"arm64-v8a" || argument == L"x86_64") abi = argument;
+        else rest.push_back(argv[i]);
+    }
+    GameSource source;
+    if (!chooseGame(int(rest.size()), rest.data(), source)) return 1;
+    const auto user = userDataDirectory();
+    const auto work = user / L"android_build";
+    const auto out = user / L"android" / abi / L"tenchu_game.so";
+    std::error_code error;
+    std::filesystem::create_directories(work, error);
+    std::filesystem::create_directories(out.parent_path(), error);
+    const auto xexPath = work / L"default.xex";
+    {
+        std::ofstream file(xexPath, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(source.xex.data()), std::streamsize(source.xex.size()));
+        if (!file) {
+            showError(L"Cannot write " + xexPath.wstring());
+            return 1;
+        }
+    }
+#ifdef _WIN32
+    const bool built = buildModule(xexPath, out, work, L" -AndroidAbi " + abi);
+#else
+    setenv("TENCHU_ANDROID_ABI", utf8(abi).c_str(), 1);
+    const bool built = firststart::build(utf8(executableDirectory() / "tools" / "make_module.sh"), utf8(xexPath),
+                                         utf8(out), false);
+#endif
+    std::filesystem::remove(xexPath, error);
+    if (!built) return 1;
+    const std::wstring message =
+        L"The Android game code is ready:\n" + out.wstring() +
+        L"\n\nCopy tenchu_game.so to your phone, into the folder\nAndroid/data/io.github.tenchuzpc/files\n"
+        L"(next to your disc: an .iso, or the extracted disc as a folder named \"game\").\n\n"
+        L"Use the APK from the same release: game code from another version does not load.";
+#ifdef _WIN32
+    // Show the file in Explorer, then the instructions.
+    ShellExecuteW(nullptr, L"open", L"explorer.exe", (L"/select,\"" + out.wstring() + L"\"").c_str(), nullptr,
+                  SW_SHOWNORMAL);
+    MessageBoxW(nullptr, message.c_str(), kTitle, MB_OK | MB_ICONINFORMATION);
+#else
+    const std::string text = compat::narrow(message.c_str());
+    printf("%s\n", text.c_str());
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Tenchu Z Recomp", text.c_str(), nullptr);
+#endif
+    return 0;
+}
+#endif
 
 bool prepareGame(int argc, wchar_t** argv, GameSource& source) {
     (void)host::gameLanguage();  // Freeze the startup language before the menu or guest threads run.

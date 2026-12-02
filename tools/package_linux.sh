@@ -47,6 +47,9 @@ put COPYING COPYING
 put Multiplayer.sh Multiplayer.sh
 put recomplauncher.json recomplauncher.json   # RecompLauncher: next to the executable
 put tools/launch_system_link.sh tools/launch_system_link.sh
+# Android: the NDK pieces ./TenchuZ --android-module needs (tools/make_android_kit.py). No game code.
+if [ -f build/android/android_kit.tar.xz ]; then put build/android/android_kit.tar.xz tools/android_kit.tar.xz
+else echo "warning: no build/android/android_kit.tar.xz: the package cannot build Android game code" >&2; fi
 put docs/multiplayer-guide.md docs/multiplayer-guide.md
 put docs/multiplayer.md docs/multiplayer.md
 chmod +x "$out/Multiplayer.sh" "$out/tools/launch_system_link.sh"

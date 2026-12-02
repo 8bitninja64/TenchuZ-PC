@@ -47,6 +47,30 @@ Decision: the game module for Android is built on the player's PC (option A belo
   Solo Mission), the player spawns at exactly the x86-64 build's position: (-50.0, -14.1, -390.0) read
   from player +0x70 on both. Rendering (DXVK) is not exercised headless.
 
+## Game module on the player's PC (2026-12-02)
+
+How a player gets the APK's game code (option A), with nothing but a release package:
+
+1. Windows: double-click "Android module.cmd" in the game folder (Linux: `./TenchuZ --android-module`).
+   It is `TenchuZ --android-module [arm64-v8a|x86_64] [disc]`: the usual disc choice, then the
+   first-start build (tools/make_module.ps1 -AndroidAbi / make_module.sh with TENCHU_ANDROID_ABI) with
+   the bundled Zig and tools/android_kit.tar.xz. About 3 minutes here.
+2. The result is <user dir>/android/arm64-v8a/tenchu_game.so (Explorer opens on it). Copy it and the disc
+   (an .iso, or the extracted folder named game) to the phone's Android/data/io.github.tenchuzpc/files.
+3. Use the APK of the same release: the module loader rejects game code of another ABI version.
+
+The kit (tools/make_android_kit.py, 12 MB for arm64-v8a + x86_64; CI job android-kit makes it from NDK
+29.0.14206865): bionic and libc++ headers, libc++_static/libc++abi/libunwind, compiler-rt builtins, API 30
+crtbegin_so/crtend_so and libc/libm/libdl link stubs, the NDK NOTICE files. compile_module.py --android
+compiles with `zig c++ -target <triple> -nostdinc++ -nostdlibinc -I<kit>/include/c++/v1 -isystem ...` (the
+libc++ headers must precede Zig's own lib/include, hence -I) and links with `zig ld.lld` directly (zig c++
+refuses to link Android: it cannot provide its libc). No NDK, Android Studio or Java on the player's PC.
+
+Verified: the module built this way (x86_64) runs the emulator's headless hideout test like the NDK-built
+one (same spawn position, 2900 frames). The arm64-v8a module built by the packaged Windows release
+(Zig 0.17.1) is byte-identical to the one built in WSL (Zig 0.17.0); make_module.sh builds it too. The
+arm64 module has not run anywhere yet (no ARM64 Android device).
+
 ## What was measured
 
 | Check | Result | How |

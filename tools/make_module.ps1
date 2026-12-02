@@ -3,10 +3,13 @@
 # game's first start runs this on the player's PC; the runtime (TenchuZ.exe) is not rebuilt.
 # Releases carry Python and Zig; source checkouts can use Python and Visual Studio.
 #   powershell -ExecutionPolicy Bypass -File tools/make_module.ps1 -Xex <default.xex> [-Out <dll>] [-Work <dir>] [-PauseOnError]
+# -AndroidAbi arm64-v8a (or x86_64) builds the Android APK's tenchu_game.so instead, with the bundled
+# Zig and tools/android_kit.tar.xz (TenchuZ.exe --android-module runs it; docs/ANDROID_PORT.md).
 param(
   [string]$Xex = "build/xex/default.xex",
   [string]$Out = "build/windows-clang/tenchu_game.dll",
   [string]$Work = "build/module",
+  [ValidateSet("", "arm64-v8a", "x86_64")][string]$AndroidAbi = "",
   [switch]$PauseOnError
 )
 $ErrorActionPreference = "Stop"
@@ -49,6 +52,22 @@ try {
     $env:ZIG_LOCAL_CACHE_DIR = Join-Path $compilerWork 'local-cache'
     $compilerArgs = @('--zig', $zig)
   }
+  $kitWork = Join-Path $Work 'android-kit'
+  if ($AndroidAbi) {
+    # Zig and the NDK pieces (a source checkout: TENCHU_ZIG and build/android/android_kit.tar.xz).
+    if (-not $compilerArgs) {
+      if (-not $env:TENCHU_ZIG) { throw 'The Android build needs the bundled compiler (tools/zig.zip) or TENCHU_ZIG.' }
+      $compilerArgs = @('--zig', $env:TENCHU_ZIG)
+    }
+    $kit = @("$root/tools/android_kit.tar.xz", "$root/build/android/android_kit.tar.xz") |
+      Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $kit) { throw 'The Android kit (tools/android_kit.tar.xz) is missing. Extract the release ZIP again.' }
+    Write-Host '# Preparing the Android kit'
+    if (Test-Path -LiteralPath $kitWork) { Remove-Item -LiteralPath $kitWork -Recurse -Force }
+    Invoke-Logged { Invoke-Python tools/compile_module.py unpack $kit $kitWork }
+    if ($LASTEXITCODE) { throw 'Could not unpack the Android kit.' }
+    $compilerArgs += @('--android', $AndroidAbi, '--android-kit', (Join-Path $kitWork 'android-kit'))
+  }
 
   # Every unit is rewritten; units of another version must not be compiled in.
   $gen = Join-Path $Work "gen"
@@ -67,7 +86,7 @@ try {
   if ($LASTEXITCODE) { throw "Compiling the game code failed." }
 
   # The sources and objects are only needed again after an update.
-  Remove-Item -LiteralPath $gen, $obj -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $gen, $obj, $kitWork -Recurse -Force -ErrorAction SilentlyContinue
   if (Test-Path -LiteralPath $compilerWork) {
     if ([IO.Path]::GetFullPath($compilerWork) -ne (Join-Path ([IO.Path]::GetFullPath($Work)) 'compiler')) {
       throw 'Unexpected compiler work directory.'

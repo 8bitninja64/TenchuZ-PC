@@ -17,10 +17,30 @@ env:
   TENCHU_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
 
 jobs:
+  # The Android kit (tools/make_android_kit.py): the NDK pieces the packages' bundled Zig needs to
+  # build the Android APK's game module on a player's PC (TenchuZ --android-module). No game code.
+  android-kit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null
+      - name: Make the kit
+        run: python3 -I tools/make_android_kit.py "$ANDROID_HOME/ndk/29.0.14206865" build/android/android_kit.tar.xz
+      - uses: actions/upload-artifact@v5
+        with:
+          name: android-kit
+          path: build/android/android_kit.tar.xz
+
   windows:
+    needs: android-kit
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: android-kit
+          path: build/android
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -44,7 +64,8 @@ jobs:
       - name: Verify multiplayer launch files
         shell: pwsh
         run: |
-          foreach ($file in 'Multiplayer.cmd', 'tools/launch_system_link.ps1', 'docs/multiplayer-guide.md') {
+          foreach ($file in 'Multiplayer.cmd', 'tools/launch_system_link.ps1', 'docs/multiplayer-guide.md',
+                    'Android module.cmd', 'tools/android_kit.tar.xz') {
             if (-not (Test-Path -LiteralPath "dist/TenchuZ/$file" -PathType Leaf)) { throw "Missing multiplayer file: $file" }
           }
       - uses: actions/upload-artifact@v5
@@ -53,9 +74,14 @@ jobs:
           path: dist/TenchuZ-windows-x64.zip
 
   linux:
+    needs: android-kit
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          name: android-kit
+          path: build/android
       # The build directory is cached (the generator, vkd3d, SDL3, DXVK and FFmpeg builds): keyed
       # on the recipes and pinned sources, so a new cache is made only when those change; any
       # older one is a starting point (ninja rebuilds what changed).
@@ -94,6 +120,7 @@ jobs:
           test -x dist/TenchuZ/Multiplayer.sh
           test -x dist/TenchuZ/tools/launch_system_link.sh
           test -f dist/TenchuZ/docs/multiplayer-guide.md
+          test -f dist/TenchuZ/tools/android_kit.tar.xz
       - uses: actions/upload-artifact@v5
         with:
           name: TenchuZ-linux-x64
