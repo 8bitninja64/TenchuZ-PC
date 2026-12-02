@@ -13,6 +13,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <cwctype>
 #include <fstream>
 #include <string>
 
@@ -120,9 +121,17 @@ std::string readText(const std::filesystem::path& path) {
     return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 }
 
-// A disc image or an extracted folder with the supported default.xex.
-bool openGame(const std::filesystem::path& path, GameSource& source, std::wstring& problem) {
+// default.xex itself stands for its folder: the file picker cannot choose folders (#13).
+std::filesystem::path gamePath(const std::filesystem::path& path) {
+    std::wstring name = path.filename().wstring();
+    for (auto& c : name) c = wchar_t(towlower(c));
+    return name == L"default.xex" ? path.parent_path() : path;
+}
+
+// A disc image or an extracted folder with the supported default.xex (or that file itself).
+bool openGame(const std::filesystem::path& given, GameSource& source, std::wstring& problem) {
     source = {};
+    const std::filesystem::path path = gamePath(given);
     std::error_code error;
     if (std::filesystem::is_directory(path, error)) {
         std::ifstream file(path / "default.xex", std::ios::binary);
@@ -166,11 +175,12 @@ std::string shellQuote(const std::string& text) {
 std::filesystem::path pickDisc(const std::filesystem::path& start) {
     const std::string folder = start.empty() ? std::string(".") : utf8(start.parent_path());
     const std::string commands[] = {
-        "zenity --file-selection --title='Select your Tenchu Z (USA, Europe) Xbox 360 disc image' "
-        "--file-filter='Xbox 360 disc image | *.[iI][sS][oO]' --file-filter='All files | *' --filename=" +
+        "zenity --file-selection --title='Select your Tenchu Z (USA, Europe) disc image, or default.xex in its folder' "
+        "--file-filter='Disc image or default.xex | *.[iI][sS][oO] [dD][eE][fF][aA][uU][lL][tT].[xX][eE][xX]' "
+        "--file-filter='All files | *' --filename=" +
             shellQuote(folder + "/") + " 2>/dev/null",
-        "kdialog --title 'Select your Tenchu Z (USA, Europe) Xbox 360 disc image' --getopenfilename " +
-            shellQuote(folder) + " 'Xbox 360 disc image (*.iso)' 2>/dev/null"};
+        "kdialog --title 'Select your Tenchu Z (USA, Europe) disc image, or default.xex in its folder' "
+        "--getopenfilename " + shellQuote(folder) + " 'Disc image or default.xex (*.iso *.ISO default.xex)' 2>/dev/null"};
     for (const std::string& command : commands) {
         FILE* pipe = popen(command.c_str(), "r");
         if (!pipe) continue;
@@ -191,8 +201,8 @@ std::filesystem::path pickDisc(const std::filesystem::path& start) {
     wchar_t file[MAX_PATH]{};
     const std::wstring folder = start.empty() ? std::wstring() : start.parent_path().wstring();
     OPENFILENAMEW dialog{sizeof(dialog)};
-    dialog.lpstrTitle = L"Select your Tenchu Z (USA, Europe) Xbox 360 disc image";
-    dialog.lpstrFilter = L"Xbox 360 disc image (*.iso)\0*.iso\0All files\0*.*\0";
+    dialog.lpstrTitle = L"Select your Tenchu Z (USA, Europe) disc image, or default.xex in its folder";
+    dialog.lpstrFilter = L"Disc image or default.xex (*.iso; default.xex)\0*.iso;default.xex\0All files\0*.*\0";
     dialog.lpstrFile = file;
     dialog.nMaxFile = MAX_PATH;
     dialog.lpstrInitialDir = folder.empty() ? nullptr : folder.c_str();
@@ -228,7 +238,7 @@ bool chooseGame(int argc, wchar_t** argv, GameSource& source) {
     if (given.empty() && GetEnvironmentVariableW(L"TENCHU_DISC", value, MAX_PATH)) given = value;
     if (!given.empty()) {
         if (openGame(given, source, problem)) {
-            if (host::portableMode(executableDirectory())) remember(given);
+            if (host::portableMode(executableDirectory())) remember(gamePath(given));
             return true;
         }
         showError(problem);
@@ -253,7 +263,7 @@ bool chooseGame(int argc, wchar_t** argv, GameSource& source) {
             return false;
         }
         if (openGame(chosen, source, problem)) {
-            remember(chosen);
+            remember(gamePath(chosen));  // the folder, for an extracted copy
             return true;
         }
         showError(problem);
