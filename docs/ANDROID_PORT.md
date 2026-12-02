@@ -1,6 +1,21 @@
 # Android port: investigation (2026-12-02)
 
-Requested in issue #13. Status: investigation only. Nothing runs on Android yet.
+Requested in issue #13. Status: step 1 done (ARM64 Linux build runs under qemu); nothing runs on
+Android yet. Decision: the game module for Android is built on the player's PC (option A below).
+
+## Step 1 result: ARM64 Linux under qemu
+
+- tools/setup_linux_deps_arm64.sh cross-builds SDL3 (headless: no X11/Wayland), vkd3d, DXVK native and
+  FFmpeg into build/deps-linux-arm64 (Ubuntu crossbuild-essential-arm64; vkd3d is told the Vulkan soname
+  instead of needing an ARM64 libvulkan; FFmpeg via TENCHU_FFMPEG_CROSS=aarch64-linux-gnu).
+- CMake with clang `--target=aarch64-linux-gnu` (CMAKE_SYSTEM_PROCESSOR=aarch64) builds TenchuZ and
+  tenchu_game.so for ARM64; SSE flags are only passed on x86-64.
+- ARM64 fault handling (kernel/arm64_access.h, fault.cpp, mmio_fault.cpp): tools/test_arm64_access.cpp
+  passes under qemu-aarch64 (every load/store form, writeback, write flag).
+- Headless run under `qemu-aarch64 -L /usr/aarch64-linux-gnu` (TENCHU_HEADLESS=1, no audio device):
+  boots, ~30 fps of game frames, no MMIO or other errors. Driven into the hideout (load save, Continue,
+  Solo Mission), the player spawns at exactly the x86-64 build's position: (-50.0, -14.1, -390.0) read
+  from player +0x70 on both. Rendering (DXVK) is not exercised headless.
 
 ## What was measured
 
@@ -62,9 +77,7 @@ Recommendation: A for development and early testers, B as the player-facing goal
 
 ## Plan
 
-1. **ARM64 Linux runtime** (no phone needed): the three runtime changes above, aarch64 builds of SDL3,
-   FFmpeg, vkd3d and DXVK, then run the headless build (TENCHU_HEADLESS) under qemu-aarch64 in WSL to the
-   title screen's logic. Proves the CPU side.
+1. **ARM64 Linux runtime** (no phone needed): done, see above.
 2. **Android skeleton**: NDK + Gradle APK with SDL3, game module from option A, storage access to the
    player's ISO, logging to a file. First frame on an Adreno device.
 3. **Playable on Adreno**: performance at 1x scale, audio, controller input, saves, touch controls.

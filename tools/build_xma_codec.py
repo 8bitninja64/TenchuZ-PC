@@ -138,9 +138,14 @@ def main_linux(rebuild: bool):
         archive = DEPS_LINUX / 'ffmpeg-upstream.tar.gz'
     source, patched = prepare_source(archive, WORK_LINUX)
 
-    build = WORK_LINUX / 'ffmpeg-build'
+    # TENCHU_FFMPEG_CROSS=aarch64-linux-gnu: an ARM64 build (Android investigation) with that
+    # cross toolchain, in its own build tree.
+    cross = os.environ.get('TENCHU_FFMPEG_CROSS', '')
+    build = WORK_LINUX / ('ffmpeg-build' + ('-' + cross if cross else ''))
     install = DEPS_LINUX / 'ffmpeg'
     build.mkdir(exist_ok=True)
+    if cross:
+        cc = cross + '-gcc'
     # --disable-asm keeps decoding identical to the Windows build (same C code paths).
     configure = [str(source / 'configure'), '--prefix=' + str(install), '--cc=' + cc,
                  '--disable-everything', '--disable-autodetect',
@@ -151,6 +156,9 @@ def main_linux(rebuild: bool):
                  '--enable-decoder=xma1,xma2,wmv1,wmv2,wmv3,vc1,wmav1,wmav2,wmapro',
                  '--enable-demuxer=asf', '--enable-parser=vc1', '--enable-protocol=file',
                  '--enable-shared', '--disable-static', '--build-suffix=' + SUFFIX]
+    if cross:
+        configure += ['--enable-cross-compile', '--arch=' + cross.split('-')[0], '--target-os=linux',
+                      '--cross-prefix=' + cross + '-']
     stamp = build / 'configure-args.json'
     if rebuild or not stamp.exists() or json.loads(stamp.read_text()) != configure:
         subprocess.run(configure, cwd=build, check=True)

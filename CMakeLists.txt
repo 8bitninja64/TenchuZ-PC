@@ -35,7 +35,13 @@ if(WIN32)
     add_compile_options(/EHsc)
 else()
     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-    add_compile_options(-msse4.1 -g -fno-strict-aliasing)
+    # x86-64 needs the SSE flags for the vector code; ARM64 (Android investigation) gets NEON
+    # through SIMDe without any.
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+        add_compile_options(-msse4.1)
+        set(TENCHU_X86_FLAGS -mssse3 -msse4.1)
+    endif()
+    add_compile_options(-g -fno-strict-aliasing)
 endif()
 
 # Translated game code: the game module (tenchu_game.dll, runtime/guest/module_abi.h),
@@ -57,7 +63,7 @@ if(EXISTS "${TENCHU_GENERATED_DIR}/sources.cmake")
         target_compile_options(tenchu_game PRIVATE /fp:strict /clang:-mssse3 /clang:-msse4.1 -Wno-everything /Z7)
         target_link_options(tenchu_game PRIVATE /DEBUG /OPT:REF /OPT:NOICF)
     else()
-        target_compile_options(tenchu_game PRIVATE -ffp-model=strict -mssse3 -msse4.1 -Wno-everything -fvisibility=hidden)
+        target_compile_options(tenchu_game PRIVATE -ffp-model=strict ${TENCHU_X86_FLAGS} -Wno-everything -fvisibility=hidden)
         set_target_properties(tenchu_game PROPERTIES PREFIX "")  # tenchu_game.so
         # Its own symbols bind inside it (the runtime defines some of the same names).
         target_link_options(tenchu_game PRIVATE -Wl,-Bsymbolic -Wl,--no-undefined)
