@@ -545,3 +545,8 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   buildAndroidModule -> make_module -AndroidAbi / TENCHU_ANDROID_ABI -> compile_module.py --android with
   the bundled Zig and tools/android_kit.tar.xz from tools/make_android_kit.py). PowerShell variables are
   case-insensitive: $p and $P are the same variable in test scripts.
+- CI job android-apk builds TenchuZ-android-arm64.apk (tools/build_android.sh, checked by
+  tools/check_android_apk.py). Signed and published only with the ANDROID_KEYSTORE_BASE64 /
+  ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD secrets; otherwise artifact
+  android-apk-debug. The release job never waits on its success. Test CI changes in a fresh
+  ubuntu:24.04 podman container in WSL before pushing (it found missing host packages twice).

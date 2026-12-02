@@ -24,13 +24,86 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: NDK
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null
+        # Twenty fixed answers fit in the pipe: no SIGPIPE failure under pipefail (unlike yes).
+        run: printf 'y\n%.0s' {1..20} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" > /dev/null
       - name: Make the kit
         run: python3 -I tools/make_android_kit.py "$ANDROID_HOME/ndk/29.0.14206865" build/android/android_kit.tar.xz
       - uses: actions/upload-artifact@v5
         with:
           name: android-kit
           path: build/android/android_kit.tar.xz
+
+  # The experimental Android APK (arm64-v8a): runtime only, like the PC packages; players build its
+  # game module on their PC ("Android module.cmd"). docs/ANDROID_PORT.md.
+  android-apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends meson ninja-build glslang-tools nasm pkg-config \
+            patchelf patch make bison flex autoconf automake libtool libjson-perl xz-utils file unzip > /dev/null
+      - name: Android SDK pieces
+        run: |
+          printf 'y\n%.0s' {1..20} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "platforms;android-35" \
+            "build-tools;35.0.1" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      # SDL3, vkd3d-shader, DXVK and FFmpeg for Android, cached like the Linux build's dependencies.
+      - name: Restore the Android dependencies
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/deps-android-arm64-v8a
+          key: android-deps-arm64-${{ hashFiles('tools/setup_android_deps.sh', 'tools/build_xma_codec.py', 'tools/patches/vkd3d-clipdistance.patch', 'tools/patches/dxvk-android.patch') }}
+      - name: Android dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: bash tools/setup_android_deps.sh arm64-v8a
+      - name: Save the Android dependencies
+        if: steps.cache.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: build/deps-android-arm64-v8a
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Generator sources (simde headers) and Dear ImGui
+        run: |
+          python3 tools/setup_generator.py --destination build/xenonrecomp-src
+          python3 tools/fetch_imgui.py
+      # Signed with the release key when the repository has it (secrets ANDROID_KEYSTORE_BASE64,
+      # ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Without it (forks, or
+      # before the key exists) it is a debug build signed with this runner's throwaway key: a CI
+      # artifact only (android-apk-debug), never published, because every such APK has a different
+      # signature and cannot update the one before it.
+      - name: APK
+        id: apk
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          TENCHU_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          TENCHU_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          TENCHU_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export TENCHU_KEYSTORE="$RUNNER_TEMP/release.keystore"
+            echo "artifact=TenchuZ-android-arm64" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No Android signing key (ANDROID_KEYSTORE_BASE64): debug APK, not published."
+            echo "artifact=android-apk-debug" >> "$GITHUB_OUTPUT"
+          fi
+          status=0
+          TENCHU_SIMDE_DIR=build/xenonrecomp-src/thirdparty/simde bash tools/build_android.sh arm64-v8a || status=$?
+          rm -f "$RUNNER_TEMP/release.keystore"
+          exit $status
+      - name: Verify the APK
+        run: python3 tools/check_android_apk.py build/android-arm64-v8a/TenchuZ-android-arm64.apk "$TENCHU_VERSION"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: ${{ steps.apk.outputs.artifact }}
+          path: build/android-arm64-v8a/TenchuZ-android-arm64.apk
 
   windows:
     needs: android-kit
@@ -126,24 +199,37 @@ jobs:
           name: TenchuZ-linux-x64
           path: dist/TenchuZ-linux-x64.tar.xz
 
+  # The experimental APK never holds back the PC release: it waits for android-apk to finish, but
+  # publishes whenever the Windows and Linux packages succeeded.
   release:
-    needs: [windows, linux]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, android-apk]
+    if: >-
+      always() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.windows.result == 'success' && needs.linux.result == 'success'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v5
         with:
-          pattern: TenchuZ-*-x64
+          pattern: TenchuZ-*
           path: release-assets
           merge-multiple: true
-      - name: Publish both platform packages
+      # The PC packages are required; the APK is published only when it was signed with the
+      # release key (unsigned builds are uploaded as android-apk-debug, outside this pattern).
+      - name: Check the packages
+        run: |
+          test -f release-assets/TenchuZ-windows-x64.zip
+          test -f release-assets/TenchuZ-linux-x64.tar.xz
+          [ -f release-assets/TenchuZ-android-arm64.apk ] || echo "::warning::No signed Android APK in this release."
+          [ "${{ needs.android-apk.result }}" = success ] || echo "::warning::The Android APK build did not succeed."
+      - name: Publish the platform packages
         uses: softprops/action-gh-release@v2
         with:
           body_path: .github/release-notes.txt
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
           prerelease: ${{ contains(github.ref_name, '-') }}
           make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
           files: |
             release-assets/TenchuZ-windows-x64.zip
             release-assets/TenchuZ-linux-x64.tar.xz
+            release-assets/TenchuZ-android-arm64.apk

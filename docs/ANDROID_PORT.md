@@ -71,6 +71,31 @@ one (same spawn position, 2900 frames). The arm64-v8a module built by the packag
 (Zig 0.17.1) is byte-identical to the one built in WSL (Zig 0.17.0); make_module.sh builds it too. The
 arm64 module has not run anywhere yet (no ARM64 Android device).
 
+## APK in CI (2026-12-02)
+
+The build workflow's android-apk job builds TenchuZ-android-arm64.apk on every push (runtime only:
+no game module, no game data) and a v* tag publishes it with the PC packages. Steps: NDK
+29.0.14206865 + platform 35 + build-tools 35.0.1 (sdkmanager), tools/setup_android_deps.sh arm64-v8a
+(cached as build/deps-android-arm64-v8a), generator sources for simde (setup_generator.py
+--destination build/xenonrecomp-src) and Dear ImGui, tools/build_android.sh with TENCHU_SIMDE_DIR,
+then tools/check_android_apk.py (one ABI, the eight libraries, ELF machine and NEEDED entries limited
+to the APK and Android's NDK system libraries, the embedded version, nothing game-derived).
+
+- Version: the tag v1.2.3 is versionName 1.2.3 and versionCode 10203 (dev builds: code 1).
+- Signing: with the repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+  ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD the APK is a release build signed with that key,
+  uploaded as TenchuZ-android-arm64 and published by tags. Without them it is a debug build signed
+  with the runner's throwaway key, uploaded as android-apk-debug and never published: each such APK
+  has a different signature, so it cannot update the one before it, and uninstalling deletes the
+  app's files folder (saves too). A tag without the key, or whose APK build fails, still publishes
+  the PC packages (with a warning): the APK never holds back a PC release.
+- Verified locally: the job's steps as written ran in a fresh ubuntu:24.04 container (podman, runner
+  tools installed by hand): dependencies 3 min, a release APK signed with a test key, versionCode 500 /
+  0.5.0 for v0.5.0, check_android_apk.py passed. That run found the missing host packages (patch,
+  libjson-perl) and the `yes | sdkmanager` SIGPIPE under pipefail. Not yet run on GitHub itself. Pull requests from forks never see the secrets. The key must never change once players
+  have installed a release.
+- tools/build_android.sh pins Gradle 8.12 by SHA-256.
+
 ## What was measured
 
 | Check | Result | How |
