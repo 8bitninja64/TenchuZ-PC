@@ -1,13 +1,23 @@
-Fixes the regular sound stutter on Linux and the Steam Deck.
+Multiplayer gets its own page, friend codes and Steam play, plus a likely fix for overbright floors on AMD graphics.
 
-- Linux / Steam Deck: the sound no longer slows down and crackles for a few seconds every 80 seconds (#12). The audio timer ran very slightly fast, and the sound queue held exactly one of the audio device's blocks with no spare room, so every 80 seconds the device briefly ran dry. The timer is now exact, and Linux keeps four extra chunks queued (about 21 ms more audio delay, not noticeable in play). In tests the missing sound dropped from 3.5% to 0.02%.
-- The log now notes when sound ran short ("[audio] N underruns in the last 10 s"), which helps with sound reports.
-- Windows is unchanged in practice: its audio system was not affected.
+Multiplayer (Esc > Multiplayer)
+- Turn System Link on from the menu: choose LAN or VPN, or Steam, your address (Automatic prefers a VPN such as Tailscale) and your online name, then press Restart now. The Multiplayer launchers still work.
+- Friend codes: every player gets a code like 4K7M-Q2XD that stays the same on the LAN, over a VPN and over Steam, even when the address changes. It is kept in identity.key in the game's data folder: keep a copy of that file.
+- The player list shows everyone the game has found, one row per player with every address they can be reached at (LAN, VPN, Steam), whether they are hosting and whether their version differs. Add players by friend code or IP address, keep friends, and invite them: they see a notice and answer on their Multiplayer page.
+- System Link > Search for Game now also searches every player on that list, so nobody has to type the host's address.
+- Steam: with the Steam client running, Steam friends who play appear by themselves, and others can find you by friend code if you allow it. Steam carries the traffic, so no VPN or open ports are needed. The game shows in Steam as Spacewar (app 480), a free app every account can use, because Tenchu Z is not on Steam. Nothing from Valve is included in the download. Steam play between two PCs is new and not yet confirmed: reports welcome.
+- Multiplayer runs at 30 fps for everyone; your own frame rate limit is kept and returns when multiplayer is off.
+- For LAN/VPN play, also allow UDP 11010 in your firewall (players and invites).
 
-Everything from v0.3.8 is included: character shadows, the depth of field option and the Esc > Color page.
+Graphics
+- AMD Radeon on Windows: overbright, glowing floors (training stage, #3). New render targets and copies of them are now cleared when they are created; AMD drivers could otherwise fill them with leftover data. Rendering elsewhere is unchanged. Not yet confirmed on an AMD card: reports welcome.
 
-Verified: five-minute sound tests of the Linux build (in WSL) before and after, sound on Windows, and the full regression suite. Not yet confirmed on a Steam Deck: reports welcome.
+Other
+- The first-start file picker also accepts default.xex, for a game folder extracted from the disc (#13).
+- RecompLauncher support (#14): the release packages include recomplauncher.json. Started from RecompLauncher, the game keeps its files in the launcher's data folder and leaves updates to the launcher. Started normally, nothing changes.
+
+Verified: two copies on one PC found each other through the player list, exchanged an invite and joined over System Link without a host address; Steam mode over a test transport between two separate Linux network stacks (join and game traffic both ways); the full regression suite; Windows and Linux builds.
 
 Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
 
-Known reports still under investigation: overbright training floors on some AMD GPUs, and reports of lower image quality since v0.3.5 that do not reproduce here yet. No game data is included.
+No game data is included.
