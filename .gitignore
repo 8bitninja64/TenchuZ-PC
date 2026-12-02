@@ -15,3 +15,9 @@ basefile.exe
 __pycache__/
 *.pyc
 /dist/
+
+# Android Gradle output.
+/android/.gradle/
+/android/app/build/
+/android/build/
+/android/local.properties

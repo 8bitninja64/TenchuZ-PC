@@ -638,6 +638,9 @@ bool versionNewer(const std::string& latest, const std::string& current) {
 }
 
 bool launcherManaged() {
+#ifdef __ANDROID__
+    return true;  // the APK is updated by installing a new one; release packages are for PCs
+#endif
     static const bool managed = [] {
         const char* value = std::getenv("RECOMPLAUNCHER");
         return value && std::string(value) == "1";

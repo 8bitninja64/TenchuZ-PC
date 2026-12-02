@@ -139,13 +139,15 @@ def main_linux(rebuild: bool):
     source, patched = prepare_source(archive, WORK_LINUX)
 
     # TENCHU_FFMPEG_CROSS=aarch64-linux-gnu: an ARM64 build (Android investigation) with that
-    # cross toolchain, in its own build tree.
+    # cross toolchain, in its own build tree. An Android triple (x86_64-linux-android30, the NDK's
+    # clang wrappers on PATH) builds for Android: unversioned library names, as APKs need.
     cross = os.environ.get('TENCHU_FFMPEG_CROSS', '')
     build = WORK_LINUX / ('ffmpeg-build' + ('-' + cross if cross else ''))
     install = DEPS_LINUX / 'ffmpeg'
     build.mkdir(exist_ok=True)
+    android = 'android' in cross
     if cross:
-        cc = cross + '-gcc'
+        cc = cross + ('-clang' if android else '-gcc')
     # --disable-asm keeps decoding identical to the Windows build (same C code paths).
     configure = [str(source / 'configure'), '--prefix=' + str(install), '--cc=' + cc,
                  '--disable-everything', '--disable-autodetect',
@@ -156,7 +158,10 @@ def main_linux(rebuild: bool):
                  '--enable-decoder=xma1,xma2,wmv1,wmv2,wmv3,vc1,wmav1,wmav2,wmapro',
                  '--enable-demuxer=asf', '--enable-parser=vc1', '--enable-protocol=file',
                  '--enable-shared', '--disable-static', '--build-suffix=' + SUFFIX]
-    if cross:
+    if android:
+        configure += ['--enable-cross-compile', '--arch=' + cross.split('-')[0], '--target-os=android',
+                      '--ar=llvm-ar', '--nm=llvm-nm', '--strip=llvm-strip', '--ranlib=llvm-ranlib']
+    elif cross:
         configure += ['--enable-cross-compile', '--arch=' + cross.split('-')[0], '--target-os=linux',
                       '--cross-prefix=' + cross + '-']
     stamp = build / 'configure-args.json'

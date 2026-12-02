@@ -1,0 +1,16 @@
+// Tenchu Z Recomp for Android (docs/ANDROID_PORT.md). Built by tools/build_android.sh, which
+// passes the ABI, the native build folder and SDL's Java sources.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'TenchuZ'
+include ':app'

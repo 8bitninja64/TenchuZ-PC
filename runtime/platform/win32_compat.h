@@ -161,7 +161,14 @@ inline DWORD GetCurrentThreadId() { return DWORD(gettid()); }
 inline DWORD GetModuleFileNameW(HMODULE module, wchar_t* buffer, DWORD size) {
     (void)module;
     char path[PATH_MAX];
+#ifdef __ANDROID__
+    // The process is app_process: the app's files folder stands in for the executable's folder
+    // (TenchuZ.ini, module search), set by app/main.cpp.
+    const char* app = getenv("TENCHU_APP_DIR");
+    const ssize_t length = app ? ssize_t(snprintf(path, sizeof(path), "%s/TenchuZ", app)) : -1;
+#else
     const ssize_t length = readlink("/proc/self/exe", path, sizeof(path) - 1);
+#endif
     if (length <= 0 || !size) return 0;
     path[length] = 0;
     const std::wstring wide = tz::compat::widen(path);

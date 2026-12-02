@@ -1,7 +1,37 @@
 # Android port: investigation (2026-12-02)
 
-Requested in issue #13. Status: step 1 done (ARM64 Linux build runs under qemu); nothing runs on
-Android yet. Decision: the game module for Android is built on the player's PC (option A below).
+Requested in issue #13. Status: step 2 skeleton done: an APK runs the game on Android (x86_64
+emulator, headless) into the hideout; rendering on Android is untested (no device, see below).
+Decision: the game module for Android is built on the player's PC (option A below).
+
+## Step 2 result: APK skeleton (2026-12-02)
+
+- tools/setup_android_deps.sh <abi> (x86_64 or arm64-v8a) builds SDL3, vkd3d-shader, DXVK 3.1.1
+  native and FFmpeg with NDK 29 (API 30) into build/deps-android-<abi>; every library has a plain
+  lib*.so name and soname (APKs package nothing else). tools/patches/dxvk-android.patch: DXVK loads
+  SDL as libSDL3.so on Android.
+- tools/build_android.sh <abi> builds libmain.so (the runtime; CMake with the NDK toolchain, TenchuZ
+  is a shared library there) and tenchu_game.so, then the APK from android/ (Gradle 8.12, AGP 8.7.3,
+  SDL's Java glue, package io.github.tenchuzpc, minSdk 30). Needs ANDROID_HOME, ANDROID_NDK_HOME
+  and Java 17 (WSL here: ~/android-sdk).
+- app/main.cpp on Android: SDL's activity calls main from libmain.so. Everything lives in the app's
+  external files folder (Android/data/io.github.tenchuzpc/files): game/ or an .iso, tenchu_game.so
+  (copied to internal storage before loading: external storage cannot hold code), env.txt (KEY=VALUE
+  environment, e.g. TENCHU_TRACE, TENCHU_CONTROL, TENCHU_HEADLESS), TenchuZ.ini, user/ (saves, log).
+  SDL's thread runs the window; the game runs on its own thread. The updater is off. Crash stacks use
+  the unwinder (bionic's backtrace() needs API 33).
+- Verified in the Android 15 x86_64 emulator (WHPX): the APK installs, finds the disc and module,
+  loads the module (15871 functions), opens audio (AAudio), and headless (env.txt TENCHU_HEADLESS=1)
+  plays through the title, load and Continue into the hideout at ~30 fps with no errors; the player
+  spawns at (-50.0, -14.1, -390.0), exactly as on PC and under qemu. Files pushed with adb get shell
+  ownership and mode 770: chmod -R a+rwX them (USB/MTP copies are fine).
+- Not verified: rendering. The emulator's Vulkan (gfxstream on the host GPU: Vulkan 1.3, geometry
+  shaders and clip distances present) lacks VK_EXT_robustness2, which DXVK 2.0+ requires ("Skipping:
+  Device does not support required feature 'robustBufferAccess2'"); its SwiftShader mode is Vulkan
+  1.2 without it or geometry shaders. Adreno drivers (Qualcomm's on recent Snapdragons, Turnip)
+  expose robustness2, so the first frame needs an Adreno device (a tester, issue #13).
+- When DXVK finds no adapter, D3D11CreateDevice crashes inside DXVK's dxgi (null access) instead of
+  failing: the renderer cannot report it yet.
 
 ## Step 1 result: ARM64 Linux under qemu
 
@@ -79,7 +109,7 @@ Recommendation: A for development and early testers, B as the player-facing goal
 
 1. **ARM64 Linux runtime** (no phone needed): done, see above.
 2. **Android skeleton**: NDK + Gradle APK with SDL3, game module from option A, storage access to the
-   player's ISO, logging to a file. First frame on an Adreno device.
+   player's ISO, logging to a file: done, see above. Still open: first frame on an Adreno device.
 3. **Playable on Adreno**: performance at 1x scale, audio, controller input, saves, touch controls.
 4. **Player-facing build path** (option B), then Mali renderer work.
 

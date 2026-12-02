@@ -13,12 +13,21 @@
 #include <dbghelp.h>
 #else
 #include <SDL3/SDL.h>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <unwind.h>  // bionic has execinfo.h only from API 33
+#else
 #include <execinfo.h>
+#endif
 #include <csignal>
 #include <ucontext.h>
 #include <vector>
 
 #include "platform/window_sdl.h"
+#endif
+#ifdef __ANDROID__
+#include <SDL3/SDL_main.h>  // SDL's Java activity calls main (as SDL_main) from libmain.so
+#include <fstream>
 #endif
 #include <cstring>
 #include <chrono>
@@ -239,21 +248,31 @@ void windowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     tz::host::handleInputMessage(window, message, wParam, lParam);
 }
 
-// The game window lives on its own thread so the guest never blocks input.
+void windowLoop() {
+    tz::nameHostThread("window");
+    if (!SDL_Init(SDL_INIT_VIDEO)) tz::fatal("Cannot open a window: %s", SDL_GetError());
+    const auto& settings = tz::host::settings();
+#ifdef __ANDROID__
+    const SDL_WindowFlags flags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_VULKAN;
+#else
+    const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN;
+#endif
+    SDL_Window* window = SDL_CreateWindow("Tenchu Z Recomp", settings.windowWidth, settings.windowHeight, flags);
+    if (!window) tz::fatal("Cannot open a window: %s", SDL_GetError());
+    tz::host::initializeInput(window);
+    if (settings.fullscreen) PostMessageW(window, WM_APP, 0, 0);
+    // Headless (Android: env.txt) keeps the window for input but never starts the renderer.
+    if (!GetEnvironmentVariableW(L"TENCHU_HEADLESS", nullptr, 0)) tz::gpu::setOutputWindow(window);
+    SDL_Event event;
+    while (SDL_WaitEvent(&event)) tz::platform::dispatchEvent(window, event, windowProcedure);
+}
+
+// The game window lives on its own thread so the guest never blocks input. Android: SDL's
+// thread (main) runs the window instead and the game gets its own thread (androidMain).
 void startWindowThread() {
-    std::thread([] {
-        tz::nameHostThread("window");
-        if (!SDL_Init(SDL_INIT_VIDEO)) tz::fatal("Cannot open a window: %s", SDL_GetError());
-        const auto& settings = tz::host::settings();
-        SDL_Window* window = SDL_CreateWindow("Tenchu Z Recomp", settings.windowWidth, settings.windowHeight,
-                                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN);
-        if (!window) tz::fatal("Cannot open a window: %s", SDL_GetError());
-        tz::host::initializeInput(window);
-        if (settings.fullscreen) PostMessageW(window, WM_APP, 0, 0);
-        tz::gpu::setOutputWindow(window);
-        SDL_Event event;
-        while (SDL_WaitEvent(&event)) tz::platform::dispatchEvent(window, event, windowProcedure);
-    }).detach();
+#ifndef __ANDROID__
+    std::thread(windowLoop).detach();
+#endif
 }
 
 // Faults nobody handled (the guest memory handlers in kernel/fault.cpp come first): where it
@@ -286,8 +305,28 @@ void crashSignal(int signal, siginfo_t* info, void* data) {
         fputc('\n', stderr);
     }
     fprintf(stderr, "host stack:\n");
+#ifdef __ANDROID__
+    struct Frames {
+        uintptr_t pc[48];
+        int count = 0;
+    } frames;
+    _Unwind_Backtrace([](_Unwind_Context* unwind, void* data) {
+        auto& f = *static_cast<Frames*>(data);
+        if (f.count < 48) f.pc[f.count++] = _Unwind_GetIP(unwind);
+        return f.count < 48 ? _URC_NO_REASON : _URC_END_OF_STACK;
+    }, &frames);
+    for (int i = 0; i < frames.count; ++i) {
+        Dl_info where{};
+        if (dladdr(reinterpret_cast<void*>(frames.pc[i]), &where) && where.dli_fname)
+            fprintf(stderr, "  %s+0x%zx %s\n", where.dli_fname, size_t(frames.pc[i] - uintptr_t(where.dli_fbase)),
+                    where.dli_sname ? where.dli_sname : "");
+        else
+            fprintf(stderr, "  %p\n", reinterpret_cast<void*>(frames.pc[i]));
+    }
+#else
     void* frames[48];
     backtrace_symbols_fd(frames, backtrace(frames, 48), 2);
+#endif
     fflush(stderr);
     std::signal(signal, SIG_DFL);
     raise(signal);
@@ -378,7 +417,62 @@ int wmain(int argc, wchar_t** argv) {
     return run(argc, argv);
 }
 #else
+#ifdef __ANDROID__
+// Android (docs/ANDROID_PORT.md): everything lives in the app's external files folder
+// (Android/data/<package>/files, reachable over USB and adb without permissions):
+//   game/ or *.iso         the disc
+//   tenchu_game.so         the game module, built on a PC (tools/build_android.sh)
+//   env.txt                optional KEY=VALUE lines (TENCHU_TRACE, TENCHU_CONTROL, ...)
+//   user/                  saves, settings, logs (TenchuZ.log)
+// The module is copied into internal storage first: external storage cannot hold code.
+std::string androidPrepare() {
+    const char* external = SDL_GetAndroidExternalStoragePath();
+    const char* internal = SDL_GetAndroidInternalStoragePath();
+    if (!external || !internal) return {};
+    const std::filesystem::path base(external);
+    std::error_code error;
+    setenv("TENCHU_USER_DIR", (base / "user").c_str(), 1);
+    setenv("TENCHU_APP_DIR", base.c_str(), 1);  // TenchuZ.ini lives here
+    std::ifstream env(base / "env.txt");
+    for (std::string line; std::getline(env, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t equals = line.find('=');
+        if (line.empty() || line[0] == '#' || equals == std::string::npos) continue;
+        setenv(line.substr(0, equals).c_str(), line.substr(equals + 1).c_str(), 1);
+    }
+    const auto module = base / "tenchu_game.so", installed = std::filesystem::path(internal) / "tenchu_game.so";
+    if (std::filesystem::exists(module, error) &&
+        (!std::filesystem::exists(installed, error) ||
+         std::filesystem::file_size(module, error) != std::filesystem::file_size(installed, error) ||
+         std::filesystem::last_write_time(module, error) > std::filesystem::last_write_time(installed, error)))
+        std::filesystem::copy_file(module, installed, std::filesystem::copy_options::overwrite_existing, error);
+    if (std::filesystem::exists(installed, error)) setenv("TENCHU_MODULE", installed.c_str(), 0);
+    if (std::filesystem::exists(base / "game" / "default.xex", error)) return (base / "game").string();
+    for (const auto& entry : std::filesystem::directory_iterator(base, error)) {
+        auto extension = entry.path().extension().string();
+        for (auto& c : extension) c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (extension == ".iso") return entry.path().string();
+    }
+    return {};
+}
+#endif
+
 int main(int argc, char** argv) {
+#ifdef __ANDROID__
+    const std::string disc = androidPrepare();
+    if (disc.empty()) {
+        const char* external = SDL_GetAndroidExternalStoragePath();
+        const std::string message = std::string("Copy your Tenchu Z disc (an .iso, or the extracted folder as "
+                                                "\"game\") and tenchu_game.so into\n") + (external ? external : "?");
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tenchu Z Recomp", message.c_str(), nullptr);
+        return 1;
+    }
+    char program[] = "TenchuZ";
+    std::string discArgument = disc;
+    char* androidArgv[] = {program, discArgument.data(), nullptr};
+    argc = 2;
+    argv = androidArgv;
+#endif
     if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
         std::printf("%s\n", tz::host::update::version());
         return 0;
@@ -405,8 +499,19 @@ int main(int argc, char** argv) {
     pointers.push_back(nullptr);
     // Quit without static destructors: guest threads are still running.
     std::fflush(nullptr);
+#ifdef __ANDROID__
+    std::thread([argc, &pointers] {
+        tz::nameHostThread("boot");
+        const int code = run(argc, pointers.data());
+        std::fflush(nullptr);
+        std::_Exit(code);
+    }).detach();
+    windowLoop();
+    return 0;
+#else
     const int code = run(argc, pointers.data());
     std::fflush(nullptr);
     std::_Exit(code);
+#endif
 }
 #endif

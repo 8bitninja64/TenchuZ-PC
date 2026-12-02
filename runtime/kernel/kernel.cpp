@@ -685,6 +685,8 @@ std::filesystem::path userDataDirectory() {
     if (const wchar_t* data = _wgetenv(L"RECOMPLAUNCHER_DATA"); data && *data) return std::filesystem::path(data);
 #else
     if (const char* data = getenv("RECOMPLAUNCHER_DATA"); data && *data) return std::filesystem::path(data);
+    // Android: the app's own storage, set by app/main.cpp before anything runs.
+    if (const char* data = getenv("TENCHU_USER_DIR"); data && *data) return std::filesystem::path(data);
 #endif
     wchar_t executable[MAX_PATH]{};
     GetModuleFileNameW(nullptr, executable, MAX_PATH);

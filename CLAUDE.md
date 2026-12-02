@@ -532,3 +532,11 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   portable mode), and RECOMPLAUNCHER=1 turns the updater off (update::launcherManaged; the Update
   page says the launcher updates the game). Started normally nothing changes.
 - Validate after edits: pip install jsonschema, then Draft7Validator against the schema.
+
+## Android (2026-12-02, issue #13)
+- docs/ANDROID_PORT.md has the plan and evidence. tools/setup_android_deps.sh <abi> and
+  tools/build_android.sh <abi> (WSL: ANDROID_HOME=~/android-sdk, ANDROID_NDK_HOME=~/android-sdk/ndk/
+  29.0.14206865, Java 17) build build/android-<abi>/TenchuZ-<abi>.apk; android/ is the Gradle project.
+- Emulator (Windows SDK in ../_Tools/android-sdk, AVD tenchu_x86_64): renders nothing (no
+  VK_EXT_robustness2 for DXVK); test headless through env.txt in the app's files folder. Start it
+  from a background task: it stops when the starting shell ends.
