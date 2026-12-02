@@ -14,7 +14,12 @@
 #include <cstring>
 #include <ctime>
 #include <sched.h>
+#if defined(__x86_64__) || defined(__i386__)
 #include <immintrin.h>
+#elif defined(__aarch64__)
+// The spin-wait hint the x86 code uses (_mm_pause): ARM's equivalent.
+static inline void _mm_pause() { __asm__ __volatile__("yield"); }
+#endif
 #include <string>
 #include <strings.h>
 #include <sys/stat.h>

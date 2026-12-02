@@ -5,7 +5,9 @@
 #endif
 #include "guest/host.h"
 #include <atomic>
-#include <immintrin.h>
+#if defined(_M_X64) || defined(__x86_64__)
+#include <immintrin.h>  // _mm_pause (win32_compat.h has it elsewhere)
+#endif
 #include <thread>
 
 using namespace tz;
