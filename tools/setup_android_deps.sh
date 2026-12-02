@@ -83,7 +83,12 @@ if [ ! -f "$DEPS/vkd3d/lib/libvkd3d-shader.so" ]; then
   tar xf "$SRC/SPIRV-Headers-1.3.290.0.tar.gz" -C "$BUILD"
   tar xf "$SRC/vkd3d-1.19.tar.xz" -C "$BUILD"
   (cd "$BUILD/vkd3d-1.19" && patch -p1 < "$ROOT/tools/patches/vkd3d-clipdistance.patch" >/dev/null &&
+   # Nothing from the build machine: its optional libraries (ncurses, XCB, OpenGL; GitHub's runner
+   # has their headers) are host builds, so they are off and pkg-config sees no host packages.
+   # (Metal is macOS-only and off anyway; --without-metal breaks 1.19's configure: am__fastdepOBJC.)
+   PKG_CONFIG_LIBDIR="$BUILD/no-host-pkgconfig" PKG_CONFIG_PATH= \
    ./configure --host=$TRIPLE --prefix="$DEPS/vkd3d" --libdir="$DEPS/vkd3d/lib" --disable-tests --disable-demos \
+     --without-ncurses --without-xcb --without-opengl --without-spirv-tools \
      CC=$CC CXX=$CXX AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip ac_cv_lib_soname_vulkan=libvulkan.so \
      CPPFLAGS="-I$BUILD/Vulkan-Headers-1.3.290/include -I$BUILD/SPIRV-Headers-vulkan-sdk-1.3.290.0/include" >/dev/null &&
    make -j"$JOBS" >/dev/null && make install >/dev/null)
