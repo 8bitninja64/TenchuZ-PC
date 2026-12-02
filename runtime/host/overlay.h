@@ -19,6 +19,8 @@ void render(ID3D11RenderTargetView* target, float fps);
 
 // Any thread.
 bool isOpen();
+// Testing (control file "menu <section>"): opens the menu on that page (-1 closes it).
+void openSection(int section);
 bool pausesGame();  // experimental network sessions keep simulating under the menu
 // True once after the menu paused the game (the next frame's time excludes the pause).
 bool takePause();

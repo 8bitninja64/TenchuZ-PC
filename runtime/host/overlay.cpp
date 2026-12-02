@@ -712,27 +712,14 @@ std::string endpointsText(const net::presence::Player& p) {
     return text.empty() ? "-" : text;
 }
 
-bool drawMultiplayer(Settings& st) {
-    namespace presence = net::presence;
+// The [multiplayer] settings (applied at the next start).
+bool drawMultiplayerSettings(Settings& st, const net::Resolved& r) {
     namespace update = tz::host::update;
     bool changed = false;
-    const net::Resolved& r = net::resolved();
-    const ImVec4 kGreen(0.4f, 0.9f, 0.5f, 1);
-    const char* modeName = r.mode == net::Mode::Steam ? "Steam" : "LAN/VPN";
-    if (net::enabled())
-        ImGui::TextColored(kGreen, "On: %s, %s (%s), as \"%s\".", modeName, net::addressText(r.bindAddress).c_str(),
-                           r.bindName.c_str(), r.name.c_str());
-    else if (r.requested)
-        ImGui::TextColored(kCrimson, "Multiplayer could not start: %s", r.problem.c_str());
-    else
-        ImGui::TextDisabled("Off: the game runs on its own.");
-    if (r.fromEnvironment) ImGui::TextDisabled("Started by the Multiplayer launcher: its settings apply this time.");
-    ImGui::Spacing();
-
     focusFirstOption();
     changed |= ImGui::Checkbox("Play with other PCs (System Link)", &st.multiplayer);
     ImGui::BeginDisabled(!st.multiplayer);
-    const char* networks[] = {"LAN or VPN (Tailscale, ZeroTier, Radmin...)", "Steam (through the Steam client)"};
+    const char* networks[] = {"LAN or VPN", "Steam"};
     int network = st.multiplayerSteam ? 1 : 0;
     if (ImGui::Combo("Network", &network, networks, 2)) {
         st.multiplayerSteam = network == 1;
@@ -800,13 +787,11 @@ bool drawMultiplayer(Settings& st) {
         ImGui::EndPopup();
     }
 
-    ImGui::Spacing();
-    ImGui::Separator();
-    if (!r.requested && !st.multiplayer) {
-        ImGui::TextWrapped("Turn it on, choose the network, restart, then in the game choose System Link: one player "
-                           "Creates a Game, the others Search for Game. Everyone needs the same version of the game.");
-        return changed;
-    }
+    return changed;
+}
+
+// Friend code, invites, adding players and the players found (multiplayer running).
+void drawFriendCode() {
     std::string code;
     try {
         code = net::identity::self().code;
@@ -821,7 +806,12 @@ bool drawMultiplayer(Settings& st) {
         if (ImGui::SmallButton("Copy")) ImGui::SetClipboardText(code.c_str());
         ImGui::TextDisabled("It stays the same on every network. Friends add you with it.");
     }
-    if (!presence::running()) return changed;
+}
+
+void drawPlayers(const net::Resolved& r) {
+    namespace presence = net::presence;
+    namespace update = tz::host::update;
+    const ImVec4 kGreen(0.4f, 0.9f, 0.5f, 1);
 
     if (net::steam::running()) {
         const net::steam::Status steam = net::steam::status();
@@ -866,7 +856,7 @@ bool drawMultiplayer(Settings& st) {
         ImGui::TextDisabled("No other players found yet. Players on this network appear by themselves.");
     } else if (ImGui::BeginTable("##players", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Player", ImGuiTableColumnFlags_WidthStretch, 1.4f);
-        ImGui::TableSetupColumn("Friend code", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("Code", ImGuiTableColumnFlags_WidthStretch, 1.0f);
         ImGui::TableSetupColumn("Reached at", ImGuiTableColumnFlags_WidthStretch, 1.8f);
         ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthStretch, 1.2f);
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch, 1.6f);
@@ -906,6 +896,44 @@ bool drawMultiplayer(Settings& st) {
                        "the players above are searched too. Everyone needs the same version.");
     if (r.mode == net::Mode::Lan)
         ImGui::TextDisabled("Firewall: allow the game on private networks (UDP 11000, 11001, 11004, 11010; TCP 11003).");
+}
+
+bool drawMultiplayer(Settings& st) {
+    namespace presence = net::presence;
+    bool changed = false;
+    const net::Resolved& r = net::resolved();
+    const ImVec4 kGreen(0.4f, 0.9f, 0.5f, 1);
+    const char* modeName = r.mode == net::Mode::Steam ? "Steam" : "LAN/VPN";
+    if (net::enabled())
+        ImGui::TextColored(kGreen, "On: %s, %s (%s), as \"%s\".", modeName, net::addressText(r.bindAddress).c_str(),
+                           r.bindName.c_str(), r.name.c_str());
+    else if (r.requested)
+        ImGui::TextColored(kCrimson, "Multiplayer could not start: %s", r.problem.c_str());
+    else
+        ImGui::TextDisabled("Off: the game runs on its own.");
+    if (r.fromEnvironment) ImGui::TextDisabled("Started by the Multiplayer launcher: its settings apply this time.");
+    ImGui::Spacing();
+
+    if (presence::running()) {
+        // Playing: the players first, the settings below.
+        focusFirstOption();
+        drawFriendCode();
+        drawPlayers(r);
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextDisabled("Settings (applied when the game restarts)");
+        changed |= drawMultiplayerSettings(st, r);
+        return changed;
+    }
+    changed |= drawMultiplayerSettings(st, r);
+    ImGui::Spacing();
+    ImGui::Separator();
+    if (!r.requested && !st.multiplayer) {
+        ImGui::TextWrapped("Turn it on, choose the network, restart, then in the game choose System Link: one player "
+                           "Creates a Game, the others Search for Game. Everyone needs the same version of the game.");
+        return changed;
+    }
+    drawFriendCode();
     return changed;
 }
 
@@ -1221,6 +1249,15 @@ void finishCapture(int virtualKey) {
 }  // namespace
 
 bool isOpen() { return g_open; }
+void openSection(int section) {
+    if (section < 0 || section >= kSectionCount) {
+        setOpen(false);
+        return;
+    }
+    g_section = section;
+    setOpen(true);
+    g_focusTo = Focus::Content;
+}
 bool pausesGame() { return g_open && !net::enabled(); }
 bool takePause() { return g_paused.exchange(false); }
 uint32_t openings() { return g_openings; }

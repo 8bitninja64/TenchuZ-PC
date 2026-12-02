@@ -4,6 +4,7 @@
 #include "net/presence.h"
 #include "cheats.h"
 #include "host/settings.h"
+#include "host/overlay.h"
 
 #include <windows.h>
 
@@ -222,6 +223,11 @@ void execute(Controller& c, Clock::time_point now) {
             stream >> section >> key >> value;
             host::applySetting(section, key, value);
             logf("[control] set [%s] %s = %s", section.c_str(), key.c_str(), value.c_str());
+        } else if (command == "menu") {
+            // menu <section index>: opens Esc > that page (-1 closes the menu).
+            int section = -1;
+            stream >> section;
+            host::overlay::openSection(section);
         } else if (command == "mp") {
             // mp add <code|address> | mp invite <code> | mp accept | mp decline | mp players: Esc > Multiplayer.
             std::string action, argument;
