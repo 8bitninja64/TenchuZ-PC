@@ -45,6 +45,7 @@ put assets/gamecontrollerdb.txt gamecontrollerdb.txt
 put README.md README.md
 put COPYING COPYING
 put Multiplayer.sh Multiplayer.sh
+put recomplauncher.json recomplauncher.json   # RecompLauncher: next to the executable
 put tools/launch_system_link.sh tools/launch_system_link.sh
 put docs/multiplayer-guide.md docs/multiplayer-guide.md
 put docs/multiplayer.md docs/multiplayer.md

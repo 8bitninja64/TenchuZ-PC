@@ -1032,6 +1032,10 @@ bool drawUpdate(Settings& st) {
     const ImVec4 kGreen(0.4f, 0.9f, 0.5f, 1);
     ImGui::Text("This version: %s", update::version());
     ImGui::Spacing();
+    if (update::launcherManaged()) {
+        ImGui::TextWrapped("RecompLauncher keeps the game up to date: new releases are installed from there.");
+        return changed;
+    }
     switch (release.state) {
     case update::Release::Idle: ImGui::TextDisabled("Not checked yet."); break;
     case update::Release::Checking: ImGui::Text("Checking GitHub for a new release..."); break;

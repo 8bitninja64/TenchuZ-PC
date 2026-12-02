@@ -637,7 +637,16 @@ bool versionNewer(const std::string& latest, const std::string& current) {
     return a > b;
 }
 
+bool launcherManaged() {
+    static const bool managed = [] {
+        const char* value = std::getenv("RECOMPLAUNCHER");
+        return value && std::string(value) == "1";
+    }();
+    return managed;
+}
+
 void checkStart() {
+    if (launcherManaged()) return;
     {
         std::lock_guard lock(g_mutex);
         if (g_release.state == Release::Checking) return;
@@ -688,6 +697,7 @@ bool canInstall(const Release& release, std::string& why) {
 }
 
 void installStart(const Release& release) {
+    if (launcherManaged()) return;
     {
         std::lock_guard lock(g_mutex);
         if (g_install.state != Install::Idle && g_install.state != Install::Failed) return;

@@ -1,0 +1,127 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Tenchu Z",
+  "repo": "8bitninja64/TenchuZ-PC",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your copy of Tenchu Z for Xbox 360 (USA or Europe): its disc image (.iso), or its folder with default.xex.",
+      "help": "The first start turns the game's code into PC code (a few minutes, once). Nothing of the game is downloaded.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
+      "check": { "file": "default.xex", "xdvdfs": "default.xex" }
+    }
+  ],
+  "start": { "program": ["TenchuZ.exe", "TenchuZ"], "args": ["{input:game}"] },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{install}/TenchuZ.ini" }]
+    }
+  ],
+  "settings": [
+    {
+      "id": "window", "label": "Window",
+      "help": "Fullscreen fills your screen (borderless). Alt+Enter or F11 switches while playing.",
+      "choices": [
+        { "label": "Windowed", "set": { "display/fullscreen": "false" } },
+        { "label": "Fullscreen", "set": { "display/fullscreen": "true" } }
+      ],
+      "defaults": { "display/fullscreen": "false" }
+    },
+    {
+      "id": "resolution", "label": "Resolution",
+      "help": "What the game draws at. 720p is the console's own; higher is sharper and needs a faster graphics card.",
+      "choices": [
+        { "label": "720p", "set": { "display/resolution_scale": "1" } },
+        { "label": "1080p", "set": { "display/resolution_scale": "1.5" } },
+        { "label": "1440p", "set": { "display/resolution_scale": "2" } },
+        { "label": "4K", "set": { "display/resolution_scale": "3" } }
+      ],
+      "defaults": { "display/resolution_scale": "1" }
+    },
+    {
+      "id": "frame_rate", "label": "Frame rate limit",
+      "help": "30 is the console's pacing. Game speed is the same at every rate. Multiplayer always runs at 30.",
+      "choices": [
+        { "label": "30 (original)", "set": { "display/frame_rate_limit": "30" } },
+        { "label": "60", "set": { "display/frame_rate_limit": "60" } },
+        { "label": "120", "set": { "display/frame_rate_limit": "120" } },
+        { "label": "144", "set": { "display/frame_rate_limit": "144" } },
+        { "label": "240", "set": { "display/frame_rate_limit": "240" } },
+        { "label": "Unlimited", "set": { "display/frame_rate_limit": "0" } }
+      ],
+      "defaults": { "display/frame_rate_limit": "60" }
+    },
+    {
+      "id": "vsync", "label": "VSync",
+      "help": "Waits for the screen's refresh: no tearing.",
+      "choices": [
+        { "label": "On", "set": { "display/vsync": "true" } },
+        { "label": "Off", "set": { "display/vsync": "false" } }
+      ],
+      "defaults": { "display/vsync": "true" }
+    },
+    {
+      "id": "msaa", "label": "Anti-aliasing",
+      "help": "Smooths edges. 2x is the original; Off is fastest on integrated graphics. Applies at the next start.",
+      "choices": [
+        { "label": "Off", "set": { "graphics/msaa": "1" } },
+        { "label": "2x", "set": { "graphics/msaa": "2" } },
+        { "label": "4x", "set": { "graphics/msaa": "4" } },
+        { "label": "8x", "set": { "graphics/msaa": "8" } }
+      ],
+      "defaults": { "graphics/msaa": "2" }
+    },
+    {
+      "id": "dof", "label": "Depth of field",
+      "help": "Distant scenery slightly blurred, as on the Xbox 360. Off keeps the whole scene sharp.",
+      "choices": [
+        { "label": "On", "set": { "graphics/depth_of_field": "true" } },
+        { "label": "Off", "set": { "graphics/depth_of_field": "false" } }
+      ],
+      "defaults": { "graphics/depth_of_field": "true" }
+    },
+    {
+      "id": "fps", "label": "Show FPS",
+      "help": "The frame rate in the top left corner.",
+      "choices": [
+        { "label": "Off", "set": { "display/show_fps": "false" } },
+        { "label": "On", "set": { "display/show_fps": "true" } }
+      ],
+      "defaults": { "display/show_fps": "false" }
+    },
+    {
+      "id": "language", "label": "Language",
+      "help": "The game's text.",
+      "choices": [
+        { "label": "English", "set": { "game/language": "en" } },
+        { "label": "Français", "set": { "game/language": "fr" } },
+        { "label": "Deutsch", "set": { "game/language": "de" } },
+        { "label": "Español", "set": { "game/language": "es" } },
+        { "label": "Italiano", "set": { "game/language": "it" } }
+      ],
+      "defaults": { "game/language": "en" }
+    }
+  ],
+  "saves": ["{data}/content", "{data}/friends.txt", "{install}/TenchuZ.ini"],
+  "folders": {
+    "saves": [{ "path": "{data}/content" }],
+    "logs": [{ "path": "{data}" }],
+    "data": [{ "path": "{data}" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Saves", "help": "Your save game.", "open": "saves" },
+    {
+      "id": "shaders", "label": "Shader cache",
+      "help": "Shaders the game has built, so later scenes don't stutter. Clearing only helps if graphics look wrong after an update.",
+      "clear": "data/shadercache"
+    }
+  ],
+  "system": {
+    "windows": { "version": "10" },
+    "linux": { "glibc": "2.35" }
+  }
+}

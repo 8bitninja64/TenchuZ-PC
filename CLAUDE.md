@@ -521,3 +521,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   its own address in what it sends, so each player's virtual address must be the same everywhere,
   and both copies would bind it. Test it in two Linux network namespaces (tools/virtual_network.sh).
   tools/start_system_link_test.ps1 -NoJoin tests presence-only discovery in LAN mode.
+
+## RecompLauncher (2026-12-02, issue #14)
+- recomplauncher.json (repo root, schema https://recomplauncher.com/schema/recomplauncher.json) is
+  packaged next to the executable by tools/package.ps1 and tools/package_linux.sh. It asks for the
+  disc (.iso or folder, checked for default.xex), starts TenchuZ(.exe) with it, edits TenchuZ.ini
+  ("section/key" settings) and backs up {data}/content, {data}/friends.txt and TenchuZ.ini. The
+  player identity key is deliberately not in "saves" (cloud sync).
+- Under the launcher: RECOMPLAUNCHER_DATA is the user folder (kernel.cpp userDataDirectory, before
+  portable mode), and RECOMPLAUNCHER=1 turns the updater off (update::launcherManaged; the Update
+  page says the launcher updates the game). Started normally nothing changes.
+- Validate after edits: pip install jsonschema, then Draft7Validator against the schema.

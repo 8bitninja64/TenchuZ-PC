@@ -678,6 +678,14 @@ void installDataImports(const XexImage& xex);
 void startTimeStampBundle(uint32_t bundle);
 
 std::filesystem::path userDataDirectory() {
+    // RecompLauncher (recomplauncher.json) passes the folder for everything the game writes:
+    // saves, the player identity, built game code, caches, the log. It wins over
+    // portable mode, as the launcher asks.
+#ifdef _WIN32
+    if (const wchar_t* data = _wgetenv(L"RECOMPLAUNCHER_DATA"); data && *data) return std::filesystem::path(data);
+#else
+    if (const char* data = getenv("RECOMPLAUNCHER_DATA"); data && *data) return std::filesystem::path(data);
+#endif
     wchar_t executable[MAX_PATH]{};
     GetModuleFileNameW(nullptr, executable, MAX_PATH);
     const auto directory = std::filesystem::path(executable).parent_path();

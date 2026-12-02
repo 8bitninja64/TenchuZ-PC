@@ -43,6 +43,8 @@ Copy-To "tools" @($generator, "tools/recompile.py", "tools/xex_image.py", "tools
   "tools/prerequisites.ps1", "tools/setup_windows.ps1")
 Copy-To "tools/xbox" @("$tools/XenonUtils/xbox/xboxkrnl_table.inc", "$tools/XenonUtils/xbox/xam_table.inc")
 Copy-To "." @("Multiplayer.cmd")
+# RecompLauncher reads this next to the executable at the top of the zip.
+Copy-To "." @("recomplauncher.json")
 Copy-To "tools" @("tools/launch_system_link.ps1")
 Copy-To "docs" @("docs/multiplayer-guide.md", "docs/multiplayer.md")
 . "$PSScriptRoot/python.ps1"
