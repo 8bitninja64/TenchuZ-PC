@@ -416,8 +416,8 @@ bool drawDisplay(Settings& st) {
     ImGui::Separator();
     ImGui::TextDisabled("Applied on the next start:");
     static const std::pair<float, const char*> scales[] = {
-        {1.0f, "720p (1x)"}, {1.5f, "1080p (1.5x)"}, {2.0f, "1440p (2x)"}, {3.0f, "4K (3x)"}, {4.0f, "5K (4x)"}};
-    const char* scale = scales[0].second;
+        {0.5f, "360p (0.5x, fastest)"}, {0.75f, "540p (0.75x, faster)"}, {1.0f, "720p (1x)"}, {1.5f, "1080p (1.5x)"}, {2.0f, "1440p (2x)"}, {3.0f, "4K (3x)"}, {4.0f, "5K (4x)"}};
+    const char* scale = scales[2].second;  // 720p for a value not in the list
     for (const auto& [value, label] : scales)
         if (value == st.resolutionScale) scale = label;
     if (ImGui::BeginCombo("Internal resolution", scale)) {
@@ -460,6 +460,8 @@ bool drawGraphics(Settings& st) {
     changed |= ImGui::SliderInt("Sharpening", &st.sharpening, 0, 100, st.sharpening ? "%d%%" : "Off");
     changed |= ImGui::Checkbox("Stable bloom", &st.stableBloom);
     ImGui::TextDisabled("Above 720p internal resolution: bloom from the original footprint, no sparkle.");
+    changed |= ImGui::Checkbox("Character shadows", &st.characterShadows);
+    ImGui::TextDisabled("Off is faster on integrated graphics.");
     changed |= ImGui::Checkbox("Depth of field", &st.depthOfField);
     ImGui::TextDisabled("The original blurs distant scenery slightly; off keeps everything sharp.");
     ImGui::Spacing();

@@ -14,7 +14,7 @@ struct Settings {
     int windowWidth = 1280;
     int windowHeight = 720;
     bool vsync = true;
-    float resolutionScale = 1;    // internal resolution multiplier (1 = 720p, 1.5 = 1080p, 2 = 1440p, 3 = 4K)
+    float resolutionScale = 1;    // internal resolution multiplier (0.5 = 360p, 0.75 = 540p, 1 = 720p, 1.5 = 1080p, 2 = 1440p, 3 = 4K)
     int anisotropy = 16;          // texture filtering, 1 = off
     int frameRateLimit = 60;      // 30 = original pacing, 0 = unlimited
     bool showFps = false;         // frame rate counter in the top left corner
@@ -31,6 +31,7 @@ struct Settings {
     int sharpening = 0;           // contrast-adaptive sharpening, percent (0 = off)
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
     bool stableBloom = true;      // bloom from the 720p footprint at resolution scales above 1
+    bool characterShadows = true; // the game's shadow maps (characters and objects on the ground)
     bool depthOfField = true;     // the game's depth of field (distant scenery slightly blurred)
     // Color & lighting ([color]): graded at presentation, on the 3D scene only (not the HUD)
     float exposure = 0.0f;        // stops, -2..2

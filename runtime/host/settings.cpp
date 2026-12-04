@@ -32,6 +32,7 @@ window_height = 720
 vsync = true
 ; Internal rendering resolution as a multiple of the original 1280x720
 ; (1 = 720p, 1.5 = 1080p, 2 = 1440p, 3 = 4K). Higher values need much more video memory.
+; For weak integrated graphics: 0.75 = 540p, 0.5 = 360p (faster, softer picture).
 resolution_scale = 1
 ; Anisotropic texture filtering: 1 (off), 2, 4, 8 or 16.
 anisotropic_filtering = 16
@@ -68,6 +69,9 @@ sharpening = 0
 ; At resolution_scale 2 and above, bloom samples the scene averaged to 720p like the
 ; original, instead of sparkling on small highlights.
 stable_bloom = true
+; Shadows that characters and objects cast on the ground. false: faster on integrated
+; graphics (about 15-25%), no character shadows.
+character_shadows = true
 ; The game's depth of field: distant scenery is slightly blurred, as on the Xbox 360.
 ; false keeps the whole scene sharp.
 depth_of_field = true
@@ -203,7 +207,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "window_width") settings.windowWidth = (std::max)(320, std::stoi(value));
             else if (key == "window_height") settings.windowHeight = (std::max)(180, std::stoi(value));
             else if (key == "vsync") settings.vsync = parseBool(value);
-            else if (key == "resolution_scale") settings.resolutionScale = std::clamp(std::stof(value), 1.0f, 4.0f);
+            else if (key == "resolution_scale") settings.resolutionScale = std::clamp(std::stof(value), 0.5f, 4.0f);
             else if (key == "anisotropic_filtering") settings.anisotropy = std::clamp(std::stoi(value), 1, 16);
             else if (key == "frame_rate_limit") settings.frameRateLimit = (std::max)(0, std::stoi(value));
             else if (key == "show_fps") settings.showFps = parseBool(value);
@@ -219,6 +223,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "indirect_light") settings.indirectLight = parseBool(value);
             else if (key == "sharpening") settings.sharpening = std::clamp(std::stoi(value), 0, 100);
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
+            else if (key == "character_shadows") settings.characterShadows = parseBool(value);
             else if (key == "depth_of_field") settings.depthOfField = parseBool(value);
             else if (key == "msaa") {
                 const int samples = std::stoi(value);
@@ -423,6 +428,7 @@ void saveSettings() {
         {"graphics", "indirect_light", text(s.indirectLight)},
         {"graphics", "sharpening", std::to_string(s.sharpening)},
         {"graphics", "stable_bloom", text(s.stableBloom)},
+        {"graphics", "character_shadows", text(s.characterShadows)},
         {"graphics", "depth_of_field", text(s.depthOfField)},
         {"graphics", "msaa", std::to_string(s.msaa)},
         {"color", "exposure", exposureText},

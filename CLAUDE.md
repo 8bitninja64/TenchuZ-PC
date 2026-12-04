@@ -550,3 +550,19 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD secrets; otherwise artifact
   android-apk-debug. The release job never waits on its success. Test CI changes in a fresh
   ubuntu:24.04 podman container in WSL before pushing (it found missing host packages twice).
+
+## Low-end GPUs (2026-12-04, issue #9)
+- Ryzen 3 3250U + Vega 3 report: ~14 fps at msaa 1, scale 1. Here the Intel UHD (similar raw
+  power) gives the same fps on all 12 or on 4 logical CPUs (28.5 / 28.3), and the RTX on 4 CPUs
+  174: integrated graphics are GPU-bound, not CPU-bound.
+- resolution_scale now goes down to 0.5 (0.75 = 540p, 0.5 = 360p; menu entries), upscaled at
+  present. Intel UHD, mission 1, msaa 1, 4 CPUs: 1x 29.2, 0.75x 37.7 (+29%), 0.5x 46.5 (+59%).
+  No tile seams; bloom and shadows intact (build/live/perf/ig_s0*).
+- [graphics] character_shadows = false: receivers see g_bShadowEnable (pixel b0) cleared
+  (readsShadowMap: fetch 8, format 23) and the shadow map's depth-only passes (560-pitch float
+  depth surface) are skipped. Only +4-5% at msaa 1 (28.6 -> 30.0); shadows cost more with MSAA.
+- Tried and dropped: removing the alpha-test discard from every pixel shader (upper bound for an
+  early-Z variant) gained nothing on the Intel UHD.
+- Shader compile workers run below normal priority (nice +5 on Linux) so first-sight compiles
+  take less time from the frame and command processor threads on 4-thread CPUs.
+- build/live/perf_m1.py stops only its own build's TenchuZ.exe (not the player's game).

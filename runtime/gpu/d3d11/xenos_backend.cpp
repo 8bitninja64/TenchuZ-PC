@@ -20,6 +20,11 @@
 #include <cmath>
 #include <cstring>
 #include <set>
+#ifndef _WIN32
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 namespace tz::gpu {
 namespace {
@@ -500,6 +505,15 @@ struct XenosBackend::Impl {
     std::vector<std::thread> shaderWorkers;
 
     void shaderWorker() {
+        // Below the game's threads: on a 4-thread CPU two busy compilers otherwise take time from
+        // the frame and command processor threads (stutter in new areas, issue #9). The draws
+        // waiting for a shader are skipped until it is ready either way.
+        nameHostThread("shader-compile");
+#ifdef _WIN32
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#else
+        setpriority(PRIO_PROCESS, pid_t(syscall(SYS_gettid)), 5);  // nice applies per thread on Linux
+#endif
         for (;;) {
             ShaderJob job;
             {
@@ -706,9 +720,10 @@ struct XenosBackend::Impl {
     // ---- Resolution scaling ----------------------------------------------------------
     // Host render targets and resolved textures are renderScale times the guest
     // size; guest coordinates are scaled only where they meet host resources.
+    // Below 1 (0.75 = 540p, 0.5 = 360p) for weak GPUs, upscaled at present.
     // Fractional at 1.5 (1080p): guest coordinates round to host pixels the same way
     // everywhere, so neighboring rectangles (tiles, resolves) still meet exactly.
-    const float renderScale = std::clamp(host::settings().resolutionScale, 1.0f, 4.0f);
+    const float renderScale = std::clamp(host::settings().resolutionScale, 0.5f, 4.0f);
     LONG scaled(LONG value) const { return LONG(std::lround(double(value) * renderScale)); }
     UINT scaled(UINT value) const { return UINT(std::lround(double(value) * renderScale)); }
     D3D11_RECT scaled(const D3D11_RECT& rect) const {
@@ -1231,6 +1246,17 @@ struct XenosBackend::Impl {
         return count;
     }
 
+    // A pixel shader that samples the game's shadow map: fetch constant 8 in k_24_8_FLOAT.
+    bool readsShadowMap(const xenos::ShaderInfo& info) const {
+        for (const auto& texture : info.textures) {
+            if (texture.fetchConstant != 8) continue;
+            TextureFetch fetch;
+            for (int i = 0; i < 6; ++i) fetch.words[i] = reg(reg::SHADER_CONSTANT_FETCH_00_0 + 8 * 6 + i);
+            if (fetch.format() == 23) return true;
+        }
+        return false;
+    }
+
     // The resolved texture a shader's texture binding reads (as bindTextures found it), if any.
     ResolvedTexture* resolvedBinding(const xenos::ShaderInfo& info, UINT slot) {
         TextureFetch fetch;
@@ -1470,10 +1496,23 @@ struct XenosBackend::Impl {
             ++dropped[4];
             return;
         }  // target
+        // [graphics] character_shadows = false: the shadow map's caster passes are not drawn
+        // (depth only, 24-bit float depth, the 560-pitch surface of the 1024x1024 shadow map;
+        // CLAUDE.md "Character shadows"). The receivers no longer read it (readsShadowMap).
+        if (!host::settings().characterShadows && pitch == 560 && depthView && !colorViews[0] && !colorViews[1] &&
+            !colorViews[2] && !colorViews[3] && ((reg(reg::RB_DEPTH_INFO) >> 16) & 1)) {
+            if (!skippedShadowDraws++) logf("[d3d11] character shadows off: shadow map passes skipped");
+            return;
+        }
 
         // Uploads: vertex data per binding, then the index list.
         SharedConstants shared{};
         for (int i = 0; i < 8; ++i) shared.bools[i] = reg(reg::SHADER_CONSTANT_BOOL_000_031 + i);
+        // [graphics] character_shadows = false: shadow receivers (K2XMesh/K2XSkinMesh read the
+        // shadow map as fetch constant 8, k_24_8_FLOAT) see g_bShadowEnable (pixel bool b0 =
+        // BoolConstant(128), word 4 bit 0) cleared, so they skip the 13-tap shadow filter.
+        if (!host::settings().characterShadows && ps && (shared.bools[4] & 1) && readsShadowMap(ps->info))
+            shared.bools[4] &= ~1u;
         for (int i = 0; i < 32; ++i) shared.loops[i] = reg(reg::SHADER_CONSTANT_LOOP_00 + i);
         if (direct) {
             for (size_t slot = 0; slot < streamCount; ++slot) {
@@ -1901,6 +1940,7 @@ struct XenosBackend::Impl {
     std::vector<std::string> frameLog, previousFrameLog;  // flickerlog: this and the last good frame
     // Draws skipped since the last swap: mode, count, shader, indices, target, upload, primitive.
     uint64_t dropped[7] = {};
+    uint64_t skippedShadowDraws = 0;  // [graphics] character_shadows = false
     // TENCHU_TRACE_FRAME=<n> logs every draw of frame n.
     bool traceFrame() const {
         static const uint64_t frame = [] {
