@@ -1,22 +1,16 @@
-Multiplayer gets its own page, friend codes and Steam play, plus a likely fix for overbright floors on AMD graphics.
+Faster settings for weak integrated graphics (#9), and a first experimental Android build (#13).
 
-Multiplayer (Esc > Multiplayer)
-- Turn System Link on from the menu: choose LAN or VPN, or Steam, your address (Automatic prefers a VPN such as Tailscale) and your online name, then press Restart now. The Multiplayer launchers still work.
-- Friend codes: every player gets a code like 4K7M-Q2XD that stays the same on the LAN, over a VPN and over Steam, even when the address changes. It is kept in identity.key in the game's data folder: keep a copy of that file.
-- The player list shows everyone the game has found, one row per player with every address they can be reached at (LAN, VPN, Steam), whether they are hosting and whether their version differs. Add players by friend code or IP address, keep friends, and invite them: they see a notice and answer on their Multiplayer page.
-- System Link > Search for Game now also searches every player on that list, so nobody has to type the host's address.
-- Steam: with the Steam client running, Steam friends who play appear by themselves, and others can find you by friend code if you allow it. Steam carries the traffic, so no VPN or open ports are needed. The game shows in Steam as Spacewar (app 480), a free app every account can use, because Tenchu Z is not on Steam. Nothing from Valve is included in the download. Steam play between two PCs is new and not yet confirmed: reports welcome.
-- Multiplayer runs at 30 fps for everyone; your own frame rate limit is kept and returns when multiplayer is off.
-- For LAN/VPN play, also allow UDP 11010 in your firewall (players and invites).
+Graphics: integrated graphics and low-end laptops (#9)
+- Esc > Graphics > Internal resolution now goes down to 540p (0.75x) and 360p (0.5x). It applies on the next start. The picture is softer, but the frame rate rises a lot: in mission 1 on an Intel UHD laptop GPU, 720p ran at 29 fps, 540p at 38 fps (+29%) and 360p at 47 fps (+59%). On integrated graphics the GPU is the limit, not the CPU, so this is the setting that helps most.
+- Esc > Graphics > Character shadows can now be turned off. It skips the shadow map passes as well as the shadows themselves: about 5% faster with MSAA off, more with MSAA on.
+- Shader compiling runs at a lower priority, so building shaders the first time something new appears takes less time away from the game on 2- and 4-core CPUs. This should reduce stutter when entering new areas.
+- For the most speed on integrated graphics: MSAA off, Internal resolution 540p or 360p, Character shadows off. Reports with your FPS are welcome (Esc > Display > Show FPS).
 
-Graphics
-- AMD Radeon on Windows: overbright, glowing floors (training stage, #3). New render targets and copies of them are now cleared when they are created; AMD drivers could otherwise fill them with leftover data. Rendering elsewhere is unchanged. Not yet confirmed on an AMD card: reports welcome.
+Android (experimental, #13)
+- The release now includes TenchuZ-android-arm64.apk (Android 11 or newer, 64-bit ARM). It is runtime only, like the PC packages: its game code is built from your disc on your PC with "Android module.cmd" in the Windows package (Linux: ./TenchuZ --android-module), then copied to the phone with the disc. Steps: docs/ANDROID_PORT.md.
+- It runs the game in the Android emulator, but rendering on a real phone has not been tested yet. Phones with Adreno graphics (Snapdragon) are the likeliest to work. Treat it as a test build: reports welcome in #13.
 
-Other
-- The first-start file picker also accepts default.xex, for a game folder extracted from the disc (#13).
-- RecompLauncher support (#14): the release packages include recomplauncher.json. Started from RecompLauncher, the game keeps its files in the launcher's data folder and leaves updates to the launcher. Started normally, nothing changes.
-
-Verified: two copies on one PC found each other through the player list, exchanged an invite and joined over System Link without a host address; Steam mode over a test transport between two separate Linux network stacks (join and game traffic both ways); the full regression suite; Windows and Linux builds.
+Verified: the frame rates above on Intel UHD graphics with MSAA off and the game limited to 4 CPU threads; screenshots at 540p and 360p; the full regression suite; Windows and Linux builds; the signed APK. Not yet tested on AMD Vega graphics.
 
 Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
 
