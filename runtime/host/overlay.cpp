@@ -1,5 +1,6 @@
 #include "host/overlay.h"
 
+#include "host/combo_gate.h"
 #include "host/gamepad.h"
 #include "host/input.h"
 #include "host/settings.h"
@@ -1269,8 +1270,9 @@ bool takePause() { return g_paused.exchange(false); }
 uint32_t openings() { return g_openings; }
 void notePauseEnded() { g_paused = true; }
 
-bool filterGamePad(uint16_t buttons) {
+bool filterGamePad(uint16_t& buttons) {
     static bool comboHeld = false;
+    static ComboGate gate;
     // Back + Start on any pad's physical buttons (or the merged, mapped ones).
     bool combo = (buttons & (kBack | kStart)) == (kBack | kStart);
     for (uint32_t user = 0; user < 4 && !combo; ++user) {
@@ -1282,7 +1284,12 @@ bool filterGamePad(uint16_t buttons) {
         setOpen(true);
     }
     comboHeld = combo;
-    return combo || ownsInput();
+    if (combo || ownsInput()) {
+        gate = {};  // the half of the combo still held after closing is not replayed later
+        return true;
+    }
+    buttons = gate.filter(buttons, false, GetTickCount64());
+    return false;
 }
 bool ownsInput() { return g_open || g_holdInput; }
 

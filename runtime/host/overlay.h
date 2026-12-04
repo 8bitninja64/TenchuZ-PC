@@ -31,7 +31,9 @@ void notePauseEnded();
 bool ownsInput();  // the game sees neutral controls (open, or buttons still held from closing)
 // Game's controller read: opens the menu on Back + Start; true when the game must
 // see neutral controls instead (the combo itself never reaches it).
-bool filterGamePad(uint16_t buttons);
+// A lone Back or Start is held back briefly (ComboGate), so the combo's first button never
+// reaches the game on its own: `buttons` may change.
+bool filterGamePad(uint16_t& buttons);
 
 // Window messages the menu posts to the window thread.
 constexpr UINT kMessageMenu = WM_APP + 2;        // menu opened or closed

@@ -566,3 +566,13 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Shader compile workers run below normal priority (nice +5 on Linux) so first-sight compiles
   take less time from the frame and command processor threads on 4-thread CPUs.
 - build/live/perf_m1.py stops only its own build's TenchuZ.exe (not the player's game).
+
+## Back + Start combo gate (2026-12-04, issue #15)
+- Nobody presses Back and Start in the same frame: the first one reached the game alone for a few
+  frames. Back alone toggles the mission map, which muffles the sound, so closing the menu with the
+  combo left the game "muffled" (the map was open under it). Reproduced with control-file
+  `hold back` / `wait 150` / `hold start` in mission 1 and TENCHU_TRACE=inputstate ("buttons 0020").
+- host/combo_gate.h (ComboGate, used by overlay::filterGamePad): a lone Back/Start is withheld for
+  250 ms (150 still leaked one frame with a 150 ms stagger); released inside that window it is
+  replayed to the game as a 100 ms tap, held longer it passes. While the menu owns input the gate
+  resets, so the half of the combo still held after closing is never replayed. tools/test_combo_gate.cpp.

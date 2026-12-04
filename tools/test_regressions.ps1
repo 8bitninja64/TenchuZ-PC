@@ -10,7 +10,7 @@ function Check-Exit([string]$step) {
   if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)." }
 }
 foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language', 'release_layout', 'resolve_watch', 'network',
-                  'shader_control', 'identity') {
+                  'shader_control', 'identity', 'combo_gate') {
   $sources = @("tools/test_$test.cpp")
   $includes = @('/Iruntime')
   if ($test -in @('language', 'animation_timing')) { $sources += 'runtime/host/settings.cpp' }
@@ -37,6 +37,8 @@ foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language
 Check-Exit 'Frame timing'
 & "$scratch/test_animation_timing.exe"
 Check-Exit 'Animation timing'
+& "$scratch/test_combo_gate.exe"
+Check-Exit 'Back + Start combo gate'
 & "$scratch/test_shader_control.exe"
 Check-Exit 'Shader control flow'
 & "$scratch/test_resolve_watch.exe"
