@@ -1,17 +1,17 @@
-Faster settings for weak integrated graphics (#9), and a first experimental Android build (#13).
+Mods and texture packs, and a fix for muffled sound after closing the menu with Back + Start (#15).
 
-Graphics: integrated graphics and low-end laptops (#9)
-- Esc > Graphics > Internal resolution now goes down to 540p (0.75x) and 360p (0.5x). It applies on the next start. The picture is softer, but the frame rate rises a lot: in mission 1 on an Intel UHD laptop GPU, 720p ran at 29 fps, 540p at 38 fps (+29%) and 360p at 47 fps (+59%). On integrated graphics the GPU is the limit, not the CPU, so this is the setting that helps most.
-- Esc > Graphics > Character shadows can now be turned off. It skips the shadow map passes as well as the shadows themselves: about 5% faster with MSAA off, more with MSAA on.
-- Shader compiling runs at a lower priority, so building shaders the first time something new appears takes less time away from the game on 2- and 4-core CPUs. This should reduce stutter when entering new areas.
-- For the most speed on integrated graphics: MSAA off, Internal resolution 540p or 360p, Character shadows off. Reports with your FPS are welcome (Esc > Display > Show FPS).
+Mods and texture packs (new)
+- Everything goes in a "mods" folder next to TenchuZ.ini. Guide: https://github.com/8bitninja64/TenchuZ-PC/blob/main/docs/MODDING.md
+- Texture packs: Esc > Graphics > Dump textures saves each texture the game loads, once, to mods/dump/textures, named after its content (tex_512x512_f20_0610a3c3b4fdab4a.dds). Edit the ones you want and put them anywhere under mods/textures with the same name; Esc > Graphics > Reload shows them at once. Replacements can be larger than the originals (2x, 4x), in any common DDS format (DXT1/DXT5, BC7, RGBA8), with or without mipmaps.
+- File mods: mods/files/<mod name>/ holds files laid out like the disc (DATA/TEXTURE/..., DATA/MODEL/...). Each one replaces the game's file at that path, at the next start. Several mods can be installed; for a file two mods both replace, the one whose folder name comes later alphabetically wins.
+- Settings: [mods] texture_packs, dump_textures and file_mods in TenchuZ.ini. Nothing on your disc is changed.
+- When sharing a pack, share only your own edited files: the dumped originals are the game's artwork.
 
-Android (experimental, #13)
-- The release now includes TenchuZ-android-arm64.apk (Android 11 or newer, 64-bit ARM). It is runtime only, like the PC packages: its game code is built from your disc on your PC with "Android module.cmd" in the Windows package (Linux: ./TenchuZ --android-module), then copied to the phone with the disc. Steps: docs/ANDROID_PORT.md.
-- It runs the game in the Android emulator, but rendering on a real phone has not been tested yet. Phones with Adreno graphics (Snapdragon) are the likeliest to work. Treat it as a test build: reports welcome in #13.
+Fixes
+- Closing the menu with Back + Start could leave the sound muffled (#15). Nobody presses both buttons in the same instant, and the first one reached the game on its own: Back alone opens the mission map, which muffles the sound. A lone Back or Start is now held back for a quarter of a second; if the other button follows, the game never sees either. A quick tap of Back or Start alone still reaches the game.
 
-Verified: the frame rates above on Intel UHD graphics with MSAA off and the game limited to 4 CPU threads; screenshots at 540p and 360p; the full regression suite; Windows and Linux builds; the signed APK. Not yet tested on AMD Vega graphics.
+Verified: in mission 1, a staggered Back + Start (150 ms apart) no longer opens the map, and a lone Back tap still does; 60 replacement textures at twice the size drew in place (HUD, lanterns, trees); a file mod replacing the title screen's texture showed on the title screen; the full regression suite; Windows and Linux builds.
 
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
+Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. The Android APK is still experimental (#13).
 
 No game data is included.
