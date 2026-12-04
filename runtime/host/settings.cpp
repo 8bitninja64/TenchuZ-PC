@@ -117,6 +117,16 @@ name =
 ; steam: players who know your friend code can find you (friends always can).
 steam_findable = true
 
+[mods]
+; Texture packs: DDS files named like the dumped textures, anywhere in mods/textures next to
+; this file. Changes there apply with Esc > Mods > Reload texture packs.
+texture_packs = true
+; Writes every texture the game loads, once, to mods/dump/textures (for making packs).
+dump_textures = false
+; File mods: mods/files/<mod name>/ holds files laid out like the disc (DATA/MODEL/...); each
+; replaces the game's file of the same path. Applied at the next start.
+file_mods = true
+
 [input]
 mouse_sensitivity = 1.0
 invert_mouse_y = false
@@ -172,6 +182,12 @@ ls = z
 rs = mouse3 v
 )";
 
+std::filesystem::path settingsPath();
+}  // namespace
+
+std::filesystem::path modsDirectory() { return settingsPath().parent_path() / "mods"; }
+
+namespace {
 std::filesystem::path settingsPath() {
     wchar_t executable[MAX_PATH]{};
     GetModuleFileNameW(nullptr, executable, MAX_PATH);
@@ -255,6 +271,10 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "address") settings.multiplayerAddress = value.empty() ? "auto" : value;
             else if (key == "name") settings.onlineName = value;
             else if (key == "steam_findable") settings.steamFindable = parseBool(value);
+        } else if (section == "mods") {
+            if (key == "texture_packs") settings.texturePacks = parseBool(value);
+            else if (key == "dump_textures") settings.dumpTextures = parseBool(value);
+            else if (key == "file_mods") settings.fileMods = parseBool(value);
         } else if (section == "keyboard") {
             settings.keys[key] = value;
         } else if (section == "controller") {
@@ -447,6 +467,9 @@ void saveSettings() {
         {"multiplayer", "address", s.multiplayerAddress},
         {"multiplayer", "name", s.onlineName},
         {"multiplayer", "steam_findable", text(s.steamFindable)},
+        {"mods", "texture_packs", text(s.texturePacks)},
+        {"mods", "dump_textures", text(s.dumpTextures)},
+        {"mods", "file_mods", text(s.fileMods)},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},
         {"input", "rumble", std::to_string(s.rumble)},

@@ -5,6 +5,7 @@
 #include "host/input.h"
 #include "host/settings.h"
 #include "host/update_check.h"
+#include "gpu/d3d11/texture_replace.h"
 #include "kernel/kernel.h"
 #include "kernel/network.h"
 #include "net/config.h"
@@ -465,6 +466,18 @@ bool drawGraphics(Settings& st) {
     ImGui::TextDisabled("Off is faster on integrated graphics.");
     changed |= ImGui::Checkbox("Depth of field", &st.depthOfField);
     ImGui::TextDisabled("The original blurs distant scenery slightly; off keeps everything sharp.");
+    ImGui::Spacing();
+    ImGui::Separator();
+    // Texture packs: DDS files in mods/textures (gpu/d3d11/texture_replace.h).
+    if (ImGui::Checkbox("Texture packs", &st.texturePacks)) {
+        changed = true;
+        gpu::texture_replace::reload();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reload")) gpu::texture_replace::reload();
+    ImGui::TextDisabled("Replacement textures (DDS) from the mods/textures folder next to TenchuZ.ini.");
+    changed |= ImGui::Checkbox("Dump textures", &st.dumpTextures);
+    ImGui::TextDisabled("Saves each new game texture to mods/dump/textures, to make packs from.");
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextDisabled("Applied on the next start:");

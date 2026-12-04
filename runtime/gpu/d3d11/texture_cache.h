@@ -72,6 +72,7 @@ private:
     std::map<uint32_t, ID3D11SamplerState*> samplers_;
     uint64_t frame_ = 1;
     uint64_t pipelineChanges_ = 0;
+    uint32_t replaceGeneration_ = 0;  // texture_replace::generation() of the uploads
 };
 
 }  // namespace tz::gpu

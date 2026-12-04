@@ -576,3 +576,21 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   250 ms (150 still leaked one frame with a 150 ms stagger); released inside that window it is
   replayed to the game as a 100 ms tap, held longer it passes. While the menu owns input the gate
   resets, so the half of the combo still held after closing is never replayed. tools/test_combo_gate.cpp.
+
+## Mods and texture packs (2026-12-04)
+- docs/MODDING.md is the player/modder guide. mods/ sits next to TenchuZ.ini (host::modsDirectory()).
+  No Tenchu Z modding scene or Xbox 360 texture-pack standard exists (searched); Darkness has none.
+  The scheme follows Dolphin/PPSSPP: dump by content hash, replace by name.
+- Texture packs (gpu/d3d11/texture_replace.*): TextureCache::view hashes the decoded linear image
+  (untiled, byte-swapped, before 16-bit expansion; contentHash counts every byte + size) into
+  tex_WxH_fFMT_HASH. dump() writes DDS once per key (legacy headers for DXT1/3/5, ATI1/2, RGBA8, R8;
+  DX10 otherwise); load() takes any 2D DDS D3D11 can sample, larger sizes and mips allowed, and
+  generates mips for BC replacements through withMips. volatileData entries (movies) are skipped.
+  generation() bumps on Reload/toggle and the cache drops all uploads. Mission 1 from the title:
+  723 textures (693 DXT5, 22 DXT1, 7 DXT3, 1 RGBA8), 90 MB; dumped images decode upright with natural
+  colors (no fetch swizzle needed). Verified: 60 red-tinted 2x RGBA8 replacements of DXT textures
+  (HUD ring, lanterns, trees) drew in place. tools/test_texture_replace.cpp (DDS round trips).
+- File mods (kernel/imports_io.cpp fileMods): mods/files/<mod>/<disc path> replaces game:\ files,
+  case-insensitive, mods in alphabetical order (later wins), indexed once at the first open, only
+  existing files (directory listings unchanged). Verified: FRENCH/title.xpr as ENGLISH/TITLE.XPR shows
+  "APPUYEZ SUR START" on the title. [mods] texture_packs / dump_textures / file_mods.

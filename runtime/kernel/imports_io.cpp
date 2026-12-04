@@ -3,8 +3,10 @@
 #include "filesystem.h"
 #include "guest/host.h"
 #include "xdvdfs.h"
+#include "host/settings.h"
 #include <algorithm>
 #include <map>
+#include <mutex>
 #include <shared_mutex>
 
 using namespace tz;
@@ -28,6 +30,37 @@ struct Location {
 std::string lower(std::string text) {
     std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return char(tolower(c)); });
     return text;
+}
+
+// File mods: mods/files/<mod name>/<path on the disc> replaces that file of the game (DATA/...).
+// Mods apply in alphabetical order of their folder names, so a later one wins a file both
+// replace. Matching ignores case (the disc does). Indexed once, at the first file opened.
+const std::map<std::string, std::filesystem::path>& fileMods() {
+    static const auto index = [] {
+        std::map<std::string, std::filesystem::path> files;
+        if (!host::settings().fileMods) return files;
+        std::error_code error;
+        const auto root = host::modsDirectory() / "files";
+        if (!std::filesystem::is_directory(root, error)) return files;
+        std::vector<std::filesystem::path> mods;
+        for (const auto& entry : std::filesystem::directory_iterator(root, error))
+            if (entry.is_directory(error)) mods.push_back(entry.path());
+        std::sort(mods.begin(), mods.end());
+        for (const auto& mod : mods) {
+            size_t count = 0;
+            for (auto it = std::filesystem::recursive_directory_iterator(
+                     mod, std::filesystem::directory_options::skip_permission_denied, error);
+                 !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+                if (!it->is_regular_file(error)) continue;
+                const auto relative = std::filesystem::relative(it->path(), mod, error).generic_u8string();
+                files[lower(std::string(relative.begin(), relative.end()))] = it->path();
+                ++count;
+            }
+            logf("[mods] %s: %zu files", utf8(mod.filename()).c_str(), count);
+        }
+        return files;
+    }();
+    return index;
 }
 
 struct FileObject : KernelObject {
@@ -289,6 +322,16 @@ bool resolveLocation(const std::string& guestPath, Location& location) {
         start = end + 1;
     }
     location.host = result;
+    if (rootName == "game" && !fileMods().empty()) {
+        std::string relative = lower(rest);
+        std::replace(relative.begin(), relative.end(), '\\', '/');
+        while (!relative.empty() && relative.front() == '/') relative.erase(relative.begin());
+        if (auto it = fileMods().find(relative); it != fileMods().end()) {
+            TZ_TRACE("mods", "[mods] %s -> %s", guestPath.c_str(), utf8(it->second).c_str());
+            location = {};
+            location.host = it->second;
+        }
+    }
     return true;
 }
 

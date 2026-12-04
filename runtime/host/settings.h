@@ -2,6 +2,7 @@
 // User settings, read from TenchuZ.ini next to the executable (created with
 // documented defaults on first run).
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <string>
 #include "host/language.h"
@@ -60,6 +61,10 @@ struct Settings {
     std::string multiplayerAddress = "auto";  // this PC's address for LAN/VPN play
     std::string onlineName;       // empty = the computer's user name
     bool steamFindable = true;    // Steam: players who know your friend code can find you
+
+    bool texturePacks = true;     // [mods] replacement textures from mods/textures
+    bool dumpTextures = false;    // [mods] write every new game texture to mods/dump/textures
+    bool fileMods = true;         // [mods] game files replaced from mods/files/<mod>/ (next start)
     // Keyboard bindings: controller control -> key names ("w", "space", "mouse1", ...).
     std::map<std::string, std::string> keys;
     // Controller remapping: game control -> the physical button driving it (Xbox names).
@@ -84,6 +89,8 @@ void resetKeyboardDefaults();
 // Restores the [controller] mapping of the default settings file (every button as itself).
 void resetControllerDefaults();
 std::string settingsFilePath();
+// mods/ next to TenchuZ.ini: texture packs (mods/textures) and dumps (mods/dump).
+std::filesystem::path modsDirectory();
 
 // Multiplayer runs at 30 fps (every player alike); this is the limit the player chose,
 // which TenchuZ.ini keeps meanwhile.

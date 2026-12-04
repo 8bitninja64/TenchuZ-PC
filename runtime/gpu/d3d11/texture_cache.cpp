@@ -1,4 +1,5 @@
 #include "texture_cache.h"
+#include "texture_replace.h"
 #include "host/settings.h"
 #include "kernel/kernel.h"
 #include <d3dcompiler.h>
@@ -89,6 +90,13 @@ uint64_t hashBytes(const uint8_t* data, size_t size) {
         hash = (hash ^ word) * 1099511628211ull;
     }
     return hash;
+}
+
+// Texture pack names: every byte counts (hashBytes skips a tail shorter than 8 bytes).
+uint64_t contentHash(const uint8_t* data, size_t size) {
+    uint64_t hash = hashBytes(data, size);
+    for (size_t i = size & ~size_t(7); i < size; ++i) hash = (hash ^ data[i]) * 1099511628211ull;
+    return (hash ^ size) * 1099511628211ull;
 }
 
 uint64_t sampledHash(const uint8_t* data, size_t size) {
@@ -243,6 +251,16 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     const uint32_t address = fetch.baseAddress() & 0x1FFFFFFF;
     if (!address || guestSize > (64u << 20)) return nullptr;
 
+    // Texture packs reloaded or switched: every upload is rebuilt (with or without replacements).
+    if (const uint32_t generation = texture_replace::generation(); generation != replaceGeneration_) {
+        replaceGeneration_ = generation;
+        for (auto& recent : recent_) recent = {};
+        for (auto& [entryKey, cached] : entries_) {
+            release(cached.view);
+            release(cached.texture);
+        }
+        entries_.clear();
+    }
     const auto key = std::make_tuple(address, fetch.format(), width, height, fetch.words[0] & 0xFFC00000u);
     auto& recent = recent_[(address >> 12 ^ fetch.format() * 31 ^ width * 7 ^ height * 13 ^ (fetch.words[0] >> 22)) & 255];
     if (!recent.entry || recent.key != key) recent = {key, &entries_[key]};
@@ -322,6 +340,37 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
 
     release(entry.view);
     release(entry.texture);
+    const uint32_t maxLevel = (fetch.words[4] >> 6) & 15;
+    const bool wantsMips = maxLevel && fetch.mipFilter() != 2 && !traceEnabled("nomips");
+    // Texture packs (mods/textures) and dumping, by the decoded image's hash. Data rewritten
+    // over and over (movie frames) is neither dumped nor replaced.
+    if (!entry.volatileData && texture_replace::active()) {
+        const texture_replace::Key replaceKey{width, height, fetch.format(), contentHash(blocks.data(), blocks.size())};
+        const DXGI_FORMAT uploadFormat = info.convert == FormatInfo::Convert::Copy ? info.dxgi : DXGI_FORMAT_R8G8B8A8_UNORM;
+        if (!entry.writes)
+            texture_replace::dump(replaceKey, uploadFormat, info.blockSize > 1 ? blocksWide * info.blockSize : width,
+                                  info.blockSize > 1 ? blocksHigh * info.blockSize : height, upload, rowPitch);
+        bool replacementMips = false;
+        if (auto* replacement = texture_replace::load(device_, replaceKey, &replacementMips)) {
+            entry.view = replacement;
+            if (wantsMips && !replacementMips) {
+                ID3D11Resource* resource = nullptr;
+                replacement->GetResource(&resource);
+                D3D11_TEXTURE2D_DESC replacementDesc{};
+                auto* texture = static_cast<ID3D11Texture2D*>(resource);
+                texture->GetDesc(&replacementDesc);
+                uint32_t levels = 1;
+                while ((std::max)(replacementDesc.Width, replacementDesc.Height) >> levels) ++levels;
+                if (auto* mipped = withMips(texture, replacement, levels)) {
+                    release(entry.view);
+                    entry.view = mipped;
+                }
+                release(resource);
+            }
+            entry.hash = hash;
+            return entry.view;
+        }
+    }
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = info.blockSize > 1 ? blocksWide * info.blockSize : width;
     desc.Height = info.blockSize > 1 ? blocksHigh * info.blockSize : height;
@@ -338,8 +387,7 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     }
     device_->CreateShaderResourceView(entry.texture, nullptr, &entry.view);
     // Mipmapped textures (max level in fetch word 4, bits 6-9) get a host mip chain.
-    const uint32_t maxLevel = (fetch.words[4] >> 6) & 15;
-    if (maxLevel && fetch.mipFilter() != 2 && !traceEnabled("nomips")) {
+    if (wantsMips) {
         uint32_t levels = 1;
         while (levels <= maxLevel && ((std::max)(desc.Width, desc.Height) >> levels)) ++levels;
         if (levels > 1)
