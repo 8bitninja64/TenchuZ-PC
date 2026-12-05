@@ -1,17 +1,13 @@
-Mods and texture packs, and a fix for muffled sound after closing the menu with Back + Start (#15).
-
-Mods and texture packs (new)
-- Everything goes in a "mods" folder next to TenchuZ.ini. Guide: https://github.com/8bitninja64/TenchuZ-PC/blob/main/docs/MODDING.md
-- Texture packs: Esc > Graphics > Dump textures saves each texture the game loads, once, to mods/dump/textures, named after its content (tex_512x512_f20_0610a3c3b4fdab4a.dds). Edit the ones you want and put them anywhere under mods/textures with the same name; Esc > Graphics > Reload shows them at once. Replacements can be larger than the originals (2x, 4x), in any common DDS format (DXT1/DXT5, BC7, RGBA8), with or without mipmaps.
-- File mods: mods/files/<mod name>/ holds files laid out like the disc (DATA/TEXTURE/..., DATA/MODEL/...). Each one replaces the game's file at that path, at the next start. Several mods can be installed; for a file two mods both replace, the one whose folder name comes later alphabetically wins.
-- Settings: [mods] texture_packs, dump_textures and file_mods in TenchuZ.ini. Nothing on your disc is changed.
-- When sharing a pack, share only your own edited files: the dumped originals are the game's artwork.
+A likely fix for the glowing training-stage floors on AMD Radeon (#3), and depth of field off by default for the sharpest picture.
 
 Fixes
-- Closing the menu with Back + Start could leave the sound muffled (#15). Nobody presses both buttons in the same instant, and the first one reached the game on its own: Back alone opens the mission map, which muffles the sound. A lone Back or Start is now held back for a quarter of a second; if the other button follows, the game never sees either. A quick tap of Back or Start alone still reaches the game.
+- AMD Radeon on Windows: overbright, glowing floors in the training stage (#3), reported on an RX 580, an RX 5900 XT and a Ryzen mini PC. The Xbox 360's GPU treats extremely small numbers as zero, and the game's shaders depend on that; AMD's Windows drivers keep them, so a tiny value multiplied by a huge one stayed huge instead of becoming zero. The shaders now follow the Xbox 360 rule on every GPU, and they are compiled so that drivers cannot take floating-point shortcuts. This matches what Xenia does, and what another Tenchu Z port needed for a similar floor bug. There is no AMD graphics card here to confirm it, so if you have one, please check the training stage and tell us on #3 whether the floors look right now.
 
-Verified: in mission 1, a staggered Back + Start (150 ms apart) no longer opens the map, and a lone Back tap still does; 60 replacement textures at twice the size drew in place (HUD, lanterns, trees); a file mod replacing the title screen's texture showed on the title screen; the full regression suite; Windows and Linux builds.
+Changes
+- Depth of field is now off by default (Esc > Graphics), so distant scenery stays sharp. Your existing setting is switched off once by this update; turn it back on in Esc > Graphics if you prefer the original's slight blur, and it will stay on.
 
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. The Android APK is still experimental (#13).
+Verified: no visible or measurable change on NVIDIA in the training stage or mission 1; the depth of field setting switches off once and a later choice sticks; the full regression suite; Windows and Linux builds. Not yet verified on an AMD GPU.
+
+Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. Shaders are compiled again once after updating, so the first minutes may stutter briefly. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. The Android APK is still experimental (#13).
 
 No game data is included.
