@@ -10,6 +10,7 @@
 namespace tz::host {
 
 struct Settings {
+    int revision = 0;             // [game] settings_revision: one-time default changes (instance())
     // Display
     bool fullscreen = false;      // borderless fullscreen on the current monitor
     int windowWidth = 1280;
@@ -33,7 +34,7 @@ struct Settings {
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
     bool stableBloom = true;      // bloom from the 720p footprint at resolution scales above 1
     bool characterShadows = true; // the game's shadow maps (characters and objects on the ground)
-    bool depthOfField = true;     // the game's depth of field (distant scenery slightly blurred)
+    bool depthOfField = false;    // the game's depth of field (distant scenery slightly blurred); off: sharpest
     // Color & lighting ([color]): graded at presentation, on the 3D scene only (not the HUD)
     float exposure = 0.0f;        // stops, -2..2
     int temperature = 0;          // white balance, -100 (cool) .. 100 (warm)

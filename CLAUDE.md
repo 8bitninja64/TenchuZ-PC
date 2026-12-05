@@ -609,3 +609,6 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   correct, and NVIDIA flushes denormals. Verified only: no visible change on NVIDIA (training stage, mission 1
   pixel diff = animation/HUD only), no measurable fps change (run-to-run noise 150-195 fps), vkd3d compiles
   the new prelude, regressions and both builds pass. Needs confirmation on an AMD GPU.
+- Depth of field is off by default since v0.4.3 (sharpest picture). [game] settings_revision: an existing
+  TenchuZ.ini without it (or < 2) gets depth_of_field = false once, and instance() saves at once (outside the
+  static initializer) so later hand or launcher edits stick. Bump the revision for future default changes.

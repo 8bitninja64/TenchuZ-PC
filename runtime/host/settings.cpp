@@ -23,6 +23,8 @@ disc =
 language = en
 ; Look for a newer release on GitHub when the game starts (F1 > Update installs it).
 update_check = true
+; Version of these defaults (updates change a default once, then keep your choice).
+settings_revision = 2
 
 [display]
 ; Borderless fullscreen (Alt+Enter or F11 toggles it while playing).
@@ -72,9 +74,9 @@ stable_bloom = true
 ; Shadows that characters and objects cast on the ground. false: faster on integrated
 ; graphics (about 15-25%), no character shadows.
 character_shadows = true
-; The game's depth of field: distant scenery is slightly blurred, as on the Xbox 360.
-; false keeps the whole scene sharp.
-depth_of_field = true
+; The game's depth of field: true blurs distant scenery slightly, as on the Xbox 360.
+; false (the default) keeps the whole scene sharp.
+depth_of_field = false
 ; Multisample anti-aliasing of the 3D scene: 1 (off: fastest, for integrated graphics),
 ; 2 (the original), 4 or 8 samples. Applied at the next start; more samples need more video
 ; memory (at most 4 from resolution_scale 3).
@@ -218,6 +220,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             if (key == "disc") settings.disc = value;
             else if (key == "language") parseGameLanguage(value, settings.language);
             else if (key == "update_check") settings.updateCheck = parseBool(value);
+            else if (key == "settings_revision") settings.revision = std::stoi(value);
         } else if (section == "display") {
             if (key == "fullscreen") settings.fullscreen = parseBool(value);
             else if (key == "window_width") settings.windowWidth = (std::max)(320, std::stoi(value));
@@ -303,6 +306,9 @@ void parse(Settings& settings, std::istream& input) {
 }
 
 
+// Set when instance() changed an older TenchuZ.ini's values (settings_revision).
+std::atomic<bool> migrated{false};
+
 // The frame rate limit from TenchuZ.ini, kept when a test or multiplayer overrides it.
 int chosenRate = 60;
 bool rateOverridden = false;
@@ -314,7 +320,15 @@ Settings& instance() {
         parse(result, defaults);
         const auto path = settingsPath();
         if (std::ifstream file{path}) {
+            result.revision = 0;  // a file without settings_revision predates revision 1
             parse(result, file);
+            // Revision 2 (v0.4.3): depth of field off by default, for the sharpest picture. Files
+            // written by earlier versions all said true (the old default), so turn it off once.
+            if (result.revision < 2) {
+                result.depthOfField = false;
+                result.revision = 2;
+                migrated = true;
+            }
         } else {
             std::ofstream out(path, std::ios::binary);
             out << kDefaultFile;
@@ -333,6 +347,9 @@ Settings& instance() {
         rateOverridden = result.frameRateLimit != chosenRate;
         return result;
     }();
+    // Persist a migration at once (outside the initializer: saveSettings calls instance()), so a
+    // later edit by hand or by a launcher is not migrated again.
+    if (migrated.exchange(false)) saveSettings();
     return instance;
 }
 
@@ -431,6 +448,7 @@ void saveSettings() {
         {"game", "disc", s.disc},
         {"game", "language", languageOption(s.language).code},
         {"game", "update_check", text(s.updateCheck)},
+        {"game", "settings_revision", std::to_string(s.revision)},
         {"display", "fullscreen", text(s.fullscreen)},
         {"display", "vsync", text(s.vsync)},
         {"display", "resolution_scale", scaleText(s.resolutionScale)},

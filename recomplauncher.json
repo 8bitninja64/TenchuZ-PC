@@ -79,10 +79,10 @@
       "id": "dof", "label": "Depth of field",
       "help": "Distant scenery slightly blurred, as on the Xbox 360. Off keeps the whole scene sharp.",
       "choices": [
-        { "label": "On", "set": { "graphics/depth_of_field": "true" } },
-        { "label": "Off", "set": { "graphics/depth_of_field": "false" } }
+        { "label": "Off", "set": { "graphics/depth_of_field": "false" } },
+        { "label": "On", "set": { "graphics/depth_of_field": "true" } }
       ],
-      "defaults": { "graphics/depth_of_field": "true" }
+      "defaults": { "graphics/depth_of_field": "false" }
     },
     {
       "id": "fps", "label": "Show FPS",
