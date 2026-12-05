@@ -665,11 +665,14 @@ struct XenosBackend::Impl {
             char value[8]{};
             return GetEnvironmentVariableA("TENCHU_SHADER_OPT", value, sizeof(value)) ? atoi(value) : 1;
         }();
-        const UINT flags = optimization < 0 ? D3DCOMPILE_SKIP_OPTIMIZATION
-                         : optimization == 0 ? D3DCOMPILE_OPTIMIZATION_LEVEL0
-                         : optimization == 1 ? D3DCOMPILE_OPTIMIZATION_LEVEL1
-                         : optimization == 2 ? D3DCOMPILE_OPTIMIZATION_LEVEL2
-                                             : D3DCOMPILE_OPTIMIZATION_LEVEL3;
+        // IEEE strictness: translated guest code relies on exact 0 * inf and infinity rules, so
+        // the driver must not refactor it with fast math (as Xenia's and Darkness's shaders).
+        const UINT flags = D3DCOMPILE_IEEE_STRICTNESS |
+                           (optimization < 0 ? D3DCOMPILE_SKIP_OPTIMIZATION
+                            : optimization == 0 ? D3DCOMPILE_OPTIMIZATION_LEVEL0
+                            : optimization == 1 ? D3DCOMPILE_OPTIMIZATION_LEVEL1
+                            : optimization == 2 ? D3DCOMPILE_OPTIMIZATION_LEVEL2
+                                                : D3DCOMPILE_OPTIMIZATION_LEVEL3);
         code = compileCached(translated.hlsl, profile, flags, hash, pixel, &errors);
         if (!code) {
             logf("[d3d11] shader %016llX failed to compile: %s", (unsigned long long)hash,

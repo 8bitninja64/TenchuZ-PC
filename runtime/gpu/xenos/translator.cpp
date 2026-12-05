@@ -25,10 +25,16 @@ cbuffer SharedConstants : register(b1) {
                                // z: bit 0 guest indices in guestMemory, bit 1 32-bit, bits 2-3 endian
 };
 static const float kFltMax = 3.402823466e+38;
+static const float kFltMin = 1.175494351e-38;  // smallest normal float
 // Xenos multiplies follow the D3D9 rule 0 * x = 0, even for infinities and NaN
-// (normalizing a zero vector multiplies 0 by rsq(0) = inf).
-float4 XMul(float4 a, float4 b) { return (a == 0.0 || b == 0.0) ? 0.0 : a * b; }
-float XMul(float a, float b) { return (a == 0.0 || b == 0.0) ? 0.0 : a * b; }
+// (normalizing a zero vector multiplies 0 by rsq(0) = inf). Xenos flushes denormals, so a
+// denormal operand counts as 0 too: AMD's Windows drivers keep denormals, and a denormal
+// times a huge value glowed (training floors, #3). The test is Xenia's (min of magnitudes).
+float4 XMul(float4 a, float4 b) { return min(abs(a), abs(b)) < kFltMin ? 0.0 : a * b; }
+float XMul(float a, float b) { return min(abs(a), abs(b)) < kFltMin ? 0.0 : a * b; }
+// Bit tests: the compiler may assume no infinities and drop isinf/isfinite.
+bool XIsInf(float x) { return (asuint(x) & 0x7FFFFFFFu) == 0x7F800000u; }
+bool XIsFinite(float x) { return (asuint(x) & 0x7F800000u) != 0x7F800000u; }
 float XDot4(float4 a, float4 b) { float4 m = XMul(a, b); return m.x + m.y + m.z + m.w; }
 float XDot3(float4 a, float4 b) { float4 m = XMul(a, b); return m.x + m.y + m.z; }
 uint SwapEndian(uint v, uint mode) {
@@ -250,7 +256,7 @@ struct Emitter {
         case ScalarOpcode::Mul: return "XMul(" + a + ", " + b + ")";
         case ScalarOpcode::MulPrev: return "XMul(" + a + ", ps)";
         case ScalarOpcode::MulPrev2:
-            return "(ps == -kFltMax || !isfinite(ps) || !isfinite(" + b + ") || " + b + " <= 0.0) ? -kFltMax : " + a +
+            return "(ps == -kFltMax || !XIsFinite(ps) || !XIsFinite(" + b + ") || " + b + " <= 0.0) ? -kFltMax : " + a +
                    " * ps";
         case ScalarOpcode::Max: return "max(" + a + ", " + b + ")";
         case ScalarOpcode::Min: return "min(" + a + ", " + b + ")";
@@ -265,10 +271,10 @@ struct Emitter {
         case ScalarOpcode::LogClamp: return "(" + a + " == 0.0 ? -kFltMax : max(log2(" + a + "), -kFltMax))";
         case ScalarOpcode::LogIeee: return "log2(" + a + ")";
         case ScalarOpcode::RecipClamp: return "clamp(1.0 / " + a + ", -kFltMax, kFltMax)";
-        case ScalarOpcode::RecipFf: return "(isinf(1.0 / " + a + ") ? 0.0 : 1.0 / " + a + ")";
+        case ScalarOpcode::RecipFf: return "(XIsInf(1.0 / " + a + ") ? 0.0 : 1.0 / " + a + ")";
         case ScalarOpcode::RecipIeee: return "(1.0 / " + a + ")";
         case ScalarOpcode::RsqClamp: return "clamp(rsqrt(" + a + "), -kFltMax, kFltMax)";
-        case ScalarOpcode::RsqFf: return "(isinf(rsqrt(" + a + ")) ? 0.0 : rsqrt(" + a + "))";
+        case ScalarOpcode::RsqFf: return "(XIsInf(rsqrt(" + a + ")) ? 0.0 : rsqrt(" + a + "))";
         case ScalarOpcode::RsqIeee: return "rsqrt(" + a + ")";
         case ScalarOpcode::MovA:
             line("a0 = int(clamp(floor(" + a + " + 0.5), -256.0, 255.0));");

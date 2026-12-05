@@ -594,3 +594,18 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   case-insensitive, mods in alphabetical order (later wins), indexed once at the first open, only
   existing files (directory listings unchanged). Verified: FRENCH/title.xpr as ENGLISH/TITLE.XPR shows
   "APPUYEZ SUR START" on the title. [mods] texture_packs / dump_textures / file_mods.
+
+## AMD floors and shader float rules (2026-12-05, issue #3)
+- Training-stage floors glow white/orange on AMD Radeon under Windows only (RX 580, RX 5900 XT, a Ryzen
+  APU); the same hardware is right through DXVK (Steam Deck), NVIDIA and Intel are right. Reach it: new
+  profile (RECOMPLAUNCHER_DATA=<empty dir>) > New Game > Start/A through the character screens > save >
+  game settings Start/A; later starts: Continue > Mode Select > Ninja Training.
+- Cause (from Xenia and the Llamapixels Tenchu Z port, which hit a mission-1 floor bug on Vulkan): the
+  0 * x = 0 multiply rule tested == 0, but Xenos flushes denormals and AMD's Windows driver keeps them, so a
+  denormal times a huge value stayed huge. XMul now treats |x| < FLT_MIN as zero (Xenia's min-of-magnitudes
+  test). Also: translated shaders compile with D3DCOMPILE_IEEE_STRICTNESS (no driver fast math, as Xenia and
+  Darkness), and isinf/isfinite are bit tests (XIsInf/XIsFinite; FXC may drop isnan/isinf, Dolphin #10090).
+- Not reproducible here: simulating fast-math folding (plain a*b, no isinf guard) on NVIDIA left the floor
+  correct, and NVIDIA flushes denormals. Verified only: no visible change on NVIDIA (training stage, mission 1
+  pixel diff = animation/HUD only), no measurable fps change (run-to-run noise 150-195 fps), vkd3d compiles
+  the new prelude, regressions and both builds pass. Needs confirmation on an AMD GPU.
