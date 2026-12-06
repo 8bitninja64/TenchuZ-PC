@@ -1,21 +1,16 @@
-Android: a fix for the APK closing at once on Snapdragon phones (#13, #17). The APK now brings its own graphics driver for Adreno GPUs.
+Mods: a new Mods page in the Esc / F1 menu, and mod zips work as you downloaded them, with no ISO editing.
 
-Android (experimental)
-- The APK closed as soon as it opened on every phone reported so far (Adreno 650, 725 and 740). The game draws through DXVK, which needs Vulkan 1.3 and a few features (shaderInt64, robustness2) that Qualcomm's own drivers on these phones lack, and the app then crashed instead of saying so.
-- The arm64 APK now carries Turnip, the open-source Mesa driver for Adreno GPUs (built from Mesa 26.3.1), loaded with libadrenotools as other Android ports such as Zandatsu do. At start the app checks the phone's own driver; if it cannot run the game on an Adreno GPU, Turnip is used instead. TenchuZ.log says which driver was picked (lines starting with [vulkan]).
-- To choose by hand, add TENCHU_VULKAN_DRIVER=system or TENCHU_VULKAN_DRIVER=turnip to env.txt in the app's files folder (auto is the default).
-- When no driver can run the game, the app now shows why and closes, instead of crashing.
-- There is no Adreno phone here, so Turnip has not run on real hardware yet. If you tried an earlier APK, please try this one and post your phone model, a screenshot or a description of what happens, and user/TenchuZ.log on #13.
-- Use the same release's tenchu_game.so: the one built by v0.4.2 or v0.4.3's "Android module.cmd" still works (the game code format did not change).
+Mods
+- Esc > Mods > "Add mod (.zip)..." picks a mod zip; the game copies it into mods/files and installs it. You can also drop zips (or mod folders) into mods/files yourself ("Open mods folder", then "Refresh list").
+- Zips made for rebuilding the ISO (folders such as MODEL/ and MOTION/, often inside a top folder, with or without DATA/) are understood as they are. The game places each file by its path, keeps only the files that differ from your disc, and installs them once into mods/cache (a few seconds for a 90 MB zip). Read-me files and pictures are ignored.
+- Every mod has an on/off switch, and so do its parts: the kinds of game files it changes (Player models, Animations, Weapons, ...) and, for zips with several top folders such as an "Optional" one, each folder separately. For example, a mod's optional weapon can be switched off while its models and animations stay on.
+- Mods load when the game starts: after a change the page shows "Restart now". Choices are saved in mods/mods.ini. "Use mods" switches all of them off.
+- When two mods change the same file, the one lower in the list wins, and the page says so.
+- Supported: ordinary zip files (stored or deflate). Not ZIP64 (over 4 GB), encrypted zips, 7z or RAR.
+- docs/MODDING.md has the details.
 
-Fixes
-- Every platform: if the renderer cannot start, a message says so and the game closes, instead of running without a picture.
+Verified: a 90 MB character and animation mod zip installs (159 changed files of 655) and shows in the hideout; switching off one of its parts leaves that file original after a restart; the Windows file chooser; the Mods page with long names; unit tests for the zip reader and installer on Windows and Linux; the full regression suite; Windows and Linux builds. The file chooser on Linux and Android has not been tried yet.
 
-Changes
-- The APK carries the licenses of the components it bundles (assets/licenses).
+Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. The Android APK is still experimental (#13): install it over the previous one, your files folder is kept; the tenchu_game.so from v0.4.2 or later still works.
 
-Verified: in the Android emulator (whose driver also lacks what DXVK needs) the app shows the message and closes cleanly where it used to crash, and a headless run still reaches the hideout at the same spawn point as on PC; the APK checks; the full regression suite; Windows and Linux builds. Not yet verified on an Adreno phone.
-
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. The Android APK is still experimental (#13): install it over the previous one, your files folder is kept.
-
-No game data is included.
+No game data is included. Mods are not included either: get them from their authors.
