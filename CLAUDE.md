@@ -605,6 +605,11 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   case-insensitive, mods in alphabetical order (later wins), indexed once at the first open, only
   existing files (directory listings unchanged). Verified: FRENCH/title.xpr as ENGLISH/TITLE.XPR shows
   "APPUYEZ SUR START" on the title. [mods] texture_packs / dump_textures / file_mods.
+- Zip mods (2026-12-06, kernel/zip_mods.*, own inflate, tools/test_zip_mods.cpp): mods/files/<name>.zip as
+  downloaded (ISO layout, top folder, with or without DATA/). gamePathFor = longest path suffix that is a game
+  file (as is or under DATA/); only files differing from the game are extracted to mods/cache/<name>/ (stamp
+  <name>.source = zip size + mtime; caches of deleted zips are removed). Kunoichi V3 zip: 655 game files, 159
+  changed, 3.9 s once; same idle pose as the hand-installed folder. Mod_Test/ holds downloaded mods (ignored).
 
 ## AMD floors and shader float rules (2026-12-05, issue #3)
 - Training-stage floors glow white/orange on AMD Radeon under Windows only (RX 580, RX 5900 XT, a Ryzen

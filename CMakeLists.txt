@@ -99,6 +99,7 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/imports_ke.cpp
     runtime/kernel/imports_rtl.cpp
     runtime/kernel/imports_io.cpp
+    runtime/kernel/zip_mods.cpp
     runtime/kernel/imports_xam.cpp
     runtime/kernel/imports_net.cpp
     runtime/net/config.cpp

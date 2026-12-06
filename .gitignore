@@ -21,3 +21,6 @@ __pycache__/
 /android/app/build/
 /android/build/
 /android/local.properties
+
+# Downloaded mods kept for testing (contain game files)
+Mod_Test/

@@ -8,6 +8,8 @@ mods/
   dump/textures/     textures written by "Dump textures", to make packs from
   files/
     <mod name>/      a file mod: files laid out like the disc (DATA/...)
+    <mod name>.zip   a file mod as downloaded (installed into cache/ at the next start)
+  cache/             files installed from zip mods (made and removed by the game)
 ```
 
 Settings: Esc > Graphics (Texture packs, Reload, Dump textures), or `[mods]` in TenchuZ.ini
@@ -53,6 +55,33 @@ instead of the disc's; everything else still comes from the disc. Mods are appli
 order of their folder names, so for a file two mods both replace, the later name wins (prefix names
 with numbers to set an order). File mods apply at the next start; the log lists each mod and its
 file count (`[mods] French title: 1 files`).
+
+### Zip mods (as downloaded)
+
+Most Tenchu Z mods are made for rebuilding the ISO: a zip with game folders such as `MODEL/...`
+and `MOTION/...`, often inside a top folder. These need no ISO editing: put the zip itself in
+`mods/files` and start the game.
+
+```
+mods/files/Tenchu Z Female models and feminine kunoichi motion set V3.zip
+```
+
+At the next start the game reads the zip and keeps only what it changes. Each file in it is placed
+by its path: the longest end of the path that names a file of your game (with or without `DATA/`
+in front) is the file it replaces. Read-me files, pictures and other files that are not game files
+are ignored, and files identical to your game's are skipped. The changed files go to
+`mods/cache/<zip name>/` and the log says what happened:
+
+```
+[mods] Tenchu Z Female models and feminine kunoichi motion set V3.zip: 655 game files, 159 differ from this game (installed in 3.9 s)
+```
+
+This happens once per zip; later starts use the cache. Replacing the zip with a new version installs
+it again, and deleting the zip deletes its cache. Zips and mod folders share one alphabetical order
+(the zip's name without `.zip`). If a zip has the same game file twice (for example an "optional"
+folder next to the main one), the first one in the zip is used: unpack the zip and keep the variant
+you want as a mod folder instead. Supported: ordinary zip files (stored or deflate), not ZIP64
+(over 4 GB), encrypted zips, 7z or RAR.
 
 The disc's files are loose, not packed in archives:
 
