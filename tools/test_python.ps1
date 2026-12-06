@@ -37,4 +37,5 @@ try {
 }
 if (-not $reportedMissing) { throw 'Missing Python did not produce the requirements message.' }
 if ($ErrorActionPreference -ne 'Stop') { throw 'Failed probes changed the caller error preference.' }
+Remove-Item -LiteralPath $testDir -Recurse -Force
 Write-Output 'Python discovery regression tests passed.'

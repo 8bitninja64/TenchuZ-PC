@@ -213,8 +213,18 @@ list(APPEND TENCHU_FFMPEG_DLLS "${CMAKE_SOURCE_DIR}/assets/gamecontrollerdb.txt"
 
 if(ANDROID)
     # SDL's activity loads libmain.so and calls its SDL_main.
-    add_library(TenchuZ SHARED app/main.cpp app/boot.cpp)
+    add_library(TenchuZ SHARED app/main.cpp app/boot.cpp app/android_vulkan.cpp)
     set_target_properties(TenchuZ PROPERTIES OUTPUT_NAME main)
+    # libadrenotools (arm64): loads the APK's Turnip driver on Adreno (app/android_vulkan.cpp).
+    set(TENCHU_ADRENOTOOLS "${TENCHU_DEPS}/adrenotools")
+    if(EXISTS "${TENCHU_ADRENOTOOLS}/lib/libadrenotools.a")
+        target_include_directories(TenchuZ PRIVATE "${TENCHU_ADRENOTOOLS}/include")
+        target_link_libraries(TenchuZ PRIVATE "${TENCHU_ADRENOTOOLS}/lib/libadrenotools.a"
+            "${TENCHU_ADRENOTOOLS}/lib/liblinkernsbypass.a")
+        target_compile_definitions(TenchuZ PRIVATE TENCHU_ADRENOTOOLS=1)
+    elseif(ANDROID_ABI STREQUAL "arm64-v8a")
+        message(FATAL_ERROR "libadrenotools is missing in ${TENCHU_DEPS}: run tools/setup_android_deps.sh")
+    endif()
 else()
     add_executable(TenchuZ app/main.cpp app/boot.cpp)
 endif()

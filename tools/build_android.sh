@@ -5,7 +5,7 @@
 # Needs ANDROID_HOME (SDK with platforms/android-35 and build-tools) and ANDROID_NDK_HOME,
 # dependencies from tools/setup_android_deps.sh, Java 17. Output: build/android-<abi>/, the APK as
 # TenchuZ-android-arm64.apk (or -x86_64). Optional: TENCHU_SIMDE_DIR (simde headers),
-# TENCHU_VERSION (release tag: the APK's version), and a release key: TENCHU_KEYSTORE (file),
+# TENCHU_VERSION (release tag: the APK's version), TENCHU_RUNTIME_ONLY=1 (no game module), and a release key: TENCHU_KEYSTORE (file),
 # TENCHU_KEYSTORE_PASSWORD, TENCHU_KEY_ALIAS, TENCHU_KEY_PASSWORD. Without a key the APK is signed
 # with this machine's debug key (installs, but an update signed differently will not install over it).
 set -euo pipefail
@@ -28,7 +28,8 @@ SIMDE=()
 cmake -S "$ROOT" -B "$OUT" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$ABI" \
   -DANDROID_PLATFORM=30 -DANDROID_STL=c++_static "${SIMDE[@]}" >/dev/null
-cmake --build "$OUT" --target TenchuZ $( [ -f "$ROOT/build/generated/sources.cmake" ] && echo tenchu_game )
+# TENCHU_RUNTIME_ONLY=1 skips the game module even when build/generated has sources.
+cmake --build "$OUT" --target TenchuZ $( [ -z "${TENCHU_RUNTIME_ONLY:-}" ] && [ -f "$ROOT/build/generated/sources.cmake" ] && echo tenchu_game )
 
 # The libraries the APK carries (jniLibs/<abi>): ours and the dependencies, all plain lib*.so.
 DEPS="$ROOT/build/deps-android-$ABI"
@@ -36,7 +37,24 @@ LIBS="$OUT/jniLibs/$ABI"
 rm -rf "$OUT/jniLibs" && mkdir -p "$LIBS"
 cp "$OUT/libmain.so" "$DEPS/SDL3/lib/libSDL3.so" "$DEPS/dxvk/lib/libdxvk_d3d11.so" "$DEPS/dxvk/lib/libdxvk_dxgi.so" \
    "$DEPS/vkd3d/lib/libvkd3d-shader.so" "$DEPS"/ffmpeg/lib/lib*-tenchu.so "$LIBS/"
+# arm64: Turnip and libadrenotools' hook libraries (loaded from the app's native library folder).
+if [ "$ABI" = arm64-v8a ]; then
+  cp "$DEPS/turnip/lib/libvulkan_freedreno.so" "$DEPS"/adrenotools/lib/*.so "$LIBS/"
+fi
 "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug "$LIBS"/*.so
+# Licenses of everything in the APK (assets/licenses/<component>/, readable inside the APK).
+NOTICES="$OUT/assets/licenses"
+rm -rf "$OUT/assets" && mkdir -p "$NOTICES/tenchuz-recomp"
+cp "$ROOT/COPYING" "$NOTICES/tenchuz-recomp/"
+for component in SDL3 dxvk vkd3d ffmpeg turnip adrenotools; do
+  [ -d "$DEPS/$component" ] || continue
+  mkdir -p "$NOTICES/$component"
+  find "$DEPS/$component" -maxdepth 1 -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'PROVENANCE*' \) \
+    -exec cp {} "$NOTICES/$component/" \;
+done
+mkdir -p "$NOTICES/imgui" "$NOTICES/monocypher"
+cp "$ROOT/build/deps/imgui/LICENSE.txt" "$NOTICES/imgui/"
+cp "$ROOT/runtime/third_party/monocypher/LICENCE.md" "$NOTICES/monocypher/"
 [ "${2:-}" = --no-apk ] && exit 0
 
 # The APK: SDL's Java glue + android/ (Gradle wrapper-less: the pinned Gradle in ~/.gradle-dist).
@@ -58,6 +76,8 @@ if [ -n "${TENCHU_KEYSTORE:-}" ]; then
   TASK=assembleRelease KIND=release
 fi
 rm -rf "$ROOT/android/app/build/outputs/apk"
+# Gradle's intermediates are shared by both ABIs' builds: start clean (the Java part is small).
+rm -rf "$ROOT/android/app/build"
 "$GRADLE" -q -p "$ROOT/android" "$TASK" -PtenchuAbi="$ABI" -PtenchuOut="$OUT" -PsdlJava="$DEPS/SDL3/java" \
   -PtenchuVersionName="$VERSION_NAME" -PtenchuVersionCode="$VERSION_CODE" --project-cache-dir "$OUT/gradle-cache"
 APK="$OUT/TenchuZ-android-$NAME.apk"

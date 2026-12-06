@@ -122,6 +122,8 @@ gpu::XenosBackend* activeBackend() {
     if (!backend && !rendererFailed) {
         if (HWND window = gpu::outputWindow()) {
             rendererFailed = !renderer.initialize(window);
+            if (rendererFailed)
+                if (auto handler = gpu::rendererFailureHandler()) handler();
             if (!rendererFailed)
                 backend = std::make_unique<gpu::XenosBackend>(renderer, gs.registers.data(), [](uint64_t hash) {
                     std::lock_guard lock(shaders.mutex);

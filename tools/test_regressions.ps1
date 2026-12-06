@@ -68,4 +68,6 @@ Invoke-Python tools/test_setup_windows.py
 Check-Exit 'Setup decisions'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/test_python.ps1"
 Check-Exit 'Python detection'
+# Kept only when a check fails (for inspection).
+Remove-Item -LiteralPath $scratch -Recurse -Force
 Write-Host 'All regression checks passed.'

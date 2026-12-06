@@ -1,6 +1,7 @@
 """Check a built Android APK before it is published (CI, docs/ANDROID_PORT.md): the runtime and
 its libraries for one ABI are there, every native library is for that ABI and needs only libraries
-in the APK or Android's public NDK system libraries, the runtime carries the expected version, and
+in the APK or Android's public NDK system libraries, the runtime carries the expected version, every
+bundled component's license is in assets/licenses/, and
 nothing game-derived (the game module, disc files) is inside.
 
   check_android_apk.py <apk> [expected version]
@@ -19,6 +20,12 @@ REQUIRED = ["libmain.so", "libSDL3.so", "libdxvk_d3d11.so", "libdxvk_dxgi.so", "
 SYSTEM = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so", "libOpenSLES.so",
           "libaaudio.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so", "libEGL.so", "libvulkan.so",
           "libnativewindow.so", "libjnigraphics.so", "libmediandk.so", "libcamera2ndk.so", "libamidi.so"}
+# arm64: Turnip (Mesa's Adreno Vulkan driver) and libadrenotools' hooks (app/android_vulkan.cpp).
+REQUIRED_ARM64 = ["libvulkan_freedreno.so", "libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so",
+                  "libgsl_alloc_hook.so"]
+# Turnip runs inside adrenotools' linker namespace, which reaches these platform libraries too (as
+# Qualcomm's own driver does); only the driver may need them.
+DRIVER_SYSTEM = {"libhardware.so", "libsync.so"}
 MACHINES = {"arm64-v8a": 183, "x86_64": 62}  # ELF e_machine: EM_AARCH64, EM_X86_64
 FORBIDDEN = ("tenchu_game.so", ".xex", "ppc_recomp", ".iso", "default.xex")
 
@@ -67,7 +74,13 @@ def main() -> int:
             problems.append("no manifest or no compiled Java code (SDL's activity)")
         if abi:
             libraries = {name.split("/")[2]: name for name in names if name.startswith(f"lib/{abi}/")}
-            for required in REQUIRED:
+            components = ["tenchuz-recomp", "SDL3", "dxvk", "vkd3d", "ffmpeg", "imgui", "monocypher"]
+            if abi == "arm64-v8a":
+                components += ["turnip", "adrenotools"]
+            for component in components:
+                if not any(name.startswith(f"assets/licenses/{component}/") for name in names):
+                    problems.append(f"no license files for {component} (assets/licenses/{component}/)")
+            for required in REQUIRED + (REQUIRED_ARM64 if abi == "arm64-v8a" else []):
                 if required not in libraries:
                     problems.append(f"missing lib/{abi}/{required}")
             for library, path in sorted(libraries.items()):
@@ -77,7 +90,8 @@ def main() -> int:
                     if machine != MACHINES[abi]:
                         problems.append(f"{library} is for ELF machine {machine}, not {abi}")
                     for dependency in needed_libraries(data):
-                        if dependency not in libraries and dependency not in SYSTEM:
+                        allowed = SYSTEM | DRIVER_SYSTEM if library == "libvulkan_freedreno.so" else SYSTEM
+                        if dependency not in libraries and dependency not in allowed:
                             problems.append(f"{library} needs {dependency}, which is neither in the APK nor a system library")
                 except (ValueError, struct.error) as error:
                     problems.append(f"{library}: {error}")

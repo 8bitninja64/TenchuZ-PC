@@ -550,6 +550,17 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD secrets; otherwise artifact
   android-apk-debug. The release job never waits on its success. Test CI changes in a fresh
   ubuntu:24.04 podman container in WSL before pushing (it found missing host packages twice).
+- Vulkan drivers (2026-12-06, #13/#17; docs/ANDROID_PORT.md "Vulkan drivers"): Qualcomm's own drivers
+  fail DXVK 3.1 (Adreno 650/725: Vulkan 1.1; 740: no shaderInt64). The arm64 APK carries Turnip (Mesa
+  26.3.1, built by setup_android_deps.sh, libc++ static) loaded by libadrenotools (+ liblinkernsbypass,
+  hook .so files in the APK's lib folder); app/android_vulkan.cpp probes the system driver and picks
+  Turnip on Adreno when it falls short (env.txt TENCHU_VULKAN_DRIVER=auto|system|turnip). The DXVK
+  Android patch takes the driver's vkGetInstanceProcAddr (DXVK_ANDROID_VK_GET_INSTANCE_PROC_ADDR) and
+  creates the surface through it, and fixes DXVK's Singleton (a failed DxvkInstance made the next
+  CreateDXGIFactory/D3D11CreateDevice crash: the crash in every tester log). No usable GPU: rendererFailed
+  in app/main.cpp shows the reason and quits (verified in the emulator, which lacks robustness2).
+  Turnip itself is unverified: it needs an Adreno phone. Mesa needs meson >= 1.5 (CI: pip).
+  TENCHU_RUNTIME_ONLY=1 tools/build_android.sh skips the game module. APKs carry assets/licenses/.
 
 ## Low-end GPUs (2026-12-04, issue #9)
 - Ryzen 3 3250U + Vega 3 report: ~14 fps at msaa 1, scale 1. Here the Intel UHD (similar raw

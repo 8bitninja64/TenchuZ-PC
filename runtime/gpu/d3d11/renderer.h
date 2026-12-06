@@ -112,5 +112,10 @@ private:
 // The window the game renders into, created by the app's UI thread.
 void setOutputWindow(HWND window);
 HWND outputWindow();
+// Called once on the command processor thread when the renderer cannot start (no usable GPU or
+// driver). The app shows the reason and quits; without a handler the game runs on without a picture.
+using RendererFailureHandler = void (*)();
+void setRendererFailureHandler(RendererFailureHandler handler);
+RendererFailureHandler rendererFailureHandler();
 
 }  // namespace tz::gpu

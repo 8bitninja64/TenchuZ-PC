@@ -97,14 +97,15 @@ if [ ! -f "$DEPS/vkd3d/lib/libvkd3d-shader.so" ]; then
 fi
 
 # ---- DXVK native -------------------------------------------------------------------------
-if [ ! -f "$DEPS/dxvk/lib/libdxvk_d3d11.so" ]; then
+# Rebuilt when the Android patch changes (CI caches $DEPS).
+DXVK_PATCH_SUM="$(sha256sum "$ROOT/tools/patches/dxvk-android.patch" | cut -c1-16)"
+if [ ! -f "$DEPS/dxvk/lib/libdxvk_d3d11.so" ] || [ "$(cat "$DEPS/dxvk/PATCH" 2>/dev/null)" != "$DXVK_PATCH_SUM" ]; then
   [ -d "$WORK/dxvk-src" ] || git clone -q --depth 1 --branch v3.1.1 --recurse-submodules --shallow-submodules \
       https://github.com/doitsujin/dxvk.git "$WORK/dxvk-src"
   [ "$(git -C "$WORK/dxvk-src" rev-parse HEAD)" = b1a1c99ab52b687cf950d62c88bc2fa316b41663 ] ||
     { echo "unexpected DXVK commit" >&2; exit 1; }
   # Android patch (guarded by __ANDROID__, so the shared tree still builds for Linux unchanged).
-  git -C "$WORK/dxvk-src" apply --reverse --check "$ROOT/tools/patches/dxvk-android.patch" 2>/dev/null ||
-    git -C "$WORK/dxvk-src" apply "$ROOT/tools/patches/dxvk-android.patch"
+  git -C "$WORK/dxvk-src" checkout -q -- . && git -C "$WORK/dxvk-src" apply "$ROOT/tools/patches/dxvk-android.patch"
   cat > "$BUILD/android.meson" <<EOF
 [binaries]
 c = '$TOOLS/$CC'
@@ -126,6 +127,72 @@ EOF
    ninja -C "build-android-$ABI" >/dev/null && ninja -C "build-android-$ABI" install >/dev/null)
   for lib in "$DEPS"/dxvk/lib/libdxvk_*.so.0; do [ -e "$lib" ] && unversion "$lib"; done
   cp "$WORK/dxvk-src/LICENSE" "$DEPS/dxvk/LICENSE"
+  echo "$DXVK_PATCH_SUM" > "$DEPS/dxvk/PATCH"
+fi
+
+# ---- Turnip (Mesa's Vulkan driver for Adreno) and libadrenotools (arm64 only) -------------
+# Qualcomm's own drivers on many phones fail DXVK (Vulkan 1.3, shaderInt64: issues #13, #17).
+# The runtime loads Turnip with libadrenotools instead (runtime/platform/android_vulkan.cpp).
+# Mesa is MIT, libadrenotools BSD-2-Clause.
+MESA_TAG=mesa-26.3.1 MESA_COMMIT=fec8830e9c94b1d67f3d8469467d5529fb2978cd
+TURNIP_BUILD="$MESA_TAG static-libc++"  # bump when the build options change (CI caches $DEPS)
+ADRENOTOOLS_COMMIT=8fae8ce254dfc1344527e05301e43f37dea2df80
+ADRENOTOOLS_BUILD="$ADRENOTOOLS_COMMIT linkernsbypass"  # bump when what is installed changes
+if [ "$ABI" = arm64-v8a ] && [ "$(cat "$DEPS/turnip/VERSION" 2>/dev/null)" != "$TURNIP_BUILD" ]; then
+  [ -d "$WORK/mesa-src" ] || git clone -q --depth 1 --branch $MESA_TAG https://gitlab.freedesktop.org/mesa/mesa.git \
+      "$WORK/mesa-src"
+  [ "$(git -C "$WORK/mesa-src" rev-parse HEAD)" = $MESA_COMMIT ] || { echo "unexpected Mesa commit" >&2; exit 1; }
+  cat > "$BUILD/mesa.meson" <<EOF
+[binaries]
+c = '$TOOLS/$CC'
+cpp = '$TOOLS/$CXX'
+ar = '$TOOLS/llvm-ar'
+strip = '$TOOLS/llvm-strip'
+[host_machine]
+system = 'android'
+cpu_family = '$ARCH'
+cpu = '$ARCH'
+endian = 'little'
+[built-in options]
+cpp_link_args = ['-static-libstdc++']
+EOF
+  (cd "$WORK/mesa-src" && rm -rf "build-android-$ABI" &&
+   PKG_CONFIG_LIBDIR="$BUILD/no-host-pkgconfig" PKG_CONFIG_PATH= \
+   meson setup "build-android-$ABI" --cross-file "$BUILD/mesa.meson" --buildtype=release --prefix="$DEPS/turnip" \
+     --libdir=lib -Dplatforms=android -Dplatform-sdk-version=$API -Dandroid-stub=true -Dandroid-libbacktrace=disabled \
+     -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Dvulkan-beta=true \
+     -Degl=disabled -Dgles1=disabled -Dgles2=disabled -Dopengl=false -Dglx=disabled -Dgbm=disabled \
+     -Dllvm=disabled -Dzstd=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled \
+     -Dbuild-tests=false -Dstrip=true >/dev/null &&
+   ninja -C "build-android-$ABI" src/freedreno/vulkan/libvulkan_freedreno.so >/dev/null)
+  mkdir -p "$DEPS/turnip/lib"
+  cp "$WORK/mesa-src/build-android-$ABI/src/freedreno/vulkan/libvulkan_freedreno.so" "$DEPS/turnip/lib/"
+  cp "$WORK/mesa-src/docs/license.rst" "$DEPS/turnip/LICENSE.rst"
+  # The APK carries no libc++_shared.so: libc++ is linked in.
+  if patchelf --print-needed "$DEPS/turnip/lib/libvulkan_freedreno.so" | grep -q libc++_shared; then
+    echo "Turnip still needs libc++_shared.so" >&2; exit 1
+  fi
+  echo "$TURNIP_BUILD" > "$DEPS/turnip/VERSION"
+fi
+if [ "$ABI" = arm64-v8a ] && [ "$(cat "$DEPS/adrenotools/VERSION" 2>/dev/null)" != "$ADRENOTOOLS_BUILD" ]; then
+  [ -d "$WORK/adrenotools-src" ] || { git clone -q https://github.com/bylaws/libadrenotools.git "$WORK/adrenotools-src" &&
+    git -C "$WORK/adrenotools-src" checkout -q $ADRENOTOOLS_COMMIT &&
+    git -C "$WORK/adrenotools-src" submodule update -q --init --recursive; }
+  [ "$(git -C "$WORK/adrenotools-src" rev-parse HEAD)" = $ADRENOTOOLS_COMMIT ] ||
+    { echo "unexpected libadrenotools commit" >&2; exit 1; }
+  rm -rf "$BUILD/adrenotools-build" "$DEPS/adrenotools"
+  cmake -S "$WORK/adrenotools-src" -B "$BUILD/adrenotools-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=$ABI \
+    -DANDROID_PLATFORM=$API >/dev/null
+  cmake --build "$BUILD/adrenotools-build" >/dev/null
+  mkdir -p "$DEPS/adrenotools/lib" "$DEPS/adrenotools/include"
+  cp -R "$WORK/adrenotools-src/include/adrenotools" "$DEPS/adrenotools/include/"
+  cp "$BUILD/adrenotools-build/libadrenotools.a" "$BUILD/adrenotools-build/lib/linkernsbypass/liblinkernsbypass.a" \
+    "$DEPS/adrenotools/lib/"
+  # The hook libraries adrenotools loads from the app's native library folder.
+  find "$BUILD/adrenotools-build" -name 'lib*_hook.so' -o -name 'libhook_impl.so' | xargs -I{} cp {} "$DEPS/adrenotools/lib/"
+  cp "$WORK/adrenotools-src/LICENSE" "$DEPS/adrenotools/LICENSE"
+  echo "$ADRENOTOOLS_BUILD" > "$DEPS/adrenotools/VERSION"
 fi
 
 # ---- FFmpeg ------------------------------------------------------------------------------

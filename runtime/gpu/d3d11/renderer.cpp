@@ -320,6 +320,11 @@ float polledSdrWhite(HMONITOR monitor) {
 }  // namespace
 
 void setOutputWindow(HWND value) { window = value; }
+namespace {
+RendererFailureHandler failureHandler = nullptr;
+}
+void setRendererFailureHandler(RendererFailureHandler handler) { failureHandler = handler; }
+RendererFailureHandler rendererFailureHandler() { return failureHandler; }
 HWND outputWindow() { return window; }
 
 bool D3D11Renderer::initialize(HWND target) {
@@ -336,6 +341,21 @@ bool D3D11Renderer::initialize(HWND target) {
                                              reinterpret_cast<void**>(&preferred));
         release(factory6);
     }
+#ifndef _WIN32
+    // DXVK: with no usable Vulkan GPU, D3D11CreateDevice(nullptr, ...) crashes inside DXVK's dxgi
+    // (issues #13, #17). Ask for an adapter first and stop cleanly without one.
+    if (!preferred) {
+        IDXGIFactory1* factory1 = nullptr;
+        if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory1)))) {
+            factory1->EnumAdapters1(0, &preferred);
+            release(factory1);
+        }
+        if (!preferred) {
+            logf("[d3d11] no Vulkan GPU that DXVK can use");
+            return false;
+        }
+    }
+#endif
     HRESULT created = D3D11CreateDevice(preferred, preferred ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE,
                                         nullptr, flags, levels, 2, D3D11_SDK_VERSION, &device_, nullptr, &context_);
     if (FAILED(created) && preferred)

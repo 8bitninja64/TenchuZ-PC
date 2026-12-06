@@ -26,6 +26,7 @@
 #include "platform/window_sdl.h"
 #endif
 #ifdef __ANDROID__
+#include "android_vulkan.h"
 #include <SDL3/SDL_main.h>  // SDL's Java activity calls main (as SDL_main) from libmain.so
 #include <fstream>
 #endif
@@ -341,8 +342,35 @@ void installCrashHandler() {
 }
 #endif
 
+// The renderer could not start (no GPU or Vulkan driver it can use): say why and quit, rather
+// than run the game without a picture (or, before this, crash inside DXVK: issues #13, #17).
+void rendererFailed() {
+    std::string message = "Tenchu Z Recomp cannot start its renderer: no graphics driver it can use was found.";
+#ifdef __ANDROID__
+    const std::string& why = tz::android::vulkanProblem();
+    message = "Tenchu Z Recomp cannot start on this phone's GPU.\n\n" +
+              (why.empty() ? std::string("DXVK found no Vulkan GPU it can use.") : why) +
+              "\n\nThe game needs Vulkan 1.3 with shaderInt64, robustness2 and geometry shaders. On Adreno, "
+              "the bundled Turnip driver is tried when the phone's own driver lacks them. Please report "
+              "your phone and TenchuZ.log (in the app's files folder, user/) on GitHub.";
+#elif defined(_WIN32)
+    message += "\n\nUpdate your graphics driver; the game needs Direct3D 11 (feature level 11.0).";
+#else
+    message += "\n\nThe game needs a Vulkan 1.3 GPU and driver (DXVK); see TenchuZ.log for details.";
+#endif
+    std::fprintf(stderr, "[FATAL] %s\n", message.c_str());
+    std::fflush(nullptr);
+#ifdef _WIN32
+    MessageBoxA(nullptr, message.c_str(), "Tenchu Z Recomp", MB_OK | MB_ICONERROR);
+#else
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tenchu Z Recomp", message.c_str(), nullptr);
+#endif
+    std::_Exit(1);
+}
+
 int run(int argc, wchar_t** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
+    tz::gpu::setRendererFailureHandler(rendererFailed);
 #ifndef __ANDROID__
     // The Android APK's game code, built here from the disc ("Android module.cmd").
     if (argc >= 2 && std::wcscmp(argv[1], L"--android-module") == 0) return tz::buildAndroidModule(argc, argv);
@@ -496,6 +524,10 @@ int main(int argc, char** argv) {
     }
     // DXVK-native presents to SDL3 windows.
     setenv("DXVK_WSI_DRIVER", "SDL3", 0);
+#ifdef __ANDROID__
+    // The phone's own Vulkan driver, or Turnip on Adreno when that one cannot run DXVK.
+    tz::android::selectVulkanDriver();
+#endif
     std::vector<std::wstring> wide;
     for (int i = 0; i < argc; ++i) wide.push_back(tz::compat::widen(argv[i]));
     std::vector<wchar_t*> pointers;

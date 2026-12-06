@@ -4,6 +4,40 @@ Requested in issue #13. Status: step 2 skeleton done: an APK runs the game on An
 emulator, headless) into the hideout; rendering on Android is untested (no device, see below).
 Decision: the game module for Android is built on the player's PC (option A below).
 
+## Vulkan drivers: Turnip on Adreno (2026-12-06, issues #13, #17)
+
+First tester logs (three phones, all Qualcomm's own drivers): DXVK 3.1.1 rejected every GPU, then
+`D3D11CreateDevice` crashed inside DXVK's dxgi (null access at +0x10):
+
+| GPU | Driver | DXVK said |
+|---|---|---|
+| Adreno 650 | 0.502.0 | "Device does not support Vulkan 1.3" |
+| Adreno 725 | 0.615.95 | "Device does not support Vulkan 1.3" |
+| Adreno 740 | 0.676.0 | "Device does not support required feature 'shaderInt64'" |
+
+Prior art: Zandatsu (Metal Gear Rising on ReXGlue) hit the same wall (its notes: the Adreno 650 system
+driver has no shaderInt64) and loads Turnip, Mesa's open Adreno driver, with libadrenotools
+(github.com/bylaws/libadrenotools, BSD-2-Clause; its patch 0009 hands the driver handle to the Vulkan
+loader). Mesa 26.3.1's Turnip lists all three GPUs (FD650, FD725, FD740).
+
+- tools/setup_android_deps.sh (arm64) builds Turnip from Mesa 26.3.1 (MIT; `-Dvulkan-drivers=freedreno
+  -Dfreedreno-kmds=kgsl -Dplatforms=android -Dandroid-stub=true`) and libadrenotools (pinned commit, the
+  one Zandatsu pins). tools/build_android.sh puts libvulkan_freedreno.so and the adrenotools hook
+  libraries in the APK's lib folder (useLegacyPackaging is already on, which adrenotools requires).
+- app/android_vulkan.cpp runs before the renderer: it checks the system driver's first GPU for what DXVK
+  needs (Vulkan 1.3, shaderInt64, geometry shaders, robustness2 robustBufferAccess2 + nullDescriptor). If
+  it falls short on an Adreno, it opens Turnip with adrenotools_open_libvulkan (hooks and driver from
+  the native library folder), checks Turnip the same way and hands its vkGetInstanceProcAddr to DXVK.
+  env.txt `TENCHU_VULKAN_DRIVER=auto|system|turnip` overrides the choice. The log says which driver won
+  ("[vulkan] system driver: ...", "[vulkan] Turnip: ...").
+- tools/patches/dxvk-android.patch: DXVK takes vkGetInstanceProcAddr from
+  DXVK_ANDROID_VK_GET_INSTANCE_PROC_ADDR (hex), and on Android creates the window surface with
+  vkCreateAndroidSurfaceKHR through the instance's own driver (SDL_Vulkan_CreateSurface would go through
+  the system loader SDL opened, which cannot take a Turnip instance). setup_android_deps.sh rebuilds DXVK
+  when the patch changes (stamp in deps/dxvk/PATCH).
+- No usable GPU at all: the renderer asks DXGI for an adapter before D3D11CreateDevice and stops; the app
+  (rendererFailed in app/main.cpp) shows why and quits, on every platform, instead of crashing.
+
 ## Step 2 result: APK skeleton (2026-12-02)
 
 - tools/setup_android_deps.sh <abi> (x86_64 or arm64-v8a) builds SDL3, vkd3d-shader, DXVK 3.1.1
@@ -31,7 +65,7 @@ Decision: the game module for Android is built on the player's PC (option A belo
   1.2 without it or geometry shaders. Adreno drivers (Qualcomm's on recent Snapdragons, Turnip)
   expose robustness2, so the first frame needs an Adreno device (a tester, issue #13).
 - When DXVK finds no adapter, D3D11CreateDevice crashes inside DXVK's dxgi (null access) instead of
-  failing: the renderer cannot report it yet.
+  failing. Fixed 2026-12-06: see "Vulkan drivers" above.
 
 ## Step 1 result: ARM64 Linux under qemu
 

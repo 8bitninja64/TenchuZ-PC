@@ -41,6 +41,7 @@ android {
         main {
             java.srcDirs += [sdlJava]
             jniLibs.srcDirs = ["${nativeOut}/jniLibs"]
+            assets.srcDirs = ["${nativeOut}/assets"]  // licenses of the bundled components
         }
     }
     packagingOptions {
