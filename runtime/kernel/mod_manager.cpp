@@ -318,14 +318,17 @@ void addZipWorker(std::string source) {
     }
     // Install outside the lock (seconds for large zips), then list it.
     const auto result = zipmods::install(destination, cacheDirectory() / destination.stem(), gameAccess());
+    size_t files = 0;  // from the catalog: an already installed zip reports no new files
     {
         std::lock_guard lock(g_mutex);
         scanLocked();
+        for (const auto& entry : g_catalog)
+            if (entry.mod.name == text(destination.stem()))
+                for (const auto& part : entry.parts) files += part.files.size();
     }
     if (!result.ok) return setStatus(false, "Could not install " + name + ": " + result.error, true);
-    if (result.changed == 0)
-        return setStatus(false, "Added " + name + ", but it changes no file of this game.", true);
-    setStatus(false, "Added " + text(destination.stem()) + ": " + std::to_string(result.changed) +
+    if (files == 0) return setStatus(false, "Added " + name + ", but it changes no file of this game.", true);
+    setStatus(false, "Added " + text(destination.stem()) + ": " + std::to_string(files) +
                          " files. Restart the game to load it.", false);
 }
 

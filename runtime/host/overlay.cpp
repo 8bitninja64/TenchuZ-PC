@@ -694,6 +694,19 @@ bool drawControls(Settings& st) {
 // Missions: the same edit as tools/save_unlock.py, on the save the game uses.
 std::string g_missionMessage;
 
+// Colored text that wraps at the pane's edge (long mod names and messages).
+void wrappedText(const ImVec4& color, const std::string& text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::TextWrapped("%s", text.c_str());
+    ImGui::PopStyleColor();
+}
+
+// SameLine when an item `width` wide still fits on the current line.
+void sameLineIfFits(float width) {
+    ImGui::SameLine();
+    if (ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
+}
+
 // ---- Multiplayer (net/config.h, net/presence.h, net/steam.h) ----------------------------
 
 constexpr int64_t kNoticeMs = 8000;
@@ -791,7 +804,7 @@ bool drawMultiplayerSettings(Settings& st, const net::Resolved& r) {
                                                net::parseAddress(st.multiplayerAddress) != r.bindAddress))));
     if (pending) {
         ImGui::TextColored(kGold, "Restart the game to apply this.");
-        ImGui::SameLine();
+        sameLineIfFits(ImGui::CalcTextSize("Restart now").x + ImGui::GetStyle().FramePadding.x * 2);
         if (ImGui::Button("Restart now")) ImGui::OpenPopup("Restart?");
     }
     if (ImGui::BeginPopupModal("Restart?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
@@ -1118,11 +1131,9 @@ bool drawMods(Settings& st) {
 #endif
     ImGui::SameLine();
     if (ImGui::Button("Refresh list")) mods::rescan();
-    if (status.busy) ImGui::TextColored(kGold, "%s", status.message.c_str());
-    else if (!status.message.empty()) ImGui::TextColored(status.failed ? kCrimson : kGold, "%s", status.message.c_str());
+    if (!status.message.empty()) wrappedText(status.failed && !status.busy ? kCrimson : kGold, status.message);
     if (mods::restartNeeded()) {
-        ImGui::TextColored(kGold, "Restart the game to apply mod changes.");
-        ImGui::SameLine();
+        wrappedText(kGold, "Restart the game to apply mod changes.");
         if (ImGui::Button("Restart now")) ImGui::OpenPopup("Restart for mods?");
     }
     ImGui::Spacing();
@@ -1131,8 +1142,9 @@ bool drawMods(Settings& st) {
 
     const auto list = mods::list();
     if (list.empty()) {
-        ImGui::TextDisabled("No mods yet. Add a .zip above, or put mod folders and zips in");
-        ImGui::TextDisabled("%s", tz::utf8(host::modsDirectory() / "files").c_str());
+        wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                    "No mods yet. Add a .zip above, or put mod folders and zips in " +
+                        tz::utf8(host::modsDirectory() / "files"));
     }
     ImGui::BeginDisabled(!st.fileMods);
     for (size_t m = 0; m < list.size(); ++m) {
@@ -1150,8 +1162,9 @@ bool drawMods(Settings& st) {
         if (ImGui::Checkbox(mod.name.c_str(), &on)) mods::setEnabled(mod.name, on);
         size_t files = 0;
         for (const auto& part : mod.parts) files += part.enabled ? part.files : 0;
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s, %zu files", mod.source.c_str(), files);
+        const std::string detail = mod.source + ", " + std::to_string(files) + " files";
+        sameLineIfFits(ImGui::CalcTextSize(detail.c_str()).x);
+        ImGui::TextDisabled("%s", detail.c_str());
         ImGui::Indent();
         ImGui::BeginDisabled(!mod.enabled);
         if (mod.parts.empty()) ImGui::TextDisabled("It changes no file of this game.");
@@ -1167,15 +1180,15 @@ bool drawMods(Settings& st) {
             ImGui::TextDisabled("%s", mod.parts[0].label.c_str());
         }
         ImGui::EndDisabled();
-        if (!mod.note.empty()) ImGui::TextColored(kGold, "%s", mod.note.c_str());
+        if (!mod.note.empty()) wrappedText(kGold, mod.note);
         ImGui::Unindent();
         ImGui::Spacing();
         ImGui::PopID();
     }
     ImGui::EndDisabled();
-    if (!list.empty())
-        ImGui::TextDisabled("When two mods change the same file, the one lower in the list wins.");
-    ImGui::TextDisabled("Texture packs: Esc > Graphics. Guide: docs/MODDING.md.");
+    const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    if (!list.empty()) wrappedText(dim, "When two mods change the same file, the one lower in the list wins.");
+    wrappedText(dim, "Texture packs: Esc > Graphics. Guide: docs/MODDING.md.");
 
     if (ImGui::BeginPopupModal("Restart for mods?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
         ImGui::Text("Restart Tenchu Z now?");
