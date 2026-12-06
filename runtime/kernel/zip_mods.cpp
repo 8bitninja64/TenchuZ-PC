@@ -364,7 +364,8 @@ InstallResult install(const std::filesystem::path& zip, const std::filesystem::p
     InstallResult result;
     std::error_code ec;
     const auto zipSize = std::filesystem::file_size(zip, ec);
-    const auto zipTime = std::filesystem::last_write_time(zip, ec).time_since_epoch().count();
+    // 64-bit for the stamp: some C++ libraries (Android's) count file time in __int128.
+    const auto zipTime = static_cast<long long>(std::filesystem::last_write_time(zip, ec).time_since_epoch().count());
     if (ec) { result.error = "cannot read: " + ec.message(); return result; }
     std::filesystem::path stampPath = cacheDirectory;
     stampPath += ".source";
