@@ -5,6 +5,7 @@
 #include "xdvdfs.h"
 #include "host/settings.h"
 #include "mod_manager.h"
+#include "play_as.h"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -300,6 +301,17 @@ bool resolveLocation(const std::string& guestPath, Location& location) {
         start = end + 1;
     }
     location.host = result;
+    if (rootName == "game" && !host::settings().playAs.empty()) {
+        std::string relative = lower(rest);
+        std::replace(relative.begin(), relative.end(), '\\', '/');
+        while (!relative.empty() && relative.front() == '/') relative.erase(relative.begin());
+        // Extras > Play as: player part files from the chosen character (before file mods).
+        if (auto replacement = playas::redirect(relative)) {
+            location = {};
+            location.host = *replacement;
+            return true;
+        }
+    }
     if (rootName == "game" && !fileMods().empty()) {
         std::string relative = lower(rest);
         std::replace(relative.begin(), relative.end(), '\\', '/');

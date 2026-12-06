@@ -30,6 +30,25 @@ in this folder changes the disc.
 - Changes apply at the next start: the page then shows **Restart now**. The switches are saved in
   `mods/mods.ini`.
 
+## Play as (Esc > Extras)
+
+Esc > Extras > **Play as** replaces your ninja's model with one of the 39 human characters in
+`DATA/MODEL/BIN/CHAR.bin` on your disc: Rikimaru (two looks), a story character, 13 mission
+targets, 17 enemies and 6 villagers (`[extras] play_as` in TenchuZ.ini: `EV00` Rikimaru, `EV02`,
+`EV01`, `TA00`-`TA12`, `EN00`-`EN16`, `NC00`-`NC05`; empty = off). How it works:
+
+- The character's mesh is split by the bones each triangle follows into the five part files the
+  player model is built from (face, arms, torso, waist, legs) and placed on the player's skeleton,
+  so your ninja's animations drive it. Hair and hood get an empty mesh; the sword and scabbard stay.
+- The files are made once per character (under a second) into `play_as/<id>/` in the save folder
+  (`%APPDATA%\TenchuZRecomp`, Linux `~/.local/share/TenchuZRecomp`) and served in place of the
+  player's part files. Your disc, saves and outfit choices are not changed.
+- It applies whenever the player model is next loaded: entering the hideout or starting a mission.
+- Play as comes before file mods for the player's part files.
+- Limits: these characters were made for other moves, so some joints stretch; in multiplayer the
+  other ninjas also look like this character on your screen. Animals are not offered (their bodies
+  do not fit the human skeleton).
+
 ## Texture packs
 
 1. Turn on Esc > Graphics > **Dump textures** and play through the places you want to change.

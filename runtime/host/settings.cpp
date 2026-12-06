@@ -129,6 +129,12 @@ dump_textures = false
 ; replaces the game's file of the same path. Applied at the next start.
 file_mods = true
 
+[extras]
+; Play as one of the game's own characters (Esc > Extras): EV00 = Rikimaru, EV02, EV01,
+; TA00-TA12 (mission targets), EN00-EN16 (enemies), NC00-NC05 (villagers). Empty = off.
+; Applies the next time the player model loads (hideout, mission).
+play_as =
+
 [input]
 mouse_sensitivity = 1.0
 invert_mouse_y = false
@@ -278,6 +284,8 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             if (key == "texture_packs") settings.texturePacks = parseBool(value);
             else if (key == "dump_textures") settings.dumpTextures = parseBool(value);
             else if (key == "file_mods") settings.fileMods = parseBool(value);
+        } else if (section == "extras") {
+            if (key == "play_as") settings.playAs = value;
         } else if (section == "keyboard") {
             settings.keys[key] = value;
         } else if (section == "controller") {
@@ -488,6 +496,7 @@ void saveSettings() {
         {"mods", "texture_packs", text(s.texturePacks)},
         {"mods", "dump_textures", text(s.dumpTextures)},
         {"mods", "file_mods", text(s.fileMods)},
+        {"extras", "play_as", s.playAs},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},
         {"input", "rumble", std::to_string(s.rumble)},

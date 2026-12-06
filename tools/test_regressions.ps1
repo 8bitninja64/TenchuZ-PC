@@ -10,12 +10,13 @@ function Check-Exit([string]$step) {
   if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)." }
 }
 foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language', 'release_layout', 'resolve_watch', 'network',
-                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods') {
+                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh') {
   $sources = @("tools/test_$test.cpp")
   $includes = @('/Iruntime')
   if ($test -in @('language', 'animation_timing')) { $sources += 'runtime/host/settings.cpp' }
   if ($test -eq 'texture_replace') { $sources += 'runtime/gpu/d3d11/texture_replace.cpp', 'runtime/host/settings.cpp' }
   if ($test -eq 'zip_mods') { $sources += 'runtime/kernel/zip_mods.cpp'; $includes += '/Itools' }
+  if ($test -eq 'xmesh') { $sources += 'runtime/kernel/xmesh.cpp' }
   if ($test -eq 'shader_control') { $sources += 'runtime/gpu/xenos/translator.cpp', 'runtime/gpu/xenos/ucode.cpp' }
   if ($test -in @('resolve_watch', 'network')) {
     $sources += 'runtime/kernel/memory.cpp', 'runtime/kernel/fault.cpp'
@@ -45,6 +46,8 @@ Check-Exit 'Back + Start combo gate'
 Check-Exit 'Texture pack files'
 & "$scratch/test_zip_mods.exe" "$scratch/zip-mods"
 Check-Exit 'Zip mods'
+& "$scratch/test_xmesh.exe"
+Check-Exit 'Play as meshes (.X split)'
 & "$scratch/test_shader_control.exe"
 Check-Exit 'Shader control flow'
 & "$scratch/test_resolve_watch.exe"

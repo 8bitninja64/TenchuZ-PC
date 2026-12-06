@@ -626,6 +626,30 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   (zenity --file-selection ... --file-filter=Zip mods). Checkbox labels never wrap in ImGui: wrappedCheckbox.
   build/linux/v046_run.sh runs a package in WSL with a control file (DATA= sets RECOMPLAUNCHER_DATA).
 
+## Extras > Play as (2026-12-06)
+- Esc > Extras (`menu 10`; Update is now 11, About 12), [extras] play_as = CHAR.bin id (control: `set extras
+  play_as EV00`). kernel/play_as.cpp + kernel/xmesh.cpp (binary .X tree, byte-exact round trip; split; empty
+  part), tools/test_xmesh.cpp (unit tests; `test_xmesh <CHAR.bin> <FC_M_00_00_00.X>` splits all 46 entries).
+- CHAR.bin = 46 [XPR2 textures][binary .X] pairs: TA00-12 mission targets, EN00-16 enemies, EV00 Rikimaru
+  (EV02 = Rikimaru again, inline materials + VertexDuplicationIndices), EV01 story character, AN00-06
+  animals (offered: no), NC00-05 villagers. NPCs load through a separate path (records at 0x82A32xxx); the
+  player is built by PlayerModelLoad (sub_8234B558) from resource types (table 0x82A17200 per slot/gender,
+  generic loader sub_823AAC30(type, index), type table 0x8202B6E0 stride 8196) = files in MODEL/FRONT/PLAYER.
+- Raw NPC meshes as player parts hang the loading screen forever (no crash, the loader task waits). Proven
+  cause: a material reference naming no Material (after renaming materials, references must follow).
+  Untested on its own: the NPC's own skeleton (55 frames, lacks the end frames under KAKATO_L/R; the one
+  raw test was also cut short by a byte). Working form: the NPC Mesh moved into a copy of a player part file (its
+  57-frame MD_* skeleton), materials named after their textures + ".tga". Not limits: vertex
+  count (2520 loads), bones per piece, multiple materials, 2 MB XPR. A bone missing from the player skeleton
+  would hang too: split() refuses it.
+- Redirect (imports_io resolve, before file mods): fc/am/bu/bs/lg *.x -> head/arms/torso/hips/legs piece
+  with the root frame renamed to the requested file; he/hd *.x -> one invisible triangle; fc *.xpr -> the
+  character's whole XPR2 (textures resolve globally, so the other slots keep their own small XPRs). Cache:
+  <user dir>/play_as/<id>/ (not mods/cache: the mod manager deletes unknown folders there).
+- Verified (Windows): Rikimaru, TA00, TA06, EN06 in the hideout; Rikimaru in Mission 1 (idle, run, attack,
+  jump, shadows). Linux build and Android NDK syntax check only. build/live/playas_mission.py = mission run.
+  Offline texture decode (XPR2 DXT untile, for identifying characters): build/live/npcs/sheet.png.
+
 ## AMD floors and shader float rules (2026-12-05, issue #3)
 - Training-stage floors glow white/orange on AMD Radeon under Windows only (RX 580, RX 5900 XT, a Ryzen
   APU); the same hardware is right through DXVK (Steam Deck), NVIDIA and Intel are right. Reach it: new

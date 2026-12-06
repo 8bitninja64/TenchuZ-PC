@@ -15,6 +15,7 @@
 #include "kernel/cheats.h"
 #include "kernel/control.h"
 #include "kernel/mod_manager.h"
+#include "kernel/play_as.h"
 
 #include <imgui.h>
 #include <backends/imgui_impl_dx11.h>
@@ -78,11 +79,11 @@ ULONGLONG g_padCaptureSince = 0;
 std::atomic<bool> g_popupOpen{false};
 
 enum Section {
-    kDisplay, kGraphics, kColor, kAudio, kGame, kMultiplayer, kControls, kMissions, kCheats, kMods, kUpdate, kAbout,
+    kDisplay, kGraphics, kColor, kAudio, kGame, kMultiplayer, kControls, kMissions, kCheats, kMods, kExtras, kUpdate, kAbout,
     kSectionCount
 };
 const char* kSectionNames[kSectionCount] = {"Display",  "Graphics", "Color",  "Audio", "Game",   "Multiplayer",
-                                            "Controls", "Missions", "Cheats", "Mods",  "Update", "About"};
+                                            "Controls", "Missions", "Cheats", "Mods",  "Extras", "Update", "About"};
 int g_section = 0;
 // Two panes: choosing a section moves the highlight into its options; B
 // (Backspace) moves it back to the list. Only Esc or Back+Start close the menu.
@@ -1229,6 +1230,50 @@ bool drawMods(Settings& st) {
     return changed;
 }
 
+// Extras: changes the game was not made for. Play as puts one of the game's own characters
+// (CHAR.bin) on the player's skeleton (kernel/play_as.h).
+bool drawExtras(Settings& st) {
+    namespace playas = tz::playas;
+    bool changed = false;
+    ImGui::TextWrapped("Extras change the game in ways it was not made for.");
+    ImGui::Spacing();
+    ImGui::TextColored(kGold, "Play as");
+    ImGui::TextWrapped("Replaces your ninja's model with one of the game's own characters. It moves with your "
+                       "ninja's animations and keeps your sword.");
+    focusFirstOption();
+    const std::string current = st.playAs;
+    std::string preview = "Your ninja (off)";
+    for (const auto& c : playas::characters())
+        if (c.id == current) preview = c.label;
+    ImGui::SetNextItemWidth((std::min)(ImGui::GetContentRegionAvail().x, 22 * ImGui::GetFontSize()));
+    if (ImGui::BeginCombo("##playas", preview.c_str())) {
+        if (ImGui::Selectable("Your ninja (off)", current.empty())) {
+            st.playAs.clear();
+            changed = true;
+        }
+        for (const auto& c : playas::characters()) {
+            ImGui::PushID(c.id.c_str());
+            if (ImGui::Selectable(c.label.c_str(), c.id == current)) {
+                st.playAs = c.id;
+                changed = true;
+            }
+            if (c.id == current) ImGui::SetItemDefaultFocus();
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    if (changed) playas::prepare();
+    const auto status = playas::status();
+    if (!st.playAs.empty() && !status.message.empty())
+        wrappedText(status.failed ? kCrimson : kGold, status.message);
+    const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    wrappedText(dim, "Applies the next time your ninja is loaded: when you enter the hideout or start a mission. "
+                     "Your own outfit returns when you switch it off.");
+    wrappedText(dim, "These characters were made for other moves: expect the odd stretched joint. Other ninjas in "
+                     "multiplayer also look like this character on your screen.");
+    return changed;
+}
+
 // Update: this version, the latest GitHub release, and installing it (update_check.h).
 bool drawUpdate(Settings& st) {
     namespace update = tz::host::update;
@@ -1405,6 +1450,7 @@ void drawMenu() {
     case kMissions: drawMissions(); break;
     case kCheats: drawCheats(); break;
     case kMods: changed |= drawMods(st); break;
+    case kExtras: changed |= drawExtras(st); break;
     case kUpdate: changed |= drawUpdate(st); break;
     case kAbout: drawAbout(); break;
     }

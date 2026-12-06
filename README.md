@@ -202,8 +202,12 @@ RTX 3070 laptop; menus and the hideout run far higher.
   sharpening, anti-aliasing, depth of field), color (presets, exposure, white balance,
   contrast, saturation, vibrance, atmospheric haze; the 3D scene only, previewed live),
   audio volume, controls (controller and keyboard remapping,
-  mouse), unlocking all missions in your save, cheats, and updates. A controller works it
-  too: LB/RB switch sections, A selects, B goes back.
+  mouse), unlocking all missions in your save, cheats, mods, extras and updates. A controller
+  works it too: LB/RB switch sections, A selects, B goes back.
+- **Extras > Play as** (Esc > Extras): play as one of the game's own characters, such as
+  Rikimaru, a mission target, an enemy or a villager. Their model comes from your disc and
+  moves with your ninja's animations; it applies when the hideout or a mission loads, and your
+  own outfit returns when you switch it off. See [docs/MODDING.md](docs/MODDING.md#play-as-esc--extras).
 - **Cheats** (F1 > Cheats; all off at every start): infinite health, one-hit kills, invisible
   to enemies, silent ninja, infinite items, cure poison, unbreakable guard, super jump, fast
   run, low gravity, fast and long grapple, soft landing, free shopping, Grand Master rank,
