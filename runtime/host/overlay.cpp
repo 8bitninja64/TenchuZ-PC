@@ -1269,8 +1269,8 @@ bool drawExtras(Settings& st) {
     const ImVec4 dim = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     wrappedText(dim, "Applies the next time your ninja is loaded: when you enter the hideout or start a mission. "
                      "Your own outfit returns when you switch it off.");
-    wrappedText(dim, "These characters were made for other moves: expect the odd stretched joint. Other ninjas in "
-                     "multiplayer also look like this character on your screen.");
+    wrappedText(dim, "Only characters built on your ninja's own skeleton are listed. Other ninjas in multiplayer "
+                     "also look like this character on your screen.");
     return changed;
 }
 

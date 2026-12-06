@@ -156,20 +156,23 @@ std::string chosen() {
 
 const std::vector<Character>& characters() {
     static const std::vector<Character> list = [] {
+        // Only characters built on exactly the player's skeleton: the same MD_* bones and parents,
+        // and the same bind pose (SkinWeights offset matrices). Measured 2026-12-06 over CHAR.bin:
+        // TA01 and TA09 have other bind poses (up to 1.2 and 3.4 units), EN15 another bone set, and
+        // the animals (AN*) another skeleton altogether, so they are left out.
+        static const std::set<std::string> kOtherSkeleton{"TA01", "TA09", "EN15"};
         std::vector<Character> out{{"EV00", "Rikimaru"}, {"EV02", "Rikimaru (cutscene look)"}, {"EV01", "Story character"}};
-        char id[8];
-        for (int i = 0; i <= 12; ++i) {
-            snprintf(id, sizeof(id), "TA%02d", i);
-            out.push_back({id, "Mission target " + std::to_string(i + 1)});
-        }
-        for (int i = 0; i <= 16; ++i) {
-            snprintf(id, sizeof(id), "EN%02d", i);
-            out.push_back({id, "Enemy " + std::to_string(i + 1)});
-        }
-        for (int i = 0; i <= 5; ++i) {
-            snprintf(id, sizeof(id), "NC%02d", i);
-            out.push_back({id, "Villager " + std::to_string(i + 1)});
-        }
+        const auto add = [&](const char* prefix, int last, const char* label) {
+            char id[8];
+            int shown = 0;
+            for (int i = 0; i <= last; ++i) {
+                snprintf(id, sizeof(id), "%s%02d", prefix, i);
+                if (!kOtherSkeleton.count(id)) out.push_back({id, std::string(label) + " " + std::to_string(++shown)});
+            }
+        };
+        add("TA", 12, "Mission target");
+        add("EN", 16, "Enemy");
+        add("NC", 5, "Villager");
         return out;
     }();
     return list;

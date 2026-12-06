@@ -32,10 +32,11 @@ in this folder changes the disc.
 
 ## Play as (Esc > Extras)
 
-Esc > Extras > **Play as** replaces your ninja's model with one of the 39 human characters in
-`DATA/MODEL/BIN/CHAR.bin` on your disc: Rikimaru (two looks), a story character, 13 mission
-targets, 17 enemies and 6 villagers (`[extras] play_as` in TenchuZ.ini: `EV00` Rikimaru, `EV02`,
-`EV01`, `TA00`-`TA12`, `EN00`-`EN16`, `NC00`-`NC05`; empty = off). How it works:
+Esc > Extras > **Play as** replaces your ninja's model with one of the 36 characters in
+`DATA/MODEL/BIN/CHAR.bin` on your disc that are built on exactly your ninja's skeleton (same bones,
+same bind pose): Rikimaru (two looks), a story character, 11 mission targets, 16 enemies and 6
+villagers (`[extras] play_as` in TenchuZ.ini: `EV00` Rikimaru, `EV02`, `EV01`, `TA00`-`TA12`,
+`EN00`-`EN16`, `NC00`-`NC05`, except `TA01`, `TA09` and `EN15`; empty = off). How it works:
 
 - The character's mesh is split by the bones each triangle follows into the five part files the
   player model is built from (face, arms, torso, waist, legs) and placed on the player's skeleton,
@@ -45,9 +46,9 @@ targets, 17 enemies and 6 villagers (`[extras] play_as` in TenchuZ.ini: `EV00` R
   player's part files. Your disc, saves and outfit choices are not changed.
 - It applies whenever the player model is next loaded: entering the hideout or starting a mission.
 - Play as comes before file mods for the player's part files.
-- Limits: these characters were made for other moves, so some joints stretch; in multiplayer the
-  other ninjas also look like this character on your screen. Animals are not offered (their bodies
-  do not fit the human skeleton).
+- Left out: two mission targets with a different bind pose, one enemy with a different bone set,
+  and the animals (another skeleton altogether).
+- In multiplayer the other ninjas also look like this character on your screen.
 
 ## Texture packs
 

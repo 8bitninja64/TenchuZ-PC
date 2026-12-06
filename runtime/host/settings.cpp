@@ -131,7 +131,8 @@ file_mods = true
 
 [extras]
 ; Play as one of the game's own characters (Esc > Extras): EV00 = Rikimaru, EV02, EV01,
-; TA00-TA12 (mission targets), EN00-EN16 (enemies), NC00-NC05 (villagers). Empty = off.
+; TA00-TA12 (mission targets), EN00-EN16 (enemies), NC00-NC05 (villagers), except TA01, TA09
+; and EN15 (not built on the player's skeleton). Empty = off.
 ; Applies the next time the player model loads (hideout, mission).
 play_as =
 

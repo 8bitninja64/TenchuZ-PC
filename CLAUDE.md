@@ -632,7 +632,12 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   part), tools/test_xmesh.cpp (unit tests; `test_xmesh <CHAR.bin> <FC_M_00_00_00.X>` splits all 46 entries).
 - CHAR.bin = 46 [XPR2 textures][binary .X] pairs: TA00-12 mission targets, EN00-16 enemies, EV00 Rikimaru
   (EV02 = Rikimaru again, inline materials + VertexDuplicationIndices), EV01 story character, AN00-06
-  animals (offered: no), NC00-05 villagers. NPCs load through a separate path (records at 0x82A32xxx); the
+  animals (offered: no), NC00-05 villagers. Offered = same skeleton as the player only (user, 2026-12-06):
+  all humans share the MD_* bones/parents/frame matrices, but SkinWeights offset matrices differ for TA01
+  (<=1.2 units) and TA09 (<=3.4, 2 extra skinned bones), and EN15 has another bone set: those 3 are left
+  out (kOtherSkeleton in play_as.cpp). Measured by comparing frames + offset matrices with FC_M_00_00_00.X.
+  Mission 1's target Rokube Echigoya = TA00 (TENCHU_TRACE=io shows the CHAR.bin entries a mission reads;
+  set files M-xx.set: records of 0x3C bytes at the header's section 0x40, first u16 = character type). NPCs load through a separate path (records at 0x82A32xxx); the
   player is built by PlayerModelLoad (sub_8234B558) from resource types (table 0x82A17200 per slot/gender,
   generic loader sub_823AAC30(type, index), type table 0x8202B6E0 stride 8196) = files in MODEL/FRONT/PLAYER.
 - Raw NPC meshes as player parts hang the loading screen forever (no crash, the loader task waits). Proven
