@@ -334,7 +334,8 @@ bool Archive::extract(const Entry& entry, std::vector<uint8_t>& data, std::strin
     return true;
 }
 
-std::string gamePathFor(const std::string& entryName, const std::function<bool(const std::string&)>& isGameFile) {
+std::string gamePathFor(const std::string& entryName, const std::function<bool(const std::string&)>& isGameFile,
+                        std::string* root) {
     std::vector<std::string> parts;
     std::stringstream stream(entryName);
     for (std::string part; std::getline(stream, part, '/');) {
@@ -345,8 +346,15 @@ std::string gamePathFor(const std::string& entryName, const std::function<bool(c
     for (size_t first = 0; first < parts.size(); ++first) {
         std::string path;
         for (size_t i = first; i < parts.size(); ++i) path += (path.empty() ? "" : "/") + parts[i];
-        if (isGameFile(path)) return path;
-        if (lower(parts[first]) != "data" && isGameFile("DATA/" + path)) return "DATA/" + path;
+        std::string found;
+        if (isGameFile(path)) found = path;
+        else if (lower(parts[first]) != "data" && isGameFile("DATA/" + path)) found = "DATA/" + path;
+        if (found.empty()) continue;
+        if (root) {
+            root->clear();
+            for (size_t i = 0; i < first; ++i) *root += (root->empty() ? "" : "/") + parts[i];
+        }
+        return found;
     }
     return {};
 }
@@ -361,12 +369,14 @@ InstallResult install(const std::filesystem::path& zip, const std::filesystem::p
     std::filesystem::path stampPath = cacheDirectory;
     stampPath += ".source";
     std::ostringstream stamp;
-    stamp << "tenchuz-zip-mod 1 " << zipSize << ' ' << zipTime << '\n';
+    stamp << "tenchuz-zip-mod 2 " << zipSize << ' ' << zipTime << '\n';
     {
         std::ifstream existing(stampPath, std::ios::binary);
-        std::stringstream text;
-        text << existing.rdbuf();
-        if (existing && text.str() == stamp.str() && std::filesystem::is_directory(cacheDirectory, ec)) {
+        std::string first;
+        if (existing && std::getline(existing, first) && first + '\n' == stamp.str() &&
+            std::filesystem::is_directory(cacheDirectory, ec)) {
+            for (std::string line; std::getline(existing, line);)
+                if (line.rfind("root\t", 0) == 0) result.roots.push_back(line.substr(5));
             result.ok = result.cached = true;
             return result;
         }
@@ -378,24 +388,28 @@ InstallResult install(const std::filesystem::path& zip, const std::filesystem::p
     if (ec) { result.error = "cannot clear " + text(cacheDirectory) + ": " + ec.message(); return result; }
     std::filesystem::create_directories(cacheDirectory, ec);
     if (ec) { result.error = "cannot create " + text(cacheDirectory) + ": " + ec.message(); return result; }
-    std::map<std::string, bool> seen;
+    std::map<std::string, bool> seen;  // root index + lower-case game path
     std::vector<uint8_t> data, original;
     for (const auto& entry : archive.entries()) {
         if (entry.directory()) continue;
-        const std::string target = gamePathFor(entry.name, game.isFile);
+        std::string root;
+        const std::string target = gamePathFor(entry.name, game.isFile, &root);
         if (target.empty()) continue;
-        if (!seen.emplace(lower(target), true).second) { ++result.duplicates; continue; }
+        size_t index = std::find(result.roots.begin(), result.roots.end(), root) - result.roots.begin();
+        if (index == result.roots.size()) result.roots.push_back(root);
+        if (!seen.emplace(std::to_string(index) + '/' + lower(target), true).second) { ++result.duplicates; continue; }
         ++result.gameFiles;
         std::string error;
         if (!archive.extract(entry, data, error)) { result.error = entry.name + ": " + error; return result; }
         if (game.read(target, original) && original == data) continue;
-        const auto out = cacheDirectory / std::filesystem::path(std::u8string(target.begin(), target.end()));
+        const auto out = cacheDirectory / std::to_string(index) / std::filesystem::path(std::u8string(target.begin(), target.end()));
         std::filesystem::create_directories(out.parent_path(), ec);
         std::ofstream file(out, std::ios::binary | std::ios::trunc);
         file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
         if (!file) { result.error = "cannot write " + text(out); return result; }
         ++result.changed;
     }
+    for (const auto& root : result.roots) stamp << "root\t" << root << '\n';
     std::ofstream(stampPath, std::ios::binary) << stamp.str();
     result.ok = true;
     return result;

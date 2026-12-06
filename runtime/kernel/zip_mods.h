@@ -40,8 +40,10 @@ private:
 
 // The game file (path relative to the disc root) an archive entry replaces: the longest
 // trailing part of the entry's path that names a game file, as it is or under DATA/.
-// "" when there is none (read-me files, pictures, unknown files).
-std::string gamePathFor(const std::string& entryName, const std::function<bool(const std::string&)>& isGameFile);
+// "" when there is none (read-me files, pictures, unknown files). `root` receives the part of
+// the entry's path before it (the zip's folder for that copy of the file, "" at the top).
+std::string gamePathFor(const std::string& entryName, const std::function<bool(const std::string&)>& isGameFile,
+                        std::string* root = nullptr);
 
 struct GameAccess {
     std::function<bool(const std::string&)> isFile;  // relative path, any case
@@ -53,12 +55,16 @@ struct InstallResult {
     bool cached = false;      // the cache already matched this archive
     size_t gameFiles = 0;     // entries that name a game file
     size_t changed = 0;       // of those, files that differ from the game (extracted)
-    size_t duplicates = 0;    // later entries for a game file an earlier entry already gave
+    size_t duplicates = 0;    // later entries for a game file the same root already gave
+    // The zip's folders that hold game files (see gamePathFor): root i's changed files are in
+    // <cache>/<i>/<disc path>. Several roots are usually variants ("Optional", "Main").
+    std::vector<std::string> roots;
     std::string error;
 };
 
-// Makes `cacheDirectory` hold the archive's changed game files at their disc paths. The cache
-// is rebuilt only when the archive's size or time changed (stamp file next to the folder).
+// Makes `cacheDirectory` hold the archive's changed game files, by root, at their disc paths.
+// The cache is rebuilt only when the archive's size or time changed (stamp file
+// <cacheDirectory>.source next to the folder, which also lists the roots).
 InstallResult install(const std::filesystem::path& zip, const std::filesystem::path& cacheDirectory,
                       const GameAccess& game);
 

@@ -816,6 +816,7 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
     } else {
         host::overlay::render(backBufferView_, fps_);
     }
+    captureIfRequested(repeat, true);  // shotui (HDR: the SDR image, without the menu)
     // Vsync off: tearing, or a fullscreen window would still wait for the display's refresh.
     const UINT interval = syncInterval();
     const HRESULT presented =
@@ -835,7 +836,7 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
     }
 }
 
-void D3D11Renderer::captureIfRequested(bool repeat) {
+void D3D11Renderer::captureIfRequested(bool repeat, bool afterMenu) {
     static const auto settings = [] {
         wchar_t value[MAX_PATH]{};
         std::pair<std::filesystem::path, uint64_t> result{{}, 0};
@@ -848,7 +849,15 @@ void D3D11Renderer::captureIfRequested(bool repeat) {
         return result;
     }();
     std::filesystem::path target;
-    if (std::string requested = control::takeScreenshotRequest(); !requested.empty()) {
+    if (afterMenu) {
+        if (menuShot_.empty()) return;
+        target = std::filesystem::u8path(menuShot_);
+        menuShot_.clear();
+    } else if (std::string requested = control::takeScreenshotRequest(); !requested.empty()) {
+        if (requested.rfind("ui:", 0) == 0) {
+            menuShot_ = requested.substr(3);
+            return;
+        }
         target = requested;
     } else if (!repeat && !settings.first.empty() && settings.second && frame_ % settings.second == 0) {
         char name[64];

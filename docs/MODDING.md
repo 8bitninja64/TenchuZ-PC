@@ -10,10 +10,25 @@ mods/
     <mod name>/      a file mod: files laid out like the disc (DATA/...)
     <mod name>.zip   a file mod as downloaded (installed into cache/ at the next start)
   cache/             files installed from zip mods (made and removed by the game)
+  mods.ini           which mods and parts are switched on (Esc > Mods)
 ```
 
-Settings: Esc > Graphics (Texture packs, Reload, Dump textures), or `[mods]` in TenchuZ.ini
-(`texture_packs`, `dump_textures`, `file_mods`). Nothing in this folder changes the disc.
+Settings: Esc > Mods (file mods: add, switch on and off), Esc > Graphics (Texture packs, Reload,
+Dump textures), or `[mods]` in TenchuZ.ini (`texture_packs`, `dump_textures`, `file_mods`). Nothing
+in this folder changes the disc.
+
+## Esc > Mods
+
+- **Add mod (.zip)...** opens a file chooser. The zip is copied into `mods/files` and installed
+  (see [Zip mods](#zip-mods-as-downloaded)); restart the game to load it.
+- **Open mods folder** opens `mods/files`, for mod folders or zips copied by hand (then **Refresh list**).
+- **Use mods** switches all file mods off or on.
+- Every mod has a switch, and its parts have their own: a mod is split by the game folders it
+  changes (Player models, Animations, Weapons, ...), and a zip with several top folders that hold
+  game files (for example a main folder and an "Optional" one) lists each folder's parts
+  separately. Switching off a part leaves those game files as they are on your disc.
+- Changes apply at the next start: the page then shows **Restart now**. The switches are saved in
+  `mods/mods.ini`.
 
 ## Texture packs
 
@@ -78,9 +93,9 @@ are ignored, and files identical to your game's are skipped. The changed files g
 
 This happens once per zip; later starts use the cache. Replacing the zip with a new version installs
 it again, and deleting the zip deletes its cache. Zips and mod folders share one alphabetical order
-(the zip's name without `.zip`). If a zip has the same game file twice (for example an "optional"
-folder next to the main one), the first one in the zip is used: unpack the zip and keep the variant
-you want as a mod folder instead. Supported: ordinary zip files (stored or deflate), not ZIP64
+(the zip's name without `.zip`). If a zip has the same game file in two top folders (for example an
+"optional" folder next to the main one), both are kept as separate parts in Esc > Mods: switch on the
+one you want (with both on, the folder listed later wins). Supported: ordinary zip files (stored or deflate), not ZIP64
 (over 4 GB), encrypted zips, 7z or RAR.
 
 The disc's files are loose, not packed in archives:

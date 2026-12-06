@@ -1,6 +1,7 @@
 #pragma once
 // Direct3D 11 backend for the Xenos command processor.
 // All methods run on the command processor thread, which owns the context.
+#include <string>
 #include <windows.h>
 #include <d3d11.h>
 #include <dxgi1_6.h>
@@ -89,7 +90,8 @@ private:
     // TENCHU_SCREENSHOTS=<dir>,<every N frames> saves presented frames as BMP (the SDR image);
     // a control-file shot also takes a repeated frame (the paused game under the menu, which is
     // drawn after the capture).
-    void captureIfRequested(bool repeat);
+    void captureIfRequested(bool repeat, bool afterMenu = false);
+    std::string menuShot_;  // shotui: captured after the menu is drawn
     ID3D11Device* device_ = nullptr;
     ID3D11DeviceContext* context_ = nullptr;
     IDXGISwapChain1* swapChain_ = nullptr;

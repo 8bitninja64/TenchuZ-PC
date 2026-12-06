@@ -4,7 +4,7 @@
 #include "guest/host.h"
 #include "xdvdfs.h"
 #include "host/settings.h"
-#include "zip_mods.h"
+#include "mod_manager.h"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -36,116 +36,10 @@ std::string lower(std::string text) {
     return text;
 }
 
-// The game's own files for zip mods (gamePathFor, comparing contents): the "game" mount, a
-// disc image or a folder (indexed by lower-case path, since a folder can be case-sensitive).
-zipmods::GameAccess gameAccess() {
-    Mount mount;
-    {
-        std::shared_lock lock(mountMutex);
-        if (auto it = mounts.find("game"); it != mounts.end()) mount = it->second;
-    }
-    zipmods::GameAccess access;
-    if (mount.disc) {
-        access.isFile = [disc = mount.disc](const std::string& path) {
-            const auto* entry = disc->find(path);
-            return entry && !entry->directory;
-        };
-        access.read = [disc = mount.disc](const std::string& path, std::vector<uint8_t>& data) {
-            return disc->readFile(path, data);
-        };
-        return access;
-    }
-    auto files = std::make_shared<std::map<std::string, std::filesystem::path>>();
-    std::error_code error;
-    if (!mount.directory.empty())
-        for (auto it = std::filesystem::recursive_directory_iterator(
-                 mount.directory, std::filesystem::directory_options::skip_permission_denied, error);
-             !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
-            if (!it->is_regular_file(error)) continue;
-            const auto relative = std::filesystem::relative(it->path(), mount.directory, error).generic_u8string();
-            (*files)[lower(std::string(relative.begin(), relative.end()))] = it->path();
-        }
-    access.isFile = [files](const std::string& path) { return files->count(lower(path)) != 0; };
-    access.read = [files](const std::string& path, std::vector<uint8_t>& data) {
-        auto it = files->find(lower(path));
-        if (it == files->end()) return false;
-        std::ifstream file(it->second, std::ios::binary);
-        data.assign(std::istreambuf_iterator<char>(file), {});
-        return bool(file) || file.eof();
-    };
-    return access;
-}
-
-// File mods: mods/files/<mod name>/<path on the disc> replaces that file of the game (DATA/...).
-// A mod can also be the zip as downloaded (mods/files/<mod name>.zip, ISO layout with or
-// without DATA/ and a top folder): its files that differ from the game are extracted once into
-// mods/cache/<mod name>/ (zip_mods.cpp). Mods apply in alphabetical order of their names, so a
-// later one wins a file both replace. Matching ignores case (the disc does). Indexed once, at
-// the first file opened.
-const std::map<std::string, std::filesystem::path>& fileMods() {
-    static const auto index = [] {
-        std::map<std::string, std::filesystem::path> files;
-        if (!host::settings().fileMods) return files;
-        std::error_code error;
-        const auto root = host::modsDirectory() / "files";
-        if (!std::filesystem::is_directory(root, error)) return files;
-        struct Mod {
-            std::filesystem::path name, path;
-            bool zip = false;
-            bool operator<(const Mod& other) const { return name < other.name; }
-        };
-        std::vector<Mod> mods;
-        for (const auto& entry : std::filesystem::directory_iterator(root, error)) {
-            if (entry.is_directory(error)) {
-                mods.push_back({entry.path().filename(), entry.path()});
-            } else if (entry.is_regular_file(error) && lower(utf8(entry.path().extension())) == ".zip") {
-                mods.push_back({entry.path().stem(), entry.path(), true});
-            }
-        }
-        std::sort(mods.begin(), mods.end());
-        std::optional<zipmods::GameAccess> game;
-        for (const auto& mod : mods) {
-            std::filesystem::path folder = mod.path;
-            if (mod.zip) {
-                if (!game) game = gameAccess();
-                folder = host::modsDirectory() / "cache" / mod.name;
-                const auto start = std::chrono::steady_clock::now();
-                const auto result = zipmods::install(mod.path, folder, *game);
-                if (!result.ok) {
-                    logf("[mods] %s: not installed: %s", utf8(mod.path.filename()).c_str(), result.error.c_str());
-                    continue;
-                }
-                if (!result.cached)
-                    logf("[mods] %s: %zu game files, %zu differ from this game (installed in %.1f s%s)",
-                         utf8(mod.path.filename()).c_str(), result.gameFiles, result.changed,
-                         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(),
-                         result.duplicates ? ", repeated paths: first one used" : "");
-            }
-            size_t count = 0;
-            for (auto it = std::filesystem::recursive_directory_iterator(
-                     folder, std::filesystem::directory_options::skip_permission_denied, error);
-                 !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
-                if (!it->is_regular_file(error)) continue;
-                const auto relative = std::filesystem::relative(it->path(), folder, error).generic_u8string();
-                files[lower(std::string(relative.begin(), relative.end()))] = it->path();
-                ++count;
-            }
-            logf("[mods] %s: %zu files", utf8(mod.path.filename()).c_str(), count);
-        }
-        // Caches of zips that were removed (only our own folders and stamps in mods/cache).
-        const auto cache = host::modsDirectory() / "cache";
-        std::vector<std::filesystem::path> stale;
-        for (const auto& entry : std::filesystem::directory_iterator(cache, error)) {
-            auto name = entry.path().filename();
-            if (name.extension() == ".source") name = name.stem();
-            if (std::none_of(mods.begin(), mods.end(), [&](const Mod& m) { return m.zip && m.name == name; }))
-                stale.push_back(entry.path());
-        }
-        for (const auto& path : stale) std::filesystem::remove_all(path, error);
-        return files;
-    }();
-    return index;
-}
+// File mods: mods/files/<mod name>/<path on the disc> (a folder) or <mod name>.zip as downloaded
+// replaces game files (DATA/...); the parts switched on in Esc > Mods when the game started
+// (mod_manager.cpp). Matching ignores case (the disc does).
+const std::map<std::string, std::filesystem::path>& fileMods() { return mods::activeFiles(); }
 
 struct FileObject : KernelObject {
     FileObject() : KernelObject(Kind::File) {}
@@ -628,4 +522,44 @@ TZ_IMPORT(NtQueryVolumeInformationFile) {
     }
     completeIo(ioStatus, kStatusSuccess, written);
     ctx.r3.u64 = kStatusSuccess;
+}
+
+// The game's own files for zip mods (gamePathFor, comparing contents): the "game" mount, a
+// disc image or a folder (indexed by lower-case path, since a folder can be case-sensitive).
+tz::zipmods::GameAccess tz::mods::gameAccess() {
+    Mount mount;
+    {
+        std::shared_lock lock(mountMutex);
+        if (auto it = mounts.find("game"); it != mounts.end()) mount = it->second;
+    }
+    zipmods::GameAccess access;
+    if (mount.disc) {
+        access.isFile = [disc = mount.disc](const std::string& path) {
+            const auto* entry = disc->find(path);
+            return entry && !entry->directory;
+        };
+        access.read = [disc = mount.disc](const std::string& path, std::vector<uint8_t>& data) {
+            return disc->readFile(path, data);
+        };
+        return access;
+    }
+    auto files = std::make_shared<std::map<std::string, std::filesystem::path>>();
+    std::error_code error;
+    if (!mount.directory.empty())
+        for (auto it = std::filesystem::recursive_directory_iterator(
+                 mount.directory, std::filesystem::directory_options::skip_permission_denied, error);
+             !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+            if (!it->is_regular_file(error)) continue;
+            const auto relative = std::filesystem::relative(it->path(), mount.directory, error).generic_u8string();
+            (*files)[lower(std::string(relative.begin(), relative.end()))] = it->path();
+        }
+    access.isFile = [files](const std::string& path) { return files->count(lower(path)) != 0; };
+    access.read = [files](const std::string& path, std::vector<uint8_t>& data) {
+        auto it = files->find(lower(path));
+        if (it == files->end()) return false;
+        std::ifstream file(it->second, std::ios::binary);
+        data.assign(std::istreambuf_iterator<char>(file), {});
+        return bool(file) || file.eof();
+    };
+    return access;
 }

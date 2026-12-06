@@ -610,6 +610,16 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   file (as is or under DATA/); only files differing from the game are extracted to mods/cache/<name>/ (stamp
   <name>.source = zip size + mtime; caches of deleted zips are removed). Kunoichi V3 zip: 655 game files, 159
   changed, 3.9 s once; same idle pose as the hand-installed folder. Mod_Test/ holds downloaded mods (ignored).
+- Esc > Mods (2026-12-06, kernel/mod_manager.*, overlay drawMods): catalog of mods/files (folders + zips),
+  each split into parts by (zip root folder, game group: groupOf = 2 folders under DATA); choices in
+  mods/mods.ini ("part <root>|<group>"); activeFiles() is built once at the first game file open (imports_io
+  fileMods), so changes need a restart (restartNeeded compares signatures). Add mod: GetOpenFileNameW on its own
+  thread (Windows) / SDL_ShowOpenFileDialog (Linux/Android, content URIs copied through SDL_IOFromFile), copy +
+  install on a worker. Zip caches are now <cache>/<root index>/<disc path> (stamp v2 lists roots). Control:
+  `mods add <zip>`, `mods on|off <mod>[::<part key>]`, `menu 9` = Mods, `shotui <bmp>` captures with the menu.
+  `mods pick` opens the file chooser. build/live/mods_menu.py runs such checks at the title (find_dialog.py
+  detects/closes the chooser). Verified: add via control (159 files), part off -> 158 files after restart,
+  restart notice, Windows chooser opens and cancels. Posted mouse clicks did not reach ImGui in tests.
 
 ## AMD floors and shader float rules (2026-12-05, issue #3)
 - Training-stage floors glow white/orange on AMD Radeon under Windows only (RX 580, RX 5900 XT, a Ryzen

@@ -14,11 +14,14 @@
 #include "net/steam.h"
 #include "kernel/cheats.h"
 #include "kernel/control.h"
+#include "kernel/mod_manager.h"
 
 #include <imgui.h>
 #include <backends/imgui_impl_dx11.h>
 #ifdef _WIN32
 #include <backends/imgui_impl_win32.h>
+#include <commdlg.h>
+#include <shellapi.h>
 #else
 #include <SDL3/SDL.h>
 #include <backends/imgui_impl_sdl3.h>
@@ -35,6 +38,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -74,10 +78,11 @@ ULONGLONG g_padCaptureSince = 0;
 std::atomic<bool> g_popupOpen{false};
 
 enum Section {
-    kDisplay, kGraphics, kColor, kAudio, kGame, kMultiplayer, kControls, kMissions, kCheats, kUpdate, kAbout, kSectionCount
+    kDisplay, kGraphics, kColor, kAudio, kGame, kMultiplayer, kControls, kMissions, kCheats, kMods, kUpdate, kAbout,
+    kSectionCount
 };
-const char* kSectionNames[kSectionCount] = {"Display",  "Graphics", "Color",  "Audio",  "Game", "Multiplayer",
-                                            "Controls", "Missions", "Cheats", "Update", "About"};
+const char* kSectionNames[kSectionCount] = {"Display",  "Graphics", "Color",  "Audio", "Game",   "Multiplayer",
+                                            "Controls", "Missions", "Cheats", "Mods",  "Update", "About"};
 int g_section = 0;
 // Two panes: choosing a section moves the highlight into its options; B
 // (Backspace) moves it back to the list. Only Esc or Back+Start close the menu.
@@ -1039,6 +1044,155 @@ void drawCheats() {
     }
 }
 
+// ---- Mods (kernel/mod_manager.h) ---------------------------------------------------------
+
+std::atomic<bool> g_picking{false};  // the file chooser is open
+#ifndef _WIN32
+SDL_Window* g_sdlWindow = nullptr;
+#endif
+
+// The system's file chooser for a .zip; the choice goes to mods::addZip (which copies and
+// installs it on its own thread). Never blocks the frame.
+void pickModZipNow() {
+    if (g_picking.exchange(true)) return;
+#ifdef _WIN32
+    std::thread([] {
+        wchar_t file[MAX_PATH * 4]{};
+        OPENFILENAMEW dialog{sizeof(dialog)};
+        dialog.lpstrTitle = L"Add a Tenchu Z mod (.zip)";
+        dialog.lpstrFilter = L"Zip mods (*.zip)\0*.zip\0All files\0*.*\0";
+        dialog.lpstrFile = file;
+        dialog.nMaxFile = MAX_PATH * 4;
+        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
+        if (GetOpenFileNameW(&dialog)) tz::mods::addZip(tz::utf8(std::filesystem::path(file)));
+        g_picking = false;
+    }).detach();
+#else
+    static const SDL_DialogFileFilter filters[] = {{"Zip mods", "zip"}};
+    SDL_ShowOpenFileDialog(
+        [](void*, const char* const* files, int) {
+            if (files && files[0]) tz::mods::addZip(files[0]);
+            else if (!files) logf("[mods] file chooser: %s", SDL_GetError());
+            g_picking = false;
+        },
+        nullptr, g_sdlWindow, filters, 1, nullptr, false);
+#endif
+}
+
+// Opens mods/files in the system's file manager.
+void openModsFolder() {
+    std::error_code error;
+    const auto folder = host::modsDirectory() / "files";
+    std::filesystem::create_directories(folder, error);
+#ifdef _WIN32
+    ShellExecuteW(nullptr, L"open", folder.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    std::string url = "file://";
+    for (unsigned char c : tz::utf8(folder)) {
+        if (isalnum(c) || strchr("/-_.~", c)) url += char(c);
+        else {
+            char hex[4];
+            snprintf(hex, sizeof(hex), "%%%02X", c);
+            url += hex;
+        }
+    }
+    if (!SDL_OpenURL(url.c_str())) logf("[mods] cannot open %s: %s", url.c_str(), SDL_GetError());
+#endif
+}
+
+bool drawMods(Settings& st) {
+    namespace mods = tz::mods;
+    namespace update = tz::host::update;
+    bool changed = false;
+    ImGui::TextWrapped("Mods replace game files. Add a mod zip as you downloaded it: no unpacking and no ISO "
+                       "editing. Mods load when the game starts.");
+    ImGui::Spacing();
+    focusFirstOption();
+    const auto status = mods::status();
+    ImGui::BeginDisabled(status.busy || g_picking);
+    if (ImGui::Button("Add mod (.zip)...")) pickModZipNow();
+    ImGui::EndDisabled();
+#ifndef __ANDROID__
+    ImGui::SameLine();
+    if (ImGui::Button("Open mods folder")) openModsFolder();
+#endif
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh list")) mods::rescan();
+    if (status.busy) ImGui::TextColored(kGold, "%s", status.message.c_str());
+    else if (!status.message.empty()) ImGui::TextColored(status.failed ? kCrimson : kGold, "%s", status.message.c_str());
+    if (mods::restartNeeded()) {
+        ImGui::TextColored(kGold, "Restart the game to apply mod changes.");
+        ImGui::SameLine();
+        if (ImGui::Button("Restart now")) ImGui::OpenPopup("Restart for mods?");
+    }
+    ImGui::Spacing();
+    changed |= ImGui::Checkbox("Use mods", &st.fileMods);
+    ImGui::Separator();
+
+    const auto list = mods::list();
+    if (list.empty()) {
+        ImGui::TextDisabled("No mods yet. Add a .zip above, or put mod folders and zips in");
+        ImGui::TextDisabled("%s", tz::utf8(host::modsDirectory() / "files").c_str());
+    }
+    ImGui::BeginDisabled(!st.fileMods);
+    for (size_t m = 0; m < list.size(); ++m) {
+        const auto& mod = list[m];
+        ImGui::PushID(int(m));
+        if (!mod.error.empty()) {
+            ImGui::TextColored(kCrimson, "%s", mod.name.c_str());
+            ImGui::Indent();
+            ImGui::TextWrapped("Could not install this zip: %s", mod.error.c_str());
+            ImGui::Unindent();
+            ImGui::PopID();
+            continue;
+        }
+        bool on = mod.enabled;
+        if (ImGui::Checkbox(mod.name.c_str(), &on)) mods::setEnabled(mod.name, on);
+        size_t files = 0;
+        for (const auto& part : mod.parts) files += part.enabled ? part.files : 0;
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s, %zu files", mod.source.c_str(), files);
+        ImGui::Indent();
+        ImGui::BeginDisabled(!mod.enabled);
+        if (mod.parts.empty()) ImGui::TextDisabled("It changes no file of this game.");
+        if (mod.parts.size() > 1) {
+            for (size_t p = 0; p < mod.parts.size(); ++p) {
+                const auto& part = mod.parts[p];
+                ImGui::PushID(int(p));
+                bool partOn = part.enabled;
+                if (ImGui::Checkbox(part.label.c_str(), &partOn)) mods::setPartEnabled(mod.name, part.key, partOn);
+                ImGui::PopID();
+            }
+        } else if (mod.parts.size() == 1) {
+            ImGui::TextDisabled("%s", mod.parts[0].label.c_str());
+        }
+        ImGui::EndDisabled();
+        if (!mod.note.empty()) ImGui::TextColored(kGold, "%s", mod.note.c_str());
+        ImGui::Unindent();
+        ImGui::Spacing();
+        ImGui::PopID();
+    }
+    ImGui::EndDisabled();
+    if (!list.empty())
+        ImGui::TextDisabled("When two mods change the same file, the one lower in the list wins.");
+    ImGui::TextDisabled("Texture packs: Esc > Graphics. Guide: docs/MODDING.md.");
+
+    if (ImGui::BeginPopupModal("Restart for mods?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::Text("Restart Tenchu Z now?");
+        ImGui::TextDisabled("Progress since your last save is lost.");
+        ImGui::Spacing();
+        if (ImGui::Button("Restart")) {
+            saveSettings();
+            if (update::restart()) ExitProcess(0);
+        }
+        ImGui::SameLine();
+        ImGui::SetItemDefaultFocus();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    return changed;
+}
+
 // Update: this version, the latest GitHub release, and installing it (update_check.h).
 bool drawUpdate(Settings& st) {
     namespace update = tz::host::update;
@@ -1214,6 +1368,7 @@ void drawMenu() {
     case kControls: changed |= drawControls(st); break;
     case kMissions: drawMissions(); break;
     case kCheats: drawCheats(); break;
+    case kMods: changed |= drawMods(st); break;
     case kUpdate: changed |= drawUpdate(st); break;
     case kAbout: drawAbout(); break;
     }
@@ -1269,6 +1424,7 @@ void finishCapture(int virtualKey) {
 }  // namespace
 
 bool isOpen() { return g_open; }
+void pickModZip() { pickModZipNow(); }
 void openSection(int section) {
     if (section < 0 || section >= kSectionCount) {
         setOpen(false);
@@ -1377,6 +1533,9 @@ void initialize(HWND window, ID3D11Device* device, ID3D11DeviceContext* context)
     ImGui_ImplWin32_Init(window);
 #else
     ImGui_ImplSDL3_InitForD3D(static_cast<SDL_Window*>(window));
+#ifndef _WIN32
+    g_sdlWindow = static_cast<SDL_Window*>(window);
+#endif
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);  // the menu reads pads itself
 #endif
     ImGui_ImplDX11_Init(device, context);

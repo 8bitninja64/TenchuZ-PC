@@ -1,4 +1,5 @@
 #include "control.h"
+#include "mod_manager.h"
 #include "net/config.h"
 #include "net/identity.h"
 #include "net/presence.h"
@@ -201,6 +202,10 @@ void execute(Controller& c, Clock::time_point now) {
             c.resumeAt = now + std::chrono::milliseconds(ms);
         } else if (command == "shot") {
             stream >> c.screenshot;
+        } else if (command == "shotui") {
+            // shotui <file.bmp>: like shot, but with the Esc menu drawn on top.
+            stream >> c.screenshot;
+            c.screenshot = "ui:" + c.screenshot;
         } else if (command == "burst") {
             stream >> c.burstRemaining >> c.burstDirectory;
             c.burstIndex = 0;
@@ -228,6 +233,22 @@ void execute(Controller& c, Clock::time_point now) {
             int section = -1;
             stream >> section;
             host::overlay::openSection(section);
+        } else if (command == "mods") {
+            // mods add <path to zip>: what Esc > Mods > Add mod does with the chosen file.
+            // mods on|off <mod>[::<part key>]: its switch in Esc > Mods (saved, next start).
+            std::string action, rest;
+            stream >> action;
+            std::getline(stream, rest);
+            while (!rest.empty() && rest.front() == ' ') rest.erase(rest.begin());
+            if (action == "add") {
+                mods::addZip(rest);
+            } else if (action == "pick") {
+                host::overlay::pickModZip();
+            } else if (action == "on" || action == "off") {
+                const size_t split = rest.find("::");
+                if (split == std::string::npos) mods::setEnabled(rest, action == "on");
+                else mods::setPartEnabled(rest.substr(0, split), rest.substr(split + 2), action == "on");
+            }
         } else if (command == "mp") {
             // mp add <code|address> | mp invite <code> | mp accept | mp decline | mp players: Esc > Multiplayer.
             std::string action, argument;

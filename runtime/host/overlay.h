@@ -21,6 +21,8 @@ void render(ID3D11RenderTargetView* target, float fps);
 bool isOpen();
 // Testing (control file "menu <section>"): opens the menu on that page (-1 closes it).
 void openSection(int section);
+// Esc > Mods > Add mod (.zip): opens the file chooser (control file "mods pick").
+void pickModZip();
 bool pausesGame();  // experimental network sessions keep simulating under the menu
 // True once after the menu paused the game (the next frame's time excludes the pause).
 bool takePause();

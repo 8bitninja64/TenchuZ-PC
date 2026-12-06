@@ -68,6 +68,9 @@ int main(int argc, char** argv) {
     CHECK(gamePathFor("player.m", access.isFile).empty());               // too short to place
     CHECK(gamePathFor("My Mod/instructions.txt", access.isFile).empty());
     CHECK(gamePathFor("../DATA/MOTION/player.m", access.isFile).empty());  // never outside
+    std::string root = "x";
+    CHECK(gamePathFor("A/B/MOTION/player.m", access.isFile, &root) == "DATA/MOTION/player.m" && root == "A/B");
+    CHECK(gamePathFor("DATA/MOTION/player.m", access.isFile, &root) == "DATA/MOTION/player.m" && root.empty());
 
     const auto zip = scratch / "My Mod.zip";
     std::ofstream(zip, std::ios::binary).write(reinterpret_cast<const char*>(kZip), sizeof(kZip));
@@ -81,28 +84,30 @@ int main(int argc, char** argv) {
     auto result = install(zip, cache, access);
     CHECK(result.ok);
     CHECK(!result.cached);
-    CHECK(result.gameFiles == 4);   // the .X, player.m, PLAYER.squ, same.bin
-    CHECK(result.changed == 3);     // same.bin equals the game's
-    CHECK(result.duplicates == 1);  // Optional/... names the .X again: the first wins
+    CHECK(result.gameFiles == 5);   // the .X, player.m, PLAYER.squ, same.bin + Optional's .X
+    CHECK(result.changed == 4);     // same.bin equals the game's
+    CHECK(result.duplicates == 0);
+    CHECK((result.roots == std::vector<std::string>{"My Mod", "Optional"}));
     std::vector<uint8_t> extracted;
     {
-        std::ifstream x(cache / "DATA/MODEL/FRONT/PLAYER/AM_W_00.X", std::ios::binary);
+        std::ifstream x(cache / "0/DATA/MODEL/FRONT/PLAYER/AM_W_00.X", std::ios::binary);
         extracted.assign(std::istreambuf_iterator<char>(x), {});
     }
     CHECK(extracted == std::vector<uint8_t>(kDyn, kDyn + sizeof(kDyn)));
-    CHECK(std::filesystem::exists(cache / "DATA/MOTION/player.m"));
-    CHECK(std::filesystem::exists(cache / "DATA/MOTION/PLAYER.squ"));
-    CHECK(!std::filesystem::exists(cache / "DATA/MODEL/BIN/same.bin"));
-    CHECK(!std::filesystem::exists(cache / "My Mod"));
+    CHECK(std::filesystem::exists(cache / "0/DATA/MOTION/player.m"));
+    CHECK(std::filesystem::exists(cache / "0/DATA/MOTION/PLAYER.squ"));
+    CHECK(!std::filesystem::exists(cache / "0/DATA/MODEL/BIN/same.bin"));
+    CHECK(std::filesystem::exists(cache / "1/DATA/MODEL/FRONT/PLAYER/am_w_00.x"));
 
     result = install(zip, cache, access);  // unchanged zip: cache reused
     CHECK(result.ok && result.cached);
+    CHECK((result.roots == std::vector<std::string>{"My Mod", "Optional"}));
 
     // A changed zip rebuilds the cache.
     std::filesystem::last_write_time(zip, std::filesystem::last_write_time(zip) + std::chrono::hours(1));
     std::filesystem::create_directories(cache / "stale");
     result = install(zip, cache, access);
-    CHECK(result.ok && !result.cached && result.changed == 3);
+    CHECK(result.ok && !result.cached && result.changed == 4);
     CHECK(!std::filesystem::exists(cache / "stale"));
 
     // Damaged archives fail cleanly.
