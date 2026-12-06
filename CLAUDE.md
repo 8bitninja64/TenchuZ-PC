@@ -655,6 +655,18 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   jump, shadows). Linux build and Android NDK syntax check only. build/live/playas_mission.py = mission run.
   Offline texture decode (XPR2 DXT untile, for identifying characters): build/live/npcs/sheet.png.
 
+## Motion files (2026-12-06, investigation for alternative assassination sets)
+- DATA/MOTION/*.m: 'mOT ', u16 motions, u16 bones; per motion f32 length (ticks, 160 per frame) + u32
+  frames; per bone u16 rotKeys, u16 posKeys, rot keys (f32 t + quat xyzw), pos keys (f32 t + xyz); big
+  endian, no index (walk it). player.m = 441 motions; every human set (common.m 164, RK.m 129, NK, KN, ...)
+  uses the same 28 bones as the player, animals (AC/AD/AH/AN/ab) not. PLAYER.squ: u32 offset table (one
+  per motion, 0 = none) to per-motion event data.
+- The kunoichi V3 mod keeps player.m's layout byte-for-byte (same key counts) and rewrites key values of 29
+  motions (7, 30, 31, 33, 42, 43, 85, 86, 94, 113, 142, 169, 196, 204, 206, 207, 216-219, 228-231, 234,
+  318, 320, 321, 346; 23 of 28 bones each) + 17 bytes of PLAYER.squ events. No disc motion matches them
+  (not copies): new animation work by the mod author. Which motions are stealth kills is not known yet:
+  equal lengths with common.m (victim side) are ambiguous; needs a runtime trace of the motion index.
+
 ## AMD floors and shader float rules (2026-12-05, issue #3)
 - Training-stage floors glow white/orange on AMD Radeon under Windows only (RX 580, RX 5900 XT, a Ryzen
   APU); the same hardware is right through DXVK (Steam Deck), NVIDIA and Intel are right. Reach it: new
