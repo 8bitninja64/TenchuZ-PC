@@ -439,6 +439,8 @@ void addZip(const std::string& source) {
     std::thread(addZipWorker, source).detach();
 }
 
+void report(const std::string& message, bool failed) { setStatus(false, message, failed); }
+
 Status status() {
     std::lock_guard lock(g_mutex);
     return g_status;

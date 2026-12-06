@@ -620,6 +620,11 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   `mods pick` opens the file chooser. build/live/mods_menu.py runs such checks at the title (find_dialog.py
   detects/closes the chooser). Verified: add via control (159 files), part off -> 158 files after restart,
   restart notice, Windows chooser opens and cancels. Posted mouse clicks did not reach ImGui in tests.
+  Linux (WSL, released v0.4.6 package, 2026-12-06): module built from the disc on first start, zip installed
+  (159 files, 7 s), modded idle/run in the hideout; without zenity/portal SDL reports "File dialog driver
+  unsupported" (the page now says to copy the zip into mods/files); with zenity installed the chooser opens
+  (zenity --file-selection ... --file-filter=Zip mods). Checkbox labels never wrap in ImGui: wrappedCheckbox.
+  build/linux/v046_run.sh runs a package in WSL with a control file (DATA= sets RECOMPLAUNCHER_DATA).
 
 ## AMD floors and shader float rules (2026-12-05, issue #3)
 - Training-stage floors glow white/orange on AMD Radeon under Windows only (RX 580, RX 5900 XT, a Ryzen

@@ -52,6 +52,8 @@ struct Status {
     bool failed = false;
 };
 Status status();
+// Shows a message on the Mods page (e.g. no file chooser could be opened).
+void report(const std::string& message, bool failed);
 
 // The part a disc path belongs to: "MOTION", "MODEL/FRONT", ... and its readable name.
 std::string groupOf(const std::string& discPath);

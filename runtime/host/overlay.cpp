@@ -701,6 +701,21 @@ void wrappedText(const ImVec4& color, const std::string& text) {
     ImGui::PopStyleColor();
 }
 
+// A checkbox whose label wraps at the pane's edge (ImGui's own label never wraps). Clicking the
+// text toggles it too.
+bool wrappedCheckbox(const char* id, const std::string& label, bool* value) {
+    ImGui::PushID(id);
+    bool changed = ImGui::Checkbox("##box", value);
+    ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+    ImGui::TextWrapped("%s", label.c_str());
+    if (ImGui::IsItemClicked()) {
+        *value = !*value;
+        changed = true;
+    }
+    ImGui::PopID();
+    return changed;
+}
+
 // SameLine when an item `width` wide still fits on the current line.
 void sameLineIfFits(float width) {
     ImGui::SameLine();
@@ -1084,8 +1099,16 @@ void pickModZipNow() {
     static const SDL_DialogFileFilter filters[] = {{"Zip mods", "zip"}};
     SDL_ShowOpenFileDialog(
         [](void*, const char* const* files, int) {
-            if (files && files[0]) tz::mods::addZip(files[0]);
-            else if (!files) logf("[mods] file chooser: %s", SDL_GetError());
+            if (files && files[0]) {
+                tz::mods::addZip(files[0]);
+            } else if (!files) {
+                // No desktop portal and no zenity (or the chooser failed): say what to do instead.
+                logf("[mods] file chooser: %s", SDL_GetError());
+                tz::mods::report("No file chooser is available (it needs zenity or a desktop portal). Copy the "
+                                 "zip into " + tz::utf8(host::modsDirectory() / "files") +
+                                     " and press Refresh list.",
+                                 true);
+            }
             g_picking = false;
         },
         nullptr, g_sdlWindow, filters, 1, nullptr, false);
@@ -1151,7 +1174,7 @@ bool drawMods(Settings& st) {
         const auto& mod = list[m];
         ImGui::PushID(int(m));
         if (!mod.error.empty()) {
-            ImGui::TextColored(kCrimson, "%s", mod.name.c_str());
+            wrappedText(kCrimson, mod.name);
             ImGui::Indent();
             ImGui::TextWrapped("Could not install this zip: %s", mod.error.c_str());
             ImGui::Unindent();
@@ -1159,12 +1182,12 @@ bool drawMods(Settings& st) {
             continue;
         }
         bool on = mod.enabled;
-        if (ImGui::Checkbox(mod.name.c_str(), &on)) mods::setEnabled(mod.name, on);
+        if (wrappedCheckbox("mod", mod.name, &on)) mods::setEnabled(mod.name, on);
         size_t files = 0;
         for (const auto& part : mod.parts) files += part.enabled ? part.files : 0;
-        const std::string detail = mod.source + ", " + std::to_string(files) + " files";
-        sameLineIfFits(ImGui::CalcTextSize(detail.c_str()).x);
-        ImGui::TextDisabled("%s", detail.c_str());
+        ImGui::Indent();
+        ImGui::TextDisabled("%s, %zu files", mod.source.c_str(), files);
+        ImGui::Unindent();
         ImGui::Indent();
         ImGui::BeginDisabled(!mod.enabled);
         if (mod.parts.empty()) ImGui::TextDisabled("It changes no file of this game.");
@@ -1173,11 +1196,11 @@ bool drawMods(Settings& st) {
                 const auto& part = mod.parts[p];
                 ImGui::PushID(int(p));
                 bool partOn = part.enabled;
-                if (ImGui::Checkbox(part.label.c_str(), &partOn)) mods::setPartEnabled(mod.name, part.key, partOn);
+                if (wrappedCheckbox("part", part.label, &partOn)) mods::setPartEnabled(mod.name, part.key, partOn);
                 ImGui::PopID();
             }
         } else if (mod.parts.size() == 1) {
-            ImGui::TextDisabled("%s", mod.parts[0].label.c_str());
+            wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), mod.parts[0].label);
         }
         ImGui::EndDisabled();
         if (!mod.note.empty()) wrappedText(kGold, mod.note);
