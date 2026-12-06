@@ -1,4 +1,6 @@
-Mods: a new Mods page in the Esc / F1 menu, and mod zips work as you downloaded them, with no ISO editing.
+v0.4.5 for Android: the same release, now with the Android APK (its build failed in v0.4.5). Windows and Linux are unchanged apart from the version number; updating from v0.4.5 is optional.
+
+From v0.4.5: Mods: a new Mods page in the Esc / F1 menu, and mod zips work as you downloaded them, with no ISO editing.
 
 Mods
 - Esc > Mods > "Add mod (.zip)..." picks a mod zip; the game copies it into mods/files and installs it. You can also drop zips (or mod folders) into mods/files yourself ("Open mods folder", then "Refresh list").
@@ -10,6 +12,9 @@ Mods
 - docs/MODDING.md has the details.
 
 Verified: a 90 MB character and animation mod zip installs (159 changed files of 655) and shows in the hideout; switching off one of its parts leaves that file original after a restart; the Windows file chooser; the Mods page with long names; unit tests for the zip reader and installer on Windows and Linux; the full regression suite; Windows and Linux builds. The file chooser on Linux and Android has not been tried yet.
+
+Fixes in v0.4.6
+- Android: the APK builds again (the new zip code did not compile for Android in v0.4.5).
 
 Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. The Android APK is still experimental (#13): install it over the previous one, your files folder is kept; the tenchu_game.so from v0.4.2 or later still works.
 
