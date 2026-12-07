@@ -457,6 +457,8 @@ int wmain(int argc, wchar_t** argv) {
 //   env.txt                optional KEY=VALUE lines (TENCHU_TRACE, TENCHU_CONTROL, ...)
 //   user/                  saves, settings, logs (TenchuZ.log)
 // The module is copied into internal storage first: external storage cannot hold code.
+// The launcher (android/.../LauncherActivity.java) may choose the disc and module elsewhere:
+// TENCHU_DISC (a path, or /proc/self/fd/<n> of a picked .iso) and TENCHU_MODULE come first.
 std::string androidPrepare() {
     const char* external = SDL_GetAndroidExternalStoragePath();
     const char* internal = SDL_GetAndroidInternalStoragePath();
@@ -479,6 +481,7 @@ std::string androidPrepare() {
          std::filesystem::last_write_time(module, error) > std::filesystem::last_write_time(installed, error)))
         std::filesystem::copy_file(module, installed, std::filesystem::copy_options::overwrite_existing, error);
     if (std::filesystem::exists(installed, error)) setenv("TENCHU_MODULE", installed.c_str(), 0);
+    if (const char* chosen = getenv("TENCHU_DISC"); chosen && *chosen) return chosen;
     if (std::filesystem::exists(base / "game" / "default.xex", error)) return (base / "game").string();
     for (const auto& entry : std::filesystem::directory_iterator(base, error)) {
         auto extension = entry.path().extension().string();
@@ -494,8 +497,9 @@ int main(int argc, char** argv) {
     const std::string disc = androidPrepare();
     if (disc.empty()) {
         const char* external = SDL_GetAndroidExternalStoragePath();
-        const std::string message = std::string("Copy your Tenchu Z disc (an .iso, or the extracted folder as "
-                                                "\"game\") and tenchu_game.so into\n") + (external ? external : "?");
+        const std::string message = std::string("Choose your Tenchu Z disc in the launcher (Home > Disc), or copy it "
+                                                "(an .iso, or the extracted folder as \"game\") into\n") +
+                                    (external ? external : "?");
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Tenchu Z Recomp", message.c_str(), nullptr);
         return 1;
     }

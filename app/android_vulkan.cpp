@@ -134,11 +134,23 @@ std::string nativeLibraryDirectory() {
 }
 
 #if TENCHU_ADRENOTOOLS
+// The bundled Turnip, or TENCHU_TURNIP_LIBRARY: a driver the player imported in the launcher
+// (Drivers page; an AdrenoTools package's library in app storage).
 PFN_vkGetInstanceProcAddr openTurnip() {
     const std::string libraries = nativeLibraryDirectory();
     if (libraries.empty()) return nullptr;
+    std::string driverDirectory = libraries, driverName = "libvulkan_freedreno.so";
+    if (const char* custom = std::getenv("TENCHU_TURNIP_LIBRARY"); custom && *custom) {
+        const std::string path = custom;
+        const size_t slash = path.rfind('/');
+        if (slash != std::string::npos) {
+            driverDirectory = path.substr(0, slash + 1);
+            driverName = path.substr(slash + 1);
+            std::fprintf(stderr, "[vulkan] imported driver: %s\n", path.c_str());
+        }
+    }
     void* handle = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, libraries.c_str(),
-                                              libraries.c_str(), "libvulkan_freedreno.so", nullptr, nullptr);
+                                              driverDirectory.c_str(), driverName.c_str(), nullptr, nullptr);
     if (!handle) {
         const char* error = dlerror();
         std::fprintf(stderr, "[vulkan] Turnip could not be loaded: %s\n", error ? error : "no detail");

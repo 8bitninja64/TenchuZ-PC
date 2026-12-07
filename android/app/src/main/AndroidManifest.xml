@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Only for an extracted disc folder chosen in the launcher (an .iso needs no permission). -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <application android:label="Tenchu Z Recomp"
         android:allowBackup="false"
@@ -18,6 +20,16 @@
         android:extractNativeLibs="true"
         android:appCategory="game"
         android:isGame="true">
+        <!-- The start screen (disc, module, graphics, drivers); Play starts the game. -->
+        <activity android:name=".LauncherActivity"
+            android:label="Tenchu Z Recomp"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
         <activity android:name=".TenchuActivity"
             android:label="Tenchu Z Recomp"
             android:alwaysRetainTaskState="true"
@@ -25,11 +37,7 @@
             android:screenOrientation="sensorLandscape"
             android:configChanges="layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:preferMinimalPostProcessing="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            android:exported="false">
         </activity>
     </application>
 </manifest>

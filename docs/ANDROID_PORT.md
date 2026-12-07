@@ -4,6 +4,32 @@ Requested in issue #13. Status: step 2 skeleton done: an APK runs the game on An
 emulator, headless) into the hideout; rendering on Android is untested (no device, see below).
 Decision: the game module for Android is built on the player's PC (option A below).
 
+## Launcher screen (2026-12-07, issue #13)
+
+The app opens on LauncherActivity (android/app/src/main/java/io/github/tenchuzpc/), modeled on Zandatsu's
+setup screen: a bottom bar with Home, Graphics, Controls, Drivers and More. TenchuActivity (SDL) is no
+longer exported; Play starts it and the launcher's choices reach the game as environment variables set in
+its onCreate before SDL starts (Launch.applyEnvironment).
+
+- Home: Ready/Setup state, Play, tiles for disc, game module, resolution, FPS, anti-aliasing and driver.
+  Disc: an .iso picked with the system file picker (read through /proc/self/fd/N of a kept-open
+  ParcelFileDescriptor, so no storage permission) or an extracted folder (needs All files access,
+  MANAGE_EXTERNAL_STORAGE, asked only for that). TENCHU_DISC carries it; app/main.cpp prefers it over
+  the files-folder search. Game module: picked .so copied (ELF check) to internal storage
+  files/module/tenchu_game.so (TENCHU_MODULE).
+- Graphics: presets Minimum/Low/Medium/High and resolution, FPS, MSAA, anisotropy, character shadows,
+  FPS counter. They edit TenchuZ.ini in place (IniFile.java), the same file the in-game menu writes.
+- Controls: connected controllers and vibration. Drivers: device, the last start's [vulkan] lines from
+  TenchuZ.log, Automatic / Phone's driver / Turnip (bundled) / imported drivers. Import takes an
+  AdrenoTools .zip (meta.json libraryName) or a .so into files/drivers/<name>/; the game loads it with
+  libadrenotools in place of the bundled Turnip (TENCHU_TURNIP_LIBRARY, app/android_vulkan.cpp).
+- More: game language, share TenchuZ.log, project page, file locations, about/licenses.
+- env.txt keeps working and still wins for anything it sets (advanced/test options).
+
+Verified on the x86_64 emulator (Android 15): every page renders; Play started the game with the
+launcher's game folder and imported module (it ran 750 frames headless). Pickers and imported drivers
+are not tested on a phone yet; an imported driver needs an Adreno GPU.
+
 ## Vulkan drivers: Turnip on Adreno (2026-12-06, issues #13, #17)
 
 First tester logs (three phones, all Qualcomm's own drivers): DXVK 3.1.1 rejected every GPU, then
@@ -99,7 +125,8 @@ How a player gets the APK's game code (option A), with nothing but a release pac
    first-start build (tools/make_module.ps1 -AndroidAbi / make_module.sh with TENCHU_ANDROID_ABI) with
    the bundled Zig and tools/android_kit.tar.xz. About 3 minutes here.
 2. The result is <user dir>/android/arm64-v8a/tenchu_game.so (Explorer opens on it). Copy it and the disc
-   (an .iso, or the extracted folder named game) to the phone's Android/data/io.github.tenchuzpc/files.
+   (an .iso, or the extracted game folder) anywhere on the phone (Download is fine) and pick both on the
+   app's Home page. Android/data/io.github.tenchuzpc/files still works as before (no picking needed).
 3. Use the APK of the same release: the module loader rejects game code of another ABI version.
 
 The kit (tools/make_android_kit.py, 12 MB for arm64-v8a + x86_64; CI job android-kit makes it from NDK

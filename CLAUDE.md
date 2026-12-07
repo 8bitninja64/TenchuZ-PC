@@ -717,3 +717,12 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - The game's task list in gameplay (list 82B5A65C 28): TaskHeader, SceneBegin, PAUSE, PROCESS, TITLE,
   CharaMake, Kunai, DecideEff, PartCtrl, SceneEnd: no separate HUD task. Ghidra (GhidraMCP) has no Tenchu
   program loaded; build/image.bin has no HUD-named strings.
+
+## Android launcher (2026-12-07, issue #13)
+- LauncherActivity is the app's entry (Home/Graphics/Controls/Drivers/More, programmatic views, no XML);
+  TenchuActivity is not exported. Choices -> env vars in TenchuActivity.onCreate (Launch.applyEnvironment):
+  TENCHU_DISC (path or /proc/self/fd/N of a picked .iso), TENCHU_MODULE (files/module/tenchu_game.so),
+  TENCHU_VULKAN_DRIVER, TENCHU_TURNIP_LIBRARY (imported driver, files/drivers/<name>/, Drivers.java).
+  env.txt is read later in main.cpp and overrides them. Graphics edits TenchuZ.ini in place (IniFile.java).
+  docs/ANDROID_PORT.md "Launcher screen". Emulator: tabs at y=2325 (x 115/327/539/751/963 portrait);
+  `uiautomator dump` + MSYS_NO_PATHCONV=1 finds button bounds.

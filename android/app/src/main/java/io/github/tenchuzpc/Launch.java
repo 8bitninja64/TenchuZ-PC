@@ -1,0 +1,152 @@
+package io.github.tenchuzpc;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
+import android.system.Os;
+
+import java.io.File;
+
+// What the launcher chose, and how the game gets it: environment variables set in the app's own
+// process before SDL starts libmain.so (app/main.cpp androidPrepare, app/android_vulkan.cpp).
+//   TENCHU_DISC            the disc: a folder path, an .iso path, or /proc/self/fd/<n> for an .iso
+//                          picked with the system file picker (read through its file descriptor)
+//   TENCHU_MODULE          the imported tenchu_game.so (in app storage: code cannot run from shared storage)
+//   TENCHU_VULKAN_DRIVER   auto | system | turnip
+//   TENCHU_TURNIP_LIBRARY  an imported Vulkan driver (.so) to load instead of the bundled Turnip
+// Files in the app's files folder (Android/data/io.github.tenchuzpc/files) keep working as before.
+final class Launch {
+    static final String PREFS = "launcher";
+    static final String DISC_URI = "disc_uri";      // content:// of a picked .iso
+    static final String DISC_PATH = "disc_path";    // a folder or file path (all files access)
+    static final String DISC_NAME = "disc_name";
+    static final String DRIVER = "driver";          // auto, system, turnip, or an installed driver's folder name
+
+    private static ParcelFileDescriptor discDescriptor;  // kept open while the game runs
+
+    private Launch() {}
+
+    static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
+
+    // The game's files folder: TenchuZ.ini, user/ (saves, TenchuZ.log), mods/, env.txt.
+    static File appDir(Context context) {
+        File dir = context.getExternalFilesDir(null);
+        return dir != null ? dir : context.getFilesDir();
+    }
+
+    static IniFile ini(Context context) {
+        return new IniFile(new File(appDir(context), "TenchuZ.ini"));
+    }
+
+    static File logFile(Context context) {
+        return new File(new File(appDir(context), "user"), "TenchuZ.log");
+    }
+
+    static File importedModule(Context context) {
+        return new File(new File(context.getFilesDir(), "module"), "tenchu_game.so");
+    }
+
+    // The module the game will load: an imported one, else tenchu_game.so in the files folder.
+    static File module(Context context) {
+        File imported = importedModule(context);
+        if (imported.isFile()) return imported;
+        File legacy = new File(appDir(context), "tenchu_game.so");
+        return legacy.isFile() ? legacy : null;
+    }
+
+    // A disc in the files folder, the way earlier versions found it.
+    static File legacyDisc(Context context) {
+        File base = appDir(context);
+        File game = new File(base, "game");
+        if (new File(game, "default.xex").isFile()) return game;
+        File[] files = base.listFiles();
+        if (files != null)
+            for (File file : files)
+                if (file.isFile() && file.getName().toLowerCase().endsWith(".iso")) return file;
+        return null;
+    }
+
+    // What the player sees for the disc ("" when there is none).
+    static String discText(Context context) {
+        SharedPreferences prefs = prefs(context);
+        String name = prefs.getString(DISC_NAME, "");
+        if (prefs.contains(DISC_URI) || prefs.contains(DISC_PATH)) return name;
+        File legacy = legacyDisc(context);
+        return legacy != null ? legacy.getName() + " (files folder)" : "";
+    }
+
+    static boolean discReady(Context context) {
+        SharedPreferences prefs = prefs(context);
+        String path = prefs.getString(DISC_PATH, null);
+        if (path != null) {
+            File file = new File(path);
+            return file.isFile() || new File(file, "default.xex").isFile();
+        }
+        if (prefs.contains(DISC_URI)) return true;  // checked when the game starts
+        return legacyDisc(context) != null;
+    }
+
+    // A document URI on local storage as a file path, or null (needs all files access to read).
+    static String pathOf(Uri uri) {
+        try {
+            String id = DocumentsContract.isTreeUri(uri) && !DocumentsContract.isDocumentUri(null, uri)
+                    ? DocumentsContract.getTreeDocumentId(uri) : DocumentsContract.getDocumentId(uri);
+            if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) {
+                if (id.startsWith("raw:")) return id.substring(4);
+                return null;
+            }
+            int colon = id.indexOf(':');
+            if (colon < 0) return null;
+            String volume = id.substring(0, colon), rest = id.substring(colon + 1);
+            String root = "primary".equalsIgnoreCase(volume) ? "/storage/emulated/0" : "/storage/" + volume;
+            return rest.isEmpty() ? root : root + "/" + rest;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static void setenv(String name, String value) {
+        try {
+            Os.setenv(name, value, true);
+        } catch (Exception ignored) {
+        }
+    }
+
+    // Called by TenchuActivity before SDL loads the game. Returns a problem to show, or null.
+    static String applyEnvironment(Context context) {
+        SharedPreferences prefs = prefs(context);
+        String path = prefs.getString(DISC_PATH, null);
+        String uri = prefs.getString(DISC_URI, null);
+        if (path != null) {
+            setenv("TENCHU_DISC", path);
+        } else if (uri != null) {
+            try {
+                if (discDescriptor == null)
+                    discDescriptor = context.getContentResolver().openFileDescriptor(Uri.parse(uri), "r");
+                if (discDescriptor == null) return "The disc could not be opened. Choose it again in the launcher.";
+                setenv("TENCHU_DISC", "/proc/self/fd/" + discDescriptor.getFd());
+            } catch (Exception e) {
+                return "The disc could not be opened (" + e.getMessage() + "). Choose it again in the launcher.";
+            }
+        }
+        File module = importedModule(context);
+        if (module.isFile()) setenv("TENCHU_MODULE", module.getAbsolutePath());
+        String driver = prefs.getString(DRIVER, "auto");
+        if (driver.equals("auto") || driver.equals("system") || driver.equals("turnip")) {
+            setenv("TENCHU_VULKAN_DRIVER", driver);
+        } else {
+            File library = Drivers.library(context, driver);
+            if (library == null) {
+                setenv("TENCHU_VULKAN_DRIVER", "auto");
+            } else {
+                setenv("TENCHU_VULKAN_DRIVER", "turnip");
+                setenv("TENCHU_TURNIP_LIBRARY", library.getAbsolutePath());
+            }
+        }
+        return null;
+    }
+}
