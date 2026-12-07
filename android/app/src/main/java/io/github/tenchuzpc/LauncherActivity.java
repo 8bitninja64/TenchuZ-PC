@@ -699,6 +699,7 @@ public class LauncherActivity extends Activity {
             case "auto": return "Automatic";
             case "system": return "Phone's driver";
             case "turnip": return "Turnip (bundled)";
+            case "lavapipe": return "Software (lavapipe)";
             default:
                 Drivers.Driver driver = Drivers.find(this, key);
                 return driver != null ? driver.name : "Automatic";
@@ -731,15 +732,20 @@ public class LauncherActivity extends Activity {
         }
 
         String current = Launch.prefs(this).getString(Launch.DRIVER, "auto");
-        if (!current.equals("auto") && !current.equals("system") && !current.equals("turnip") && Drivers.find(this, current) == null)
+        if (!Launch.builtInDriver(current) && Drivers.find(this, current) == null)
             current = "auto";
         LinearLayout choice = card();
         heading(choice, "Vulkan driver", "Loaded when the game opens. The game needs Vulkan 1.3 with shaderInt64, "
                 + "robustness2 and geometry shaders; many Adreno phones only get that from Turnip.");
         driverOption(choice, "auto", "Automatic (recommended)",
-                "The phone's driver when it can run the game, otherwise the bundled Turnip on Adreno.", current);
+                "The phone's driver when it can run the game, otherwise the bundled Turnip on Adreno"
+                        + (Launch.apkHas(this, "libvulkan_lvp.so") ? ", else software rendering." : "."), current);
         driverOption(choice, "system", "Phone's driver", "Always the driver that came with the phone.", current);
-        driverOption(choice, "turnip", "Turnip (bundled)", "Mesa 26.3.1, the open-source driver for Adreno GPUs.", current);
+        if (Launch.apkHas(this, "libvulkan_freedreno.so"))
+            driverOption(choice, "turnip", "Turnip (bundled)", "Mesa 26.3.1, the open-source driver for Adreno GPUs.", current);
+        if (Launch.apkHas(this, "libvulkan_lvp.so"))
+            driverOption(choice, "lavapipe", "Software (lavapipe)",
+                    "Mesa's CPU renderer, for the Android emulator. Very slow; for testing only.", current);
         for (Drivers.Driver driver : Drivers.installed(this))
             driverOption(choice, driver.folder, driver.name, driver.details, current);
         addButton(choice, button("Import driver (.zip / .so)", 0xFF1F3340, TEXT, v -> pick(PICK_DRIVER, "*/*")));
@@ -759,7 +765,7 @@ public class LauncherActivity extends Activity {
         texts.addView(text((on ? "✓ " : "") + title, 16, TEXT, true));
         if (detail != null && !detail.isEmpty()) texts.addView(text(detail, 13, DIM, false));
         option.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
-        boolean installed = !key.equals("auto") && !key.equals("system") && !key.equals("turnip");
+        boolean installed = !Launch.builtInDriver(key);
         if (installed) {
             Button remove = button("Delete", CARD, DIM, v -> new AlertDialog.Builder(this).setTitle("Delete " + title + "?")
                     .setPositiveButton("Delete", (d, w) -> {

@@ -41,12 +41,16 @@ cp "$OUT/libmain.so" "$DEPS/SDL3/lib/libSDL3.so" "$DEPS/dxvk/lib/libdxvk_d3d11.s
 if [ "$ABI" = arm64-v8a ]; then
   cp "$DEPS/turnip/lib/libvulkan_freedreno.so" "$DEPS"/adrenotools/lib/*.so "$LIBS/"
 fi
+# x86_64 (the emulator): Mesa lavapipe, a CPU Vulkan driver (app/android_soft_present.cpp).
+if [ "$ABI" = x86_64 ] && [ -f "$DEPS/lavapipe/lib/libvulkan_lvp.so" ]; then
+  cp "$DEPS/lavapipe/lib/libvulkan_lvp.so" "$LIBS/"
+fi
 "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug "$LIBS"/*.so
 # Licenses of everything in the APK (assets/licenses/<component>/, readable inside the APK).
 NOTICES="$OUT/assets/licenses"
 rm -rf "$OUT/assets" && mkdir -p "$NOTICES/tenchuz-recomp"
 cp "$ROOT/COPYING" "$NOTICES/tenchuz-recomp/"
-for component in SDL3 dxvk vkd3d ffmpeg turnip adrenotools; do
+for component in SDL3 dxvk vkd3d ffmpeg turnip adrenotools lavapipe; do
   [ -d "$DEPS/$component" ] || continue
   mkdir -p "$NOTICES/$component"
   find "$DEPS/$component" -maxdepth 1 -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'PROVENANCE*' \) \

@@ -14,7 +14,7 @@ import java.io.File;
 //   TENCHU_DISC            the disc: a folder path, an .iso path, or /proc/self/fd/<n> for an .iso
 //                          picked with the system file picker (read through its file descriptor)
 //   TENCHU_MODULE          the imported tenchu_game.so (in app storage: code cannot run from shared storage)
-//   TENCHU_VULKAN_DRIVER   auto | system | turnip
+//   TENCHU_VULKAN_DRIVER   auto | system | turnip | lavapipe
 //   TENCHU_TURNIP_LIBRARY  an imported Vulkan driver (.so) to load instead of the bundled Turnip
 // Files in the app's files folder (Android/data/io.github.tenchuzpc/files) keep working as before.
 final class Launch {
@@ -22,7 +22,16 @@ final class Launch {
     static final String DISC_URI = "disc_uri";      // content:// of a picked .iso
     static final String DISC_PATH = "disc_path";    // a folder or file path (all files access)
     static final String DISC_NAME = "disc_name";
-    static final String DRIVER = "driver";          // auto, system, turnip, or an installed driver's folder name
+    static final String DRIVER = "driver";          // auto, system, turnip, lavapipe, or an installed driver's folder name
+
+    // Drivers in the APK itself (not imported ones). Turnip ships in the arm64 APK, lavapipe in the x86_64 one.
+    static boolean builtInDriver(String key) {
+        return key.equals("auto") || key.equals("system") || key.equals("turnip") || key.equals("lavapipe");
+    }
+
+    static boolean apkHas(Context context, String library) {
+        return new File(context.getApplicationInfo().nativeLibraryDir, library).isFile();
+    }
 
     private static ParcelFileDescriptor discDescriptor;  // kept open while the game runs
 
@@ -136,7 +145,7 @@ final class Launch {
         File module = importedModule(context);
         if (module.isFile()) setenv("TENCHU_MODULE", module.getAbsolutePath());
         String driver = prefs.getString(DRIVER, "auto");
-        if (driver.equals("auto") || driver.equals("system") || driver.equals("turnip")) {
+        if (builtInDriver(driver)) {
             setenv("TENCHU_VULKAN_DRIVER", driver);
         } else {
             File library = Drivers.library(context, driver);

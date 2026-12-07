@@ -30,6 +30,43 @@ Verified on the x86_64 emulator (Android 15): every page renders; Play started t
 launcher's game folder and imported module (it ran 750 frames headless). Pickers and imported drivers
 are not tested on a phone yet; an imported driver needs an Adreno GPU.
 
+## Emulator rendering: lavapipe (2026-12-07)
+
+The Android emulator's Vulkan (gfxstream) cannot run DXVK 3.1, in either GPU mode. With `-gpu host` on
+an RTX 3070 it offers Vulkan 1.3 but not VK_KHR_load_store_op_none, VK_KHR_maintenance5/6 or robustness2;
+SwiftShader is Vulkan 1.2. The x86_64 APK therefore also carries Mesa's CPU driver lavapipe
+(libvulkan_lvp.so, Mesa 26.3.1 + static LLVM 21.1.8, 59 MB). app/android_soft_present.cpp sits between DXVK
+and lavapipe:
+- It passes everything through except presentation. It hides lavapipe's own surface/swapchain extensions,
+  offers VK_KHR_surface + VK_KHR_android_surface + VK_KHR_swapchain itself and strips them at creation.
+- Swapchain images are linear, host-visible VkImages. A present waits for its semaphores (an empty submit
+  plus a fence) and copies the image into the ANativeWindow (ANativeWindow_lock, BGRA swizzled when needed).
+- Acquire signals its semaphore/fence with an empty submit. All queue submits go through one mutex, since
+  the wrapper submits too.
+- Functions below instance level are looked up through the newest live instance: Mesa returns nullptr for
+  them without one.
+
+Driver choice: TENCHU_VULKAN_DRIVER=lavapipe, or auto when neither the system driver nor Turnip can run the
+game. The launcher's Drivers page offers "Software (lavapipe)" only in an APK that carries it.
+
+Build: `TENCHU_ANDROID_LAVAPIPE=1 tools/setup_android_deps.sh x86_64` (opt-in; about 30 minutes for LLVM).
+- LLVM: cross-built (X86 target only, static, tablegen from the host's apt llvm-21 of the same version).
+- Mesa finds LLVM only through llvm-config. The host's llvm-config is copied into the Android LLVM's bin/,
+  so it reports that tree's paths. A wrapper answers --shared-mode, keeps only -l flags whose library
+  exists, and drops Polly and host libraries.
+- Mesa needs libdrm on Android: it is built from Mesa's subproject, static.
+- The headers come from include/android_stub; no platforms are enabled.
+- Bionic lacks pthread_cancel, used only by the display WSI: macros turn it into no-ops.
+- The NDK's libsync has no sync_wait: a poll() version is linked in.
+
+Verified on the emulator (Android 15, -gpu host):
+- Launcher > Play.
+- The title screen animates, menus respond (control file), and the hideout renders with shadows, water and
+  HUD.
+- The first load took about 3 minutes (software shader compiles); the process used about 3 CPU cores.
+
+It is slow and only meant for testing the Android build without a phone.
+
 ## Vulkan drivers: Turnip on Adreno (2026-12-06, issues #13, #17)
 
 First tester logs (three phones, all Qualcomm's own drivers): DXVK 3.1.1 rejected every GPU, then

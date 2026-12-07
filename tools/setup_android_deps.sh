@@ -197,6 +197,122 @@ if [ "$ABI" = arm64-v8a ] && [ "$(cat "$DEPS/adrenotools/VERSION" 2>/dev/null)" 
   echo "$ADRENOTOOLS_BUILD" > "$DEPS/adrenotools/VERSION"
 fi
 
+# ---- lavapipe (x86_64 only, opt-in: TENCHU_ANDROID_LAVAPIPE=1) ------------------------------
+# The emulator's Vulkan (gfxstream) lacks robustness2, maintenance5/6 and load_store_op_none, so DXVK finds
+# no GPU there. Mesa's CPU driver lavapipe has them all; app/android_soft_present.cpp presents its images
+# into the window. It needs LLVM built for Android: static, X86 target only, tablegen from the host's
+# LLVM of the same version (apt llvm-21-dev, 21.1.8). Mesa finds LLVM only through llvm-config, so a
+# wrapper runs the host's and moves its paths to the Android build. About 30 minutes on 12 threads.
+LLVM_TAG=llvmorg-21.1.8
+LAVAPIPE_BUILD="$MESA_TAG $LLVM_TAG"  # bump when the build options change
+if [ "$ABI" = x86_64 ] && [ -n "${TENCHU_ANDROID_LAVAPIPE:-}" ] &&
+   [ "$(cat "$DEPS/lavapipe/VERSION" 2>/dev/null)" != "$LAVAPIPE_BUILD" ]; then
+  HOST_LLVM=/usr/lib/llvm-21
+  [ "$("$HOST_LLVM/bin/llvm-config" --version)" = "${LLVM_TAG#llvmorg-}" ] ||
+    { echo "lavapipe needs the host's LLVM ${LLVM_TAG#llvmorg-} in $HOST_LLVM (tablegen, llvm-config)" >&2; exit 1; }
+  LLVM_ANDROID="$WORK/llvm-android-$ABI"
+  if [ "$(cat "$LLVM_ANDROID/VERSION" 2>/dev/null)" != "$LLVM_TAG" ]; then
+    [ -d "$WORK/llvm-src" ] || git clone -q --depth 1 --branch $LLVM_TAG https://github.com/llvm/llvm-project.git \
+        "$WORK/llvm-src"
+    rm -rf "$BUILD/llvm-build"
+    cmake -S "$WORK/llvm-src/llvm" -B "$BUILD/llvm-build" -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-$API \
+      -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$LLVM_ANDROID" \
+      -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_HOST_TRIPLE=$TRIPLE$API -DLLVM_DEFAULT_TARGET_TRIPLE=$TRIPLE$API \
+      -DLLVM_TABLEGEN="$HOST_LLVM/bin/llvm-tblgen" -DLLVM_NATIVE_TOOL_DIR="$HOST_LLVM/bin" \
+      -DLLVM_BUILD_TOOLS=OFF -DLLVM_BUILD_UTILS=OFF -DLLVM_INCLUDE_UTILS=OFF -DLLVM_INCLUDE_TESTS=OFF \
+      -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_DOCS=OFF \
+      -DLLVM_ENABLE_TERMINFO=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+      -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_BINDINGS=OFF -DLLVM_ENABLE_RTTI=ON -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+      >/dev/null
+    ninja -C "$BUILD/llvm-build" install-llvm-libraries install-llvm-headers install-cmake-exports >/dev/null
+    echo "$LLVM_TAG" > "$LLVM_ANDROID/VERSION"
+  fi
+  [ -d "$WORK/mesa-src" ] || git clone -q --depth 1 --branch $MESA_TAG https://gitlab.freedesktop.org/mesa/mesa.git \
+      "$WORK/mesa-src"
+  [ "$(git -C "$WORK/mesa-src" rev-parse HEAD)" = $MESA_COMMIT ] || { echo "unexpected Mesa commit" >&2; exit 1; }
+  mkdir -p "$BUILD/no-host-pkgconfig"
+  # The host's llvm-config copied into the Android LLVM's bin/ reports that tree's paths. It still lists
+  # every target the host has and checks for files: answer --shared-mode itself, keep only -l flags whose
+  # library exists, drop host-only system libraries, ignore its "missing" errors.
+  mkdir -p "$LLVM_ANDROID/bin" && cp "$HOST_LLVM/bin/llvm-config" "$LLVM_ANDROID/bin/llvm-config"
+  cat > "$BUILD/llvm-config" <<EOF
+#!/bin/bash
+case "\$*" in *--shared-mode*) echo static; exit 0;; esac
+out=\$("$LLVM_ANDROID/bin/llvm-config" "\$@" 2>/dev/null)
+status=\$?
+[ -z "\$out" ] && { case "\$*" in *--system-libs*) exit 0;; esac; exit \$status; }
+case "\$*" in *--libs*|*--system-libs*) ;; *) printf '%s\n' "\$out"; exit 0;; esac
+words=()
+for w in \$out; do
+  case "\$w" in
+    -lLLVM*) [ -f "$LLVM_ANDROID/lib/lib\${w#-l}.a" ] && words+=("\$w") ;;
+    -lz|-lzstd|-lxml2|-ledit|-ltinfo|-lffi|-lrt|-lpthread|-lPolly*) ;;
+    $LLVM_ANDROID/lib/libLLVM*.a) [ -f "\$w" ] && words+=("\$w") ;;
+    *) words+=("\$w") ;;
+  esac
+done
+printf '%s\n' "\${words[*]}"
+EOF
+  chmod +x "$BUILD/llvm-config"
+  # Bionic has no pthread_cancel; only Mesa's KMS display WSI uses it, which the emulator never reaches
+  # (app/android_soft_present.cpp presents): macros make those calls no-ops.
+  # The NDK's libsync has sync_merge but not sync_wait (llvmpipe fences): poll the fence fd.
+  cat > "$BUILD/sync_wait.c" <<'EOF'
+#include <errno.h>
+#include <poll.h>
+int sync_wait(int fd, int timeout);
+int sync_wait(int fd, int timeout) {
+    struct pollfd p = {fd, POLLIN, 0};
+    int r;
+    do r = poll(&p, 1, timeout); while (r == -1 && (errno == EINTR || errno == EAGAIN));
+    if (r == 0) { errno = ETIME; return -1; }
+    if (r > 0 && (p.revents & (POLLERR | POLLNVAL))) { errno = EINVAL; return -1; }
+    return r > 0 ? 0 : -1;
+}
+EOF
+  "$TOOLS/$CC" -O2 -fPIC -c "$BUILD/sync_wait.c" -o "$BUILD/sync_wait.o" &&
+    "$TOOLS/llvm-ar" rcs "$BUILD/libsync_wait.a" "$BUILD/sync_wait.o"
+  cat > "$BUILD/lavapipe.meson" <<EOF
+[binaries]
+c = '$TOOLS/$CC'
+cpp = '$TOOLS/$CXX'
+ar = '$TOOLS/llvm-ar'
+strip = '$TOOLS/llvm-strip'
+pkg-config = 'pkg-config'
+llvm-config = '$BUILD/llvm-config'
+[host_machine]
+system = 'android'
+cpu_family = '$ARCH'
+cpu = '$ARCH'
+endian = 'little'
+[built-in options]
+c_args = ['-I$WORK/mesa-src/include/android_stub', '-DPTHREAD_CANCEL_ASYNCHRONOUS=1',
+          '-Dpthread_setcanceltype(type,old)=0', '-Dpthread_cancel(thread)=0']
+cpp_args = ['-I$WORK/mesa-src/include/android_stub']
+cpp_link_args = ['-static-libstdc++', '-lsync', '-llog', '$BUILD/libsync_wait.a']
+c_link_args = ['-static-libstdc++', '-lsync', '-llog', '$BUILD/libsync_wait.a']
+EOF
+  (cd "$WORK/mesa-src" && rm -rf "build-android-lvp-$ABI" &&
+   PKG_CONFIG_LIBDIR="$BUILD/no-host-pkgconfig" PKG_CONFIG_PATH= \
+   meson setup "build-android-lvp-$ABI" --cross-file "$BUILD/lavapipe.meson" --buildtype=release \
+     -Dallow-fallback-for=libdrm -Dlibdrm:default_library=static -Dplatforms= -Dandroid-libbacktrace=disabled \
+     -Dgallium-drivers= -Dvulkan-drivers=swrast -Dllvm=enabled -Dshared-llvm=disabled -Ddraw-use-llvm=true \
+     -Degl=disabled -Dgles1=disabled -Dgles2=disabled -Dopengl=false -Dglx=disabled -Dgbm=disabled \
+     -Dzstd=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled -Dexpat=disabled \
+     -Dbuild-tests=false -Dstrip=true >/dev/null &&
+   ninja -C "build-android-lvp-$ABI" src/gallium/targets/lavapipe/libvulkan_lvp.so >/dev/null)
+  mkdir -p "$DEPS/lavapipe/lib"
+  cp "$WORK/mesa-src/build-android-lvp-$ABI/src/gallium/targets/lavapipe/libvulkan_lvp.so" "$DEPS/lavapipe/lib/"
+  "$TOOLS/llvm-strip" --strip-unneeded "$DEPS/lavapipe/lib/libvulkan_lvp.so"
+  if patchelf --print-needed "$DEPS/lavapipe/lib/libvulkan_lvp.so" | grep -q 'libdrm\|libc++_shared'; then
+    echo "lavapipe needs a library the APK does not carry" >&2; exit 1
+  fi
+  cp "$WORK/mesa-src/docs/license.rst" "$DEPS/lavapipe/LICENSE.rst"
+  cp "$WORK/llvm-src/llvm/LICENSE.TXT" "$DEPS/lavapipe/LICENSE-LLVM.txt"
+  echo "$LAVAPIPE_BUILD" > "$DEPS/lavapipe/VERSION"
+fi
+
 # ---- FFmpeg ------------------------------------------------------------------------------
 [ -f "$DEPS/ffmpeg/include/libavcodec/avcodec.h" ] ||
   TENCHU_DEPS_DIR="$DEPS" TENCHU_DEPS_WORK="$WORK" TENCHU_FFMPEG_CROSS=$TRIPLE$API python3 "$ROOT/tools/build_xma_codec.py"

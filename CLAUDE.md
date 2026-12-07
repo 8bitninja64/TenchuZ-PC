@@ -726,3 +726,10 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   env.txt is read later in main.cpp and overrides them. Graphics edits TenchuZ.ini in place (IniFile.java).
   docs/ANDROID_PORT.md "Launcher screen". Emulator: tabs at y=2325 (x 115/327/539/751/963 portrait);
   `uiautomator dump` + MSYS_NO_PATHCONV=1 finds button bounds.
+- Emulator rendering (2026-12-07): the x86_64 APK carries lavapipe behind app/android_soft_present.cpp
+  (own android surface + swapchain, CPU copy into the ANativeWindow). gfxstream lacks
+  load_store_op_none/maintenance5/6/robustness2. Build with TENCHU_ANDROID_LAVAPIPE=1
+  tools/setup_android_deps.sh x86_64. Verified: title, menus, hideout in the emulator (-gpu host), about
+  3 minutes for the first load. Drive the game with env.txt TENCHU_CONTROL=<files>/control.txt plus
+  `adb shell "echo 'press a' >> .../control.txt"`; adb keyevents do not reach the game. `am start` of
+  TenchuActivity fails (not exported): start through the launcher (tap Play at 540,520 portrait).

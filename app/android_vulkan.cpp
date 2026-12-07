@@ -8,7 +8,8 @@
 // DXVK_ANDROID_VK_GET_INSTANCE_PROC_ADDR (tools/patches/dxvk-android.patch).
 //
 // TENCHU_VULKAN_DRIVER (env.txt): auto (default: the system driver when it can run the game, else
-// Turnip on Adreno), system, turnip.
+// Turnip on Adreno, else lavapipe when the APK has it), system, turnip, lavapipe (Mesa's CPU driver,
+// x86_64 APK for the emulator: app/android_soft_present.cpp).
 #include "android_vulkan.h"
 
 #ifdef __ANDROID__
@@ -133,6 +134,36 @@ std::string nativeLibraryDirectory() {
     return slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
 }
 
+PFN_vkGetInstanceProcAddr openSoftwareVulkanDriver() {
+    const std::string libraries = nativeLibraryDirectory();
+    return libraries.empty() ? nullptr : reinterpret_cast<PFN_vkGetInstanceProcAddr>(openSoftwareVulkan(libraries));
+}
+
+// Hands a driver's vkGetInstanceProcAddr to DXVK (tools/patches/dxvk-android.patch).
+void useDriver(PFN_vkGetInstanceProcAddr gipa) {
+    char address[32];
+    std::snprintf(address, sizeof(address), "%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(gipa)));
+    setenv("DXVK_ANDROID_VK_GET_INSTANCE_PROC_ADDR", address, 1);
+}
+
+// lavapipe: the last resort (the emulator). Returns true when it can run the game.
+bool trySoftware(bool forced) {
+    PFN_vkGetInstanceProcAddr software = openSoftwareVulkanDriver();
+    if (!software) {
+        if (forced) problem = "This APK has no software Vulkan driver (lavapipe is in the x86_64 APK only).";
+        return false;
+    }
+    const Probe result = probe(software);
+    std::fprintf(stderr, "[vulkan] lavapipe: %s%s%s\n", result.device.empty() ? "?" : result.device.c_str(),
+                 result.ok ? "" : "; missing: ", result.ok ? "" : result.missing.c_str());
+    if (!result.ok && !forced) return false;
+    useDriver(software);
+    std::fprintf(stderr, "[vulkan] using lavapipe (software rendering, slow: for testing)\n");
+    if (!result.ok) problem = "lavapipe (" + result.device + ") lacks " + result.missing + ".";
+    else problem.clear();
+    return true;
+}
+
 #if TENCHU_ADRENOTOOLS
 // The bundled Turnip, or TENCHU_TURNIP_LIBRARY: a driver the player imported in the launcher
 // (Drivers page; an AdrenoTools package's library in app storage).
@@ -166,6 +197,10 @@ PFN_vkGetInstanceProcAddr openTurnip() {
 void selectVulkanDriver() {
     const char* setting = std::getenv("TENCHU_VULKAN_DRIVER");
     const std::string mode = setting && *setting ? setting : "auto";
+    if (mode == "lavapipe") {
+        trySoftware(true);
+        return;
+    }
     Probe system;
     if (mode != "turnip") {
         if (void* loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL)) {
@@ -189,10 +224,7 @@ void selectVulkanDriver() {
             std::fprintf(stderr, "[vulkan] Turnip: %s%s%s\n", result.device.empty() ? "?" : result.device.c_str(),
                          result.ok ? "" : "; missing: ", result.ok ? "" : result.missing.c_str());
             if (result.ok || mode == "turnip") {
-                char address[32];
-                std::snprintf(address, sizeof(address), "%llx",
-                              static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(turnip)));
-                setenv("DXVK_ANDROID_VK_GET_INSTANCE_PROC_ADDR", address, 1);
+                useDriver(turnip);
                 std::fprintf(stderr, "[vulkan] using Turnip (Mesa) for this GPU\n");
                 if (!result.ok) problem = "Turnip (" + result.device + ") lacks " + result.missing + ".";
                 return;
@@ -208,6 +240,10 @@ void selectVulkanDriver() {
 #endif
     problem = "The phone's Vulkan driver (" + (system.device.empty() ? std::string("unknown GPU") : system.device) +
               ") lacks " + system.missing + ".";
+    if (mode == "auto") {
+        const std::string systemProblem = problem;
+        if (!trySoftware(false)) problem = systemProblem;
+    }
 }
 
 const std::string& vulkanProblem() { return problem; }

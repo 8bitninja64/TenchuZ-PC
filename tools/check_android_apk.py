@@ -19,7 +19,7 @@ REQUIRED = ["libmain.so", "libSDL3.so", "libdxvk_d3d11.so", "libdxvk_dxgi.so", "
 # Android's stable NDK system libraries the APK's libraries may link against.
 SYSTEM = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so", "libz.so", "libOpenSLES.so",
           "libaaudio.so", "libGLESv1_CM.so", "libGLESv2.so", "libGLESv3.so", "libEGL.so", "libvulkan.so",
-          "libnativewindow.so", "libjnigraphics.so", "libmediandk.so", "libcamera2ndk.so", "libamidi.so"}
+          "libnativewindow.so", "libsync.so", "libjnigraphics.so", "libmediandk.so", "libcamera2ndk.so", "libamidi.so"}
 # arm64: Turnip (Mesa's Adreno Vulkan driver) and libadrenotools' hooks (app/android_vulkan.cpp).
 REQUIRED_ARM64 = ["libvulkan_freedreno.so", "libhook_impl.so", "libmain_hook.so", "libfile_redirect_hook.so",
                   "libgsl_alloc_hook.so"]

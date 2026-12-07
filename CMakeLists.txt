@@ -218,7 +218,7 @@ list(APPEND TENCHU_FFMPEG_DLLS "${CMAKE_SOURCE_DIR}/assets/gamecontrollerdb.txt"
 
 if(ANDROID)
     # SDL's activity loads libmain.so and calls its SDL_main.
-    add_library(TenchuZ SHARED app/main.cpp app/boot.cpp app/android_vulkan.cpp)
+    add_library(TenchuZ SHARED app/main.cpp app/boot.cpp app/android_vulkan.cpp app/android_soft_present.cpp)
     set_target_properties(TenchuZ PROPERTIES OUTPUT_NAME main)
     # libadrenotools (arm64): loads the APK's Turnip driver on Adreno (app/android_vulkan.cpp).
     set(TENCHU_ADRENOTOOLS "${TENCHU_DEPS}/adrenotools")
