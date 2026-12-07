@@ -666,6 +666,12 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   318, 320, 321, 346; 23 of 28 bones each) + 17 bytes of PLAYER.squ events. No disc motion matches them
   (not copies): new animation work by the mod author. Which motions are stealth kills is not known yet:
   equal lengths with common.m (victim side) are ambiguous; needs a runtime trace of the motion index.
+- The mod can't name the kills (checked 2026-12-07): its instructions.txt only says where to copy files, and
+  all 17 changed PLAYER.squ bytes sit in motions 228-231 (four 39-frame motions), moving event frames
+  13/11/8 to 7 and 16/21/24 to 27, the pattern of footstep cues in a retimed walk cycle, not kills.
+  PLAYER.squ table has 444 entries, 321 with events; an event block is a 32-byte header (bit masks, often
+  ffffffff ffffdfff) then records starting u16 frame, u16 type, ... ending in ffffffff; record length
+  varies by type (not decoded). Kill motions should carry a rare hit/blood event type once decoded.
 
 ## AMD floors and shader float rules (2026-12-05, issue #3)
 - Training-stage floors glow white/orange on AMD Radeon under Windows only (RX 580, RX 5900 XT, a Ryzen
