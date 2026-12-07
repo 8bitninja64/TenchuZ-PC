@@ -133,9 +133,11 @@ fi
 # ---- Turnip (Mesa's Vulkan driver for Adreno) and libadrenotools (arm64 only) -------------
 # Qualcomm's own drivers on many phones fail DXVK (Vulkan 1.3, shaderInt64: issues #13, #17).
 # The runtime loads Turnip with libadrenotools instead (runtime/platform/android_vulkan.cpp).
+# android-strict=false: strict mode hides KHR extensions newer than API 30, among them three that
+# DXVK requires (load_store_op_none, maintenance5/6; issue #17). Emulator Turnip builds do the same.
 # Mesa is MIT, libadrenotools BSD-2-Clause.
 MESA_TAG=mesa-26.3.1 MESA_COMMIT=fec8830e9c94b1d67f3d8469467d5529fb2978cd
-TURNIP_BUILD="$MESA_TAG static-libc++"  # bump when the build options change (CI caches $DEPS)
+TURNIP_BUILD="$MESA_TAG static-libc++ no-android-strict"  # bump when the build options change (CI caches $DEPS)
 ADRENOTOOLS_COMMIT=8fae8ce254dfc1344527e05301e43f37dea2df80
 ADRENOTOOLS_BUILD="$ADRENOTOOLS_COMMIT linkernsbypass"  # bump when what is installed changes
 if [ "$ABI" = arm64-v8a ] && [ "$(cat "$DEPS/turnip/VERSION" 2>/dev/null)" != "$TURNIP_BUILD" ]; then
@@ -159,7 +161,7 @@ EOF
   (cd "$WORK/mesa-src" && rm -rf "build-android-$ABI" &&
    PKG_CONFIG_LIBDIR="$BUILD/no-host-pkgconfig" PKG_CONFIG_PATH= \
    meson setup "build-android-$ABI" --cross-file "$BUILD/mesa.meson" --buildtype=release --prefix="$DEPS/turnip" \
-     --libdir=lib -Dplatforms=android -Dplatform-sdk-version=$API -Dandroid-stub=true -Dandroid-libbacktrace=disabled \
+     --libdir=lib -Dplatforms=android -Dplatform-sdk-version=$API -Dandroid-strict=false -Dandroid-stub=true -Dandroid-libbacktrace=disabled \
      -Dgallium-drivers= -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl -Dvulkan-beta=true \
      -Degl=disabled -Dgles1=disabled -Dgles2=disabled -Dopengl=false -Dglx=disabled -Dgbm=disabled \
      -Dllvm=disabled -Dzstd=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled \

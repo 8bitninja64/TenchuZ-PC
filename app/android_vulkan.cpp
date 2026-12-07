@@ -94,10 +94,18 @@ Probe probe(PFN_vkGetInstanceProcAddr gipa) {
         extensions(device, nullptr, &extensionCount, nullptr);
         std::vector<VkExtensionProperties> list(extensionCount);
         extensions(device, nullptr, &extensionCount, list.data());
-        for (const auto& extension : list)
-            if (!std::strcmp(extension.extensionName, "VK_EXT_robustness2") ||
-                !std::strcmp(extension.extensionName, "VK_KHR_robustness2"))
-                robustness2 = true;
+        auto has = [&](const char* name) {
+            for (const auto& extension : list)
+                if (!std::strcmp(extension.extensionName, name)) return true;
+            return false;
+        };
+        robustness2 = has("VK_EXT_robustness2") || has("VK_KHR_robustness2");
+        // The other device extensions DXVK 3.1.1 requires (dxvk_device_info.cpp, ENABLE_EXT(..., true)).
+        // DXVK checks them by name even where Vulkan 1.4 made them core; Mesa built with android-strict
+        // hides the KHR ones below API level 35 (issue #17: Turnip on an Adreno 725).
+        for (const char* name : {"VK_KHR_load_store_op_none", "VK_KHR_maintenance5", "VK_KHR_maintenance6",
+                                 "VK_EXT_depth_clip_enable", "VK_KHR_swapchain"})
+            if (!has(name)) missing.push_back(name);
     }
     if (features2 && props.apiVersion >= VK_API_VERSION_1_1) {
         VkPhysicalDeviceRobustness2FeaturesEXT robust{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT};

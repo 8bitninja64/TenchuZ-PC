@@ -37,6 +37,15 @@ loader). Mesa 26.3.1's Turnip lists all three GPUs (FD650, FD725, FD740).
   when the patch changes (stamp in deps/dxvk/PATCH).
 - No usable GPU at all: the renderer asks DXGI for an adapter before D3D11CreateDevice and stops; the app
   (rendererFailed in app/main.cpp) shows why and quits, on every platform, instead of crashing.
+- v0.4.4 tester log (Adreno 725, 2026-12-07): Turnip loaded (Vulkan 1.4.363) and passed the probe, but DXVK
+  skipped it: "Device does not support required feature 'khrLoadStoreOpNone'". Mesa's `android-strict`
+  option (default on) filters device extensions through ALLOWED_ANDROID_VERSION
+  (src/vulkan/util/vk_extensions.py) by -Dplatform-sdk-version: KHR extensions newer than API 30 are
+  hidden even though Turnip implements them. DXVK 3.1.1 requires six device extensions
+  (dxvk_device_info.cpp, ENABLE_EXT(..., true)): VK_KHR_load_store_op_none, VK_KHR_maintenance5 and
+  VK_KHR_maintenance6 are allowed only from API 35; EXT extensions are never filtered. Turnip is now
+  built with `-Dandroid-strict=false` (as emulator Turnip builds are), and the probe also checks those
+  six extensions by name, so a driver DXVK would reject is reported as such in TenchuZ.log.
 
 ## Step 2 result: APK skeleton (2026-12-02)
 
