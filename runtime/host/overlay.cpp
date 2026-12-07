@@ -1262,13 +1262,11 @@ bool drawExtras(Settings& st) {
     namespace playas = tz::playas;
     bool changed = false;
     ImGui::TextWrapped("Extras change the game in ways it was not made for.");
-    wrappedText(kCrimson, "Ultrawide is experimental: the 21:9, 32:9 and Fit to screen aspect ratios (Display "
-                          "page) might have glitches, such as effects or fades that cover only the middle of the "
-                          "screen, or cutscenes that show more at the sides than they were framed for.");
     ImGui::Spacing();
     ImGui::TextColored(kGold, "Play as");
     ImGui::TextWrapped("Replaces your ninja's model with one of the game's own characters. It moves with your "
                        "ninja's animations and keeps your sword.");
+    wrappedText(kCrimson, "Experimental: playing as another character (an NPC) might have glitches.");
     focusFirstOption();
     const std::string current = st.playAs;
     std::string preview = "Your ninja (off)";
