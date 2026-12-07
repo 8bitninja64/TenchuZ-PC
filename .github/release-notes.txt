@@ -1,21 +1,21 @@
-v0.4.5 for Android: the same release, now with the Android APK (its build failed in v0.4.5). Windows and Linux are unchanged apart from the version number; updating from v0.4.5 is optional.
+v0.4.7: ultrawide screens, Hide HUD, Play as, and a launcher screen for Android.
 
-From v0.4.5: Mods: a new Mods page in the Esc / F1 menu, and mod zips work as you downloaded them, with no ISO editing.
+Ultrawide (experimental)
+- Esc > Display > Aspect ratio: 16:9 (original, the default), 21:9 (ultrawide), 32:9 (super ultrawide) or Fit to screen, which uses your monitor's own shape. Also in TenchuZ.ini ([display] aspect_ratio) and the Android launcher. Applies at the next start.
+- Wider shapes show more of the world at the sides with the same vertical view. The HUD, menus, loading screens, briefings and movies stay 16:9 in the middle of the picture. Monitors narrower than 16:9 keep the 16:9 picture.
+- Experimental: a fade or flash drawn over the HUD would cover only the middle 16:9, and in-engine cutscenes show more at the sides than they were framed for. Please report what looks wrong.
 
-Mods
-- Esc > Mods > "Add mod (.zip)..." picks a mod zip; the game copies it into mods/files and installs it. You can also drop zips (or mod folders) into mods/files yourself ("Open mods folder", then "Refresh list").
-- Zips made for rebuilding the ISO (folders such as MODEL/ and MOTION/, often inside a top folder, with or without DATA/) are understood as they are. The game places each file by its path, keeps only the files that differ from your disc, and installs them once into mods/cache (a few seconds for a 90 MB zip). Read-me files and pictures are ignored.
-- Every mod has an on/off switch, and so do its parts: the kinds of game files it changes (Player models, Animations, Weapons, ...) and, for zips with several top folders such as an "Optional" one, each folder separately. For example, a mod's optional weapon can be switched off while its models and animations stay on.
-- Mods load when the game starts: after a change the page shows "Restart now". Choices are saved in mods/mods.ini. "Use mods" switches all of them off.
-- When two mods change the same file, the one lower in the list wins, and the page says so.
-- Supported: ordinary zip files (stored or deflate). Not ZIP64 (over 4 GB), encrypted zips, 7z or RAR.
-- docs/MODDING.md has the details.
+Hide HUD (#18)
+- F9, or Esc > Display > Hide HUD, hides health, items and on-screen captions for a clean picture. F9, Start or Back shows it again, so the pause menu and mission map never open invisible.
 
-Verified: a 90 MB character and animation mod zip installs (159 changed files of 655) and shows in the hideout; switching off one of its parts leaves that file original after a restart; the Windows file chooser; the Mods page with long names; unit tests for the zip reader and installer on Windows and Linux; the full regression suite; Windows and Linux builds. The file chooser on Linux and Android has not been tried yet.
+Extras > Play as (experimental)
+- A new Extras page in the Esc / F1 menu. Play as replaces your ninja's model with one of the game's own characters (36 of them: Rikimaru, mission targets, enemies, villagers). It moves with your ninja's animations and keeps your sword. It applies when you next enter the hideout or start a mission; choose "Your ninja (off)" to get your own outfit back.
+- Experimental: playing as another character might have glitches. In multiplayer, other ninjas also look like this character on your screen.
 
-Fixes in v0.4.6
-- Android: the APK builds again (the new zip code did not compile for Android in v0.4.5).
+Android (#13, still experimental)
+- The app opens on a launcher screen: Play, the disc and game module (both can be anywhere on the phone), quick settings, a Graphics page (presets and the TenchuZ.ini settings), Controls, Drivers (Automatic, the phone's own, the bundled Turnip, or an imported AdrenoTools .zip or .so) and More (language, share log, files).
+- Turnip for Adreno is built so that DXVK accepts it (#17: on an Adreno 725 the bundled driver loaded but DXVK skipped it). Testers with Adreno phones are welcome.
 
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again when updating from v0.3.6 or later. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. The Android APK is still experimental (#13): install it over the previous one, your files folder is kept; the tenchu_game.so from v0.4.2 or later still works.
+Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. On Windows and Linux the game code is prepared again once on the first start after updating (about two minutes), because the ultrawide camera changes it. On Android, a tenchu_game.so from v0.4.2 or later still works; build it again with this release's "Android module" to use the wider aspect ratios. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. Install the Android APK over the previous one: your files folder is kept.
 
-No game data is included. Mods are not included either: get them from their authors.
+No game data is included.
