@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -32,6 +34,10 @@ fullscreen = false
 window_width = 1280
 window_height = 720
 vsync = true
+; Picture shape: 16:9 (original), 21:9 or 32:9 for ultrawide monitors, or auto (the
+; monitor's own shape). Wider shapes show more of the world at the sides; the HUD, menus
+; and movies stay 16:9 in the middle. Applies at the next start.
+aspect_ratio = 16:9
 ; Internal rendering resolution as a multiple of the original 1280x720
 ; (1 = 720p, 1.5 = 1080p, 2 = 1440p, 3 = 4K). Higher values need much more video memory.
 ; For weak integrated graphics: 0.75 = 540p, 0.5 = 360p (faster, softer picture).
@@ -233,6 +239,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "window_width") settings.windowWidth = (std::max)(320, std::stoi(value));
             else if (key == "window_height") settings.windowHeight = (std::max)(180, std::stoi(value));
             else if (key == "vsync") settings.vsync = parseBool(value);
+            else if (key == "aspect_ratio") parseAspectRatio(value, settings.aspectRatio);
             else if (key == "resolution_scale") settings.resolutionScale = std::clamp(std::stof(value), 0.5f, 4.0f);
             else if (key == "anisotropic_filtering") settings.anisotropy = std::clamp(std::stoi(value), 1, 16);
             else if (key == "frame_rate_limit") settings.frameRateLimit = (std::max)(0, std::stoi(value));
@@ -442,6 +449,40 @@ void resetControllerDefaults() {
 }
 
 // "1", "1.5", "2": the scale without trailing zeros.
+bool parseAspectRatio(const std::string& text, float& aspect) {
+    if (text == "auto") {
+        aspect = 0.0f;
+        return true;
+    }
+    float value = 0.0f;
+    try {
+        const size_t colon = text.find(':');
+        if (colon != std::string::npos) {
+            const float height = std::stof(text.substr(colon + 1));
+            if (height <= 0.0f) return false;
+            value = std::stof(text.substr(0, colon)) / height;
+        } else {
+            value = std::stof(text);
+        }
+    } catch (...) {
+        return false;
+    }
+    if (!(value > 0.0f)) return false;
+    aspect = std::clamp(value, 16.0f / 9.0f, kMaxAspectRatio);
+    return true;
+}
+
+std::string aspectRatioText(float aspect) {
+    if (aspect <= 0.0f) return "auto";
+    static const struct { int width, height; } named[] = {{16, 9}, {21, 9}, {32, 9}, {48, 9}};
+    for (const auto& n : named)
+        if (std::fabs(aspect - float(n.width) / float(n.height)) < 0.002f)
+            return std::to_string(n.width) + ":" + std::to_string(n.height);
+    char text[32];
+    snprintf(text, sizeof(text), "%.4g", aspect);
+    return text;
+}
+
 std::string scaleText(float scale) {
     char text[16];
     snprintf(text, sizeof(text), "%g", scale);
@@ -460,6 +501,7 @@ void saveSettings() {
         {"game", "settings_revision", std::to_string(s.revision)},
         {"display", "fullscreen", text(s.fullscreen)},
         {"display", "vsync", text(s.vsync)},
+        {"display", "aspect_ratio", aspectRatioText(s.aspectRatio)},
         {"display", "resolution_scale", scaleText(s.resolutionScale)},
         {"display", "anisotropic_filtering", std::to_string(s.anisotropy)},
         {"display", "frame_rate_limit", std::to_string(rateOverridden ? chosenRate : s.frameRateLimit)},

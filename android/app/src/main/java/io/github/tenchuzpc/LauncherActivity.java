@@ -560,6 +560,8 @@ public class LauncherActivity extends Activity {
     // ---- Graphics --------------------------------------------------------------------------
     private static final String[] RES_NAMES = {"360p", "540p", "720p", "1080p", "1440p"};
     private static final String[] RES_VALUES = {"0.5", "0.75", "1", "1.5", "2"};
+    private static final String[] ASPECT_NAMES = {"16:9", "Fit screen", "21:9"};
+    private static final String[] ASPECT_VALUES = {"16:9", "auto", "21:9"};
     private static final String[] FPS_NAMES = {"30", "60", "90", "120", "Unlimited"};
     private static final String[] FPS_VALUES = {"30", "60", "90", "120", "0"};
     private static final String[] MSAA_NAMES = {"Off", "2x", "4x"};
@@ -654,6 +656,10 @@ public class LauncherActivity extends Activity {
         heading(detail, "Settings", null);
         choices(detail, "Internal resolution", RES_NAMES, indexOf(RES_VALUES, ini.get("display", "resolution_scale", "1"), 2),
                 i -> setIni("display", "resolution_scale", RES_VALUES[i]));
+        // Phones are wider than 16:9: "Fit screen" fills them (more of the world at the sides; HUD and
+        // menus stay 16:9). Applies at the next start (host/aspect.h).
+        choices(detail, "Picture shape", ASPECT_NAMES, indexOf(ASPECT_VALUES, ini.get("display", "aspect_ratio", "16:9"), 0),
+                i -> setIni("display", "aspect_ratio", ASPECT_VALUES[i]));
         choices(detail, "Frame rate limit", FPS_NAMES, indexOf(FPS_VALUES, ini.get("display", "frame_rate_limit", "60"), 1),
                 i -> setIni("display", "frame_rate_limit", FPS_VALUES[i]));
         choices(detail, "Anti-aliasing (MSAA)", MSAA_NAMES, indexOf(MSAA_VALUES, ini.get("graphics", "msaa", "2"), 1),

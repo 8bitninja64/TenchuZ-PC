@@ -23,7 +23,7 @@ hideout and missions with D3D11 rendering at the original 30 fps.
 | Audio | XAudio2 output (Linux: SDL3); XMA decoder hardware emulated with FFmpeg |
 | Movies | the game's own WMV player, real time |
 | Input | any controller via SDL3 (Xbox, PlayStation, Switch, 8BitDo...), keyboard and mouse (rebindable) |
-| Modern features | 60 fps and higher, resolution scaling up to 4x (4K = scale 3), borderless fullscreen, HDR10, ambient occlusion, sharpening, MSAA up to 8x, optional depth of field, color grading and atmospheric haze |
+| Modern features | 60 fps and higher, resolution scaling up to 4x (4K = scale 3), ultrawide 21:9 / 32:9 (or fit to screen), borderless fullscreen, HDR10, ambient occlusion, sharpening, MSAA up to 8x, optional depth of field, color grading and atmospheric haze |
 
 **Experimental multiplayer** is included since v0.3.7: System Link over a LAN, a
 private VPN, or Steam (friends running the game find each other; no VPN or open
@@ -33,7 +33,7 @@ ports). Turn it on in **Esc > Multiplayer**, which also shows your friend code
 [report problems or successful sessions](https://github.com/8bitninja64/TenchuZ-PC/issues/new?template=multiplayer.yml).
 Real internet sessions and SteamOS hardware still need verification.
 
-Not done yet: widescreen beyond 16:9, achievements.
+Not done yet: achievements.
 
 ## Supported game
 
@@ -186,6 +186,11 @@ Settings live in `TenchuZ.ini` next to the executable, written with comments
 on first run: the disc image, fullscreen, window size, vsync, `resolution_scale` (1 = 720p,
 1.5 = 1080p, 2 = 1440p, 3 = 4K), `frame_rate_limit`, mouse sensitivity and every keyboard
 binding.
+
+`aspect_ratio` (Esc > Display > Aspect ratio, next start) is `16:9` (original), `21:9`,
+`32:9` or `auto` (fit to the monitor's shape). Wider shapes show more of the world at
+the sides with the same vertical view (Hor+); the HUD, menus, loading screens and movies
+stay 16:9 in the middle of the picture. Screens narrower than 16:9 keep the 16:9 picture.
 
 `frame_rate_limit` defaults to 60; 30 restores the console's pacing, and higher
 values (120, 144, 240) or 0 (unlimited) go further. Game speed does not change

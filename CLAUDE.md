@@ -733,3 +733,25 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   3 minutes for the first load. Drive the game with env.txt TENCHU_CONTROL=<files>/control.txt plus
   `adb shell "echo 'press a' >> .../control.txt"`; adb keyevents do not reach the game. `am start` of
   TenchuActivity fails (not exported): start through the launcher (tap Play at 540,520 portrait).
+
+## Ultrawide (2026-12-07)
+- [display] aspect_ratio = 16:9 | 21:9 | 32:9 | auto (primary monitor: GetSystemMetrics / SDL desktop mode) | W:H;
+  host/aspect.cpp fixes pictureAspect() and wideFactor() (= aspect / 16:9) at the first call: next start.
+- Game side: the camera aspect is one global. sub_822A6AE8 stores 16:9 (0x8200B73C) into 0x829BF1B4;
+  getter sub_822A6C30 (only caller: thunk sub_8239ED70 <- camera setup sub_823E0F90) -> 0x8340BD48, read by
+  sub_823E1210/sub_823E15B0 into the projection builder sub_823E1128(f1 fov, f2 aspect, f3 near, f4 far).
+  TZ_OVERRIDE(822A6C30) multiplies by wideFactor: Hor+ (fov 48 deg vertical stays; postfx camera shows
+  aspect 2.333 / 3.556). The game's view culling follows (no pop-in at the edges seen in mission 1).
+- Host side (anamorphic): the guest still renders 1280x720; xenos_backend scales X by renderScale *
+  wideFactor (scaledX/scaledY) for render targets, resolves, viewports, scissors and clears, so host pixels
+  are square at the wide aspect. 2D is squeezed back to a centered 16:9 (squeezeX: frame-wide targets
+  (guest width >= 1280) after this frame's scene composite, or in frames without one judged by the previous
+  frame: title, menus, loading, movies, briefing). VTE x scale / wideFactor, offset around guest x 640, before
+  the window offset. Present letterboxes to pictureAspect(). Stable bloom boxes boxWidth = scale * wide.
+- Verified (Windows, RTX, 1280x549 / 1280x360 windows): title, loading screen and briefing pillarboxed, hideout
+  and mission 1 wide with the HUD in the 16:9 middle, pause menu; Restart Mission cuts without a fade.
+  Untested: a full-screen fade or flash drawn after the composite would cover only the middle 16:9 (none
+  found yet); in-engine cutscenes show more at the sides. build/live/aspect_shots.py <label> aspect_ratio=21:9
+  window_height=549 takes title/menu/hideout/mission shots. Linux compile only; Android launcher has
+  "Picture shape" (16:9 / Fit screen / 21:9), not built here.
+

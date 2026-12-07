@@ -7,6 +7,7 @@
 #include "kernel/control.h"
 #include "host/overlay.h"
 #include "host/settings.h"
+#include "host/aspect.h"
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -727,11 +728,17 @@ struct XenosBackend::Impl {
     // Below 1 (0.75 = 540p, 0.5 = 360p) for weak GPUs, upscaled at present.
     // Fractional at 1.5 (1080p): guest coordinates round to host pixels the same way
     // everywhere, so neighboring rectangles (tiles, resolves) still meet exactly.
+    // Ultrawide (host/aspect.h): horizontally everything is wideFactor times wider still, so the
+    // game's wider camera aspect lands on square host pixels (HUD and menus: squeezeX below).
     const float renderScale = std::clamp(host::settings().resolutionScale, 0.5f, 4.0f);
-    LONG scaled(LONG value) const { return LONG(std::lround(double(value) * renderScale)); }
-    UINT scaled(UINT value) const { return UINT(std::lround(double(value) * renderScale)); }
+    const float wideFactor = host::wideFactor();
+    const float renderScaleX = renderScale * wideFactor;
+    LONG scaledX(LONG value) const { return LONG(std::lround(double(value) * renderScaleX)); }
+    UINT scaledX(UINT value) const { return UINT(std::lround(double(value) * renderScaleX)); }
+    LONG scaledY(LONG value) const { return LONG(std::lround(double(value) * renderScale)); }
+    UINT scaledY(UINT value) const { return UINT(std::lround(double(value) * renderScale)); }
     D3D11_RECT scaled(const D3D11_RECT& rect) const {
-        return {scaled(rect.left), scaled(rect.top), scaled(rect.right), scaled(rect.bottom)};
+        return {scaledX(rect.left), scaledY(rect.top), scaledX(rect.right), scaledY(rect.bottom)};
     }
 
     // ---- MSAA override -----------------------------------------------------------------
@@ -795,8 +802,8 @@ struct XenosBackend::Impl {
         D3D11_TEXTURE2D_DESC desc{};
         const uint32_t guestHeight = (std::max)(16u, height / (samples >= 2 ? 2 : 1));
         const uint32_t hostSamples = samples == 2 ? msaaSamples : samples;
-        desc.Width = scaled(UINT(pitch));
-        desc.Height = scaled(UINT(guestHeight));
+        desc.Width = scaledX(UINT(pitch));
+        desc.Height = scaledY(UINT(guestHeight));
         desc.MipLevels = 1;
         desc.ArraySize = 1;
         desc.SampleDesc.Count = hostSamples;
@@ -941,8 +948,8 @@ struct XenosBackend::Impl {
         }
         if (!entry.texture) {
             D3D11_TEXTURE2D_DESC desc{};
-            desc.Width = scaled(UINT(width));
-            desc.Height = scaled(UINT(height));
+            desc.Width = scaledX(UINT(width));
+            desc.Height = scaledY(UINT(height));
             desc.MipLevels = 1;
             desc.ArraySize = 1;
             desc.Format = format;
@@ -1597,6 +1604,13 @@ struct XenosBackend::Impl {
             if ((vte >> (axis * 2)) & 1) scale[axis] = asFloat(reg(reg::PA_CL_VPORT_XSCALE + axis * 2));
             if ((vte >> (axis * 2 + 1)) & 1) offset[axis] = asFloat(reg(reg::PA_CL_VPORT_XSCALE + axis * 2 + 1));
         }
+        // Ultrawide: 2D (the HUD after the scene composite; whole frames without one: menus,
+        // movies, loading screens) is squeezed back to 16:9 around the picture's middle.
+        if (squeezeX(*firstTarget)) {
+            ++squeezedDraws;
+            scale[0] /= wideFactor;
+            offset[0] = kGuestFrameCenter + (offset[0] - kGuestFrameCenter) / wideFactor;
+        }
         if ((reg(reg::PA_SU_SC_MODE_CNTL) >> 16) & 1) {
             const uint32_t windowOffset = reg(reg::PA_SC_WINDOW_OFFSET);
             offset[0] += float(int32_t(windowOffset << 17) >> 17);
@@ -1714,7 +1728,7 @@ struct XenosBackend::Impl {
             bound.depth = depthView;
             forgetTextureBindings();
         }
-        const D3D11_VIEWPORT viewport{0, 0, float(scaled(UINT(width))), float(scaled(UINT(height))), 0, 1};
+        const D3D11_VIEWPORT viewport{0, 0, float(scaledX(UINT(width))), float(scaledY(UINT(height))), 0, 1};
         if (!bound.valid || std::memcmp(&viewport, &bound.viewport, sizeof(viewport)) != 0) {
             context->RSSetViewports(1, &viewport);
             bound.viewport = viewport;
@@ -1997,6 +2011,15 @@ struct XenosBackend::Impl {
                           color ? target->samples : 1, color ? target->format : DXGI_FORMAT_UNKNOWN);
     }
     bool sceneComposited = false;  // the scene composite was drawn this frame (Hide HUD skips what follows)
+    bool lastFrameComposited = false;
+    uint32_t squeezedDraws = 0;
+    static constexpr float kGuestFrameCenter = 640.0f;  // the 1280-wide front buffer's middle
+    // Draws into a frame-wide target that are 2D: after this frame's composite, or in frames
+    // that have none (judged by the previous frame: the composite comes late in a frame).
+    bool squeezeX(const RenderTarget& target) const {
+        if (wideFactor <= 1.0f || target.width < 1280) return false;
+        return sceneComposited || !lastFrameComposited;
+    }
     uint64_t hiddenHudDraws = 0;
     uint64_t draws = 0;
     uint64_t frames = 0;
@@ -2143,14 +2166,14 @@ struct XenosBackend::Impl {
                 watchResolved(base, *target);
                 const bool swap = !depthSource && ((reg(reg::RB_COPY_DEST_INFO) >> 24) & 1);
                 const bool float24 = depthSource && ((reg(reg::RB_DEPTH_INFO) >> 16) & 1);
-                const int32_t constants[8] = {int32_t(scaled(copy.left)), int32_t(scaled(copy.top)),
-                                              int32_t(scaled(UINT(destX))), int32_t(scaled(UINT(destY))),
+                const int32_t constants[8] = {int32_t(scaledX(copy.left)), int32_t(scaledY(copy.top)),
+                                              int32_t(scaledX(UINT(destX))), int32_t(scaledY(UINT(destY))),
                                               swap || float24 ? 1 : 0, 0, 0, 0};
                 writeBuffer(copyConstants, constants, sizeof(constants));
                 context->OMSetRenderTargets(1, &target->target, nullptr);
-                const D3D11_VIEWPORT viewport{float(scaled(UINT(destX))), float(scaled(UINT(destY))),
-                                              float(scaled(copy.right) - scaled(copy.left)),
-                                              float(scaled(copy.bottom) - scaled(copy.top)), 0, 1};
+                const D3D11_VIEWPORT viewport{float(scaledX(UINT(destX))), float(scaledY(UINT(destY))),
+                                              float(scaledX(copy.right) - scaledX(copy.left)),
+                                              float(scaledY(copy.bottom) - scaledY(copy.top)), 0, 1};
                 context->RSSetViewports(1, &viewport);
                 context->RSSetState(nullptr);
                 context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
@@ -2302,8 +2325,8 @@ struct XenosBackend::Impl {
 
     void copySceneOnly(const RenderTarget& target, const D3D11_RECT& scissor) {
         // The front buffer is resolved from the target's top left corner.
-        const UINT width = (std::min)(UINT(scissor.right), scaled(UINT(target.width)));
-        const UINT height = (std::min)(UINT(scissor.bottom), scaled(UINT(target.height)));
+        const UINT width = (std::min)(UINT(scissor.right), scaledX(UINT(target.width)));
+        const UINT height = (std::min)(UINT(scissor.bottom), scaledY(UINT(target.height)));
         if (scissor.left || scissor.top || target.samples != 1 || !width || !height) return;
         D3D11_TEXTURE2D_DESC desc{};
         if (sceneOnly) sceneOnly->GetDesc(&desc);
@@ -2356,7 +2379,7 @@ struct XenosBackend::Impl {
         if (it != resolved.end() && sceneOnly && sceneOnlyFrame == frames) {
             D3D11_TEXTURE2D_DESC desc{};
             sceneOnly->GetDesc(&desc);
-            if (desc.Width == scaled(UINT(it->second.width)) && desc.Height == scaled(UINT(it->second.height)))
+            if (desc.Width == scaledX(UINT(it->second.width)) && desc.Height == scaledY(UINT(it->second.height)))
                 scene = sceneOnlyView;
         }
         // The haze's depth: this frame's composite depth and camera (same size as the scene).
@@ -2414,7 +2437,9 @@ struct XenosBackend::Impl {
         tileDraws[0] = tileDraws[1] = resolves = 0;
         std::fill(std::begin(dropped), std::end(dropped), 0);
         lavaLog.endFrame(frames);
+        lastFrameComposited = sceneComposited;
         sceneComposited = false;
+        squeezedDraws = 0;
         ++frames;
         updateHotPages();
         postEffects.endFrame();

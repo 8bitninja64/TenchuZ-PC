@@ -3,6 +3,7 @@
 #include "kernel/kernel.h"
 #include "kernel/control.h"
 #include "host/settings.h"
+#include "host/aspect.h"
 #include <d3dcompiler.h>
 #ifndef _WIN32
 #include <SDL3/SDL.h>
@@ -729,10 +730,11 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
         }
     }
     if (source) {
-        // Letterbox the 16:9 game image into the window.
+        // Letterbox the game image (16:9, or wider with [display] aspect_ratio) into the window.
+        const float aspect = host::pictureAspect();
         float width = float(width_), height = float(height_);
-        if (width / height > 16.0f / 9.0f) width = height * 16.0f / 9.0f;
-        else height = width * 9.0f / 16.0f;
+        if (width / height > aspect) width = height * aspect;
+        else height = width / aspect;
         const float black[4] = {0, 0, 0, 1};
         context_->ClearRenderTargetView(target, black);
         const D3D11_VIEWPORT viewport{(width_ - width) / 2, (height_ - height) / 2, width, height, 0, 1};

@@ -5,6 +5,7 @@
 #include "network.h"
 #include "kernel/memory.h"
 #include "host/settings.h"
+#include "host/aspect.h"
 #include "host/frame_delta.h"
 #include "host/animation_timing.h"
 #include "host/overlay.h"
@@ -28,6 +29,16 @@ using namespace tz;
 TZ_OVERRIDE(82375C10) {
     if (net::enabled() && ctx.r3.u32) net::beginDisconnect(load32(ctx.r3.u32 + 8));
     __imp__sub_82375C10(ctx, base);
+}
+
+// Ultrawide ([display] aspect_ratio, host/aspect.h): the camera's aspect getter (its only
+// caller is the camera setup sub_823E0F90, which feeds the projection sub_823E1128 and the
+// game's view culling). The vertical field of view stays: Hor+. The renderer draws the
+// scene that much wider and keeps the HUD at 16:9.
+TZ_OVERRIDE(822A6C30) {
+    __imp__sub_822A6C30(ctx, base);
+    const float wide = host::wideFactor();
+    if (wide > 1.0f) ctx.f1.f64 = double(float(ctx.f1.f64 * wide));
 }
 
 // System Link can run without voice chat. The title ignores XHV engine creation

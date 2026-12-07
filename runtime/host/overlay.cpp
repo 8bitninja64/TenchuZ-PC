@@ -4,6 +4,7 @@
 #include "host/gamepad.h"
 #include "host/input.h"
 #include "host/settings.h"
+#include "host/aspect.h"
 #include "host/update_check.h"
 #include "gpu/d3d11/texture_replace.h"
 #include "kernel/kernel.h"
@@ -440,6 +441,26 @@ bool drawDisplay(Settings& st) {
                 changed = true;
             }
         ImGui::EndCombo();
+    }
+    // Ultrawide (host/aspect.h): wider shapes show more at the sides; HUD and menus stay 16:9.
+    static const std::pair<float, const char*> aspects[] = {
+        {16.0f / 9.0f, "16:9 (original)"}, {21.0f / 9.0f, "21:9 (ultrawide)"}, {32.0f / 9.0f, "32:9 (super ultrawide)"},
+        {0.0f, "Fit to screen"}};
+    std::string aspectLabel = aspectRatioText(st.aspectRatio);
+    for (const auto& [value, label] : aspects)
+        if (aspectRatioText(value) == aspectLabel) aspectLabel = label;
+    if (ImGui::BeginCombo("Aspect ratio", aspectLabel.c_str())) {
+        for (const auto& [value, label] : aspects)
+            if (ImGui::Selectable(label, aspectRatioText(value) == aspectRatioText(st.aspectRatio))) {
+                st.aspectRatio = value;
+                changed = true;
+            }
+        ImGui::EndCombo();
+    }
+    if (st.aspectRatio <= 0.0f) {
+        const float monitor = monitorAspect();
+        if (monitor > 0.0f) ImGui::TextDisabled("This screen: %.2f:1 (%s)", monitor,
+                                                monitor > 16.0f / 9.0f + 0.01f ? "wider than 16:9" : "16:9 picture");
     }
     static const int levels[] = {1, 2, 4, 8, 16};
     char anisotropy[16];

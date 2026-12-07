@@ -43,6 +43,17 @@
       "defaults": { "display/resolution_scale": "1" }
     },
     {
+      "id": "aspect_ratio", "label": "Aspect ratio",
+      "help": "Wider shapes fill ultrawide monitors and show more of the world at the sides. The HUD, menus and movies stay 16:9 in the middle.",
+      "choices": [
+        { "label": "16:9 (original)", "set": { "display/aspect_ratio": "16:9" } },
+        { "label": "21:9", "set": { "display/aspect_ratio": "21:9" } },
+        { "label": "32:9", "set": { "display/aspect_ratio": "32:9" } },
+        { "label": "Fit to screen", "set": { "display/aspect_ratio": "auto" } }
+      ],
+      "defaults": { "display/aspect_ratio": "16:9" }
+    },
+    {
       "id": "frame_rate", "label": "Frame rate limit",
       "help": "30 is the console's pacing. Game speed is the same at every rate. Multiplayer always runs at 30.",
       "choices": [

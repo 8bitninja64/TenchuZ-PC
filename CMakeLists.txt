@@ -90,6 +90,7 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/control.cpp
     runtime/kernel/host_profiler.cpp
     runtime/host/settings.cpp
+    runtime/host/aspect.cpp
     runtime/host/input.cpp
     runtime/host/gamepad.cpp
     runtime/host/overlay.cpp
