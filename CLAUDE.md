@@ -690,3 +690,20 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Depth of field is off by default since v0.4.3 (sharpest picture). [game] settings_revision: an existing
   TenchuZ.ini without it (or < 2) gets depth_of_field = false once, and instance() saves at once (outside the
   static initializer) so later hand or launcher edits stick. Bump the revision for future default changes.
+
+## lava_Floor_Log (2026-12-07, issue #3 data from AMD players)
+- gpu/d3d11/lava_floor_log.*: the training stage (imports_io resolve sees game:\DATA\SET\TUTORIAL.set; any
+  other data/set/*.set ends it) gets frames captured 10, 25 and 45 s after loading (at most 9 per session).
+  After every draw of a captured frame an 8x8 grid of the first color target is copied (MSAA resolved into
+  resolveScratch first) into per-format staging rows, read at the swap. lava_Floor_Log.txt next to
+  TenchuZ.exe (settingsFilePath's folder): GPU, UMD driver version, d3dcompiler/d3d11 versions, settings,
+  then per draw shaders/target/changed/peak/mean, HOT = non-finite, >4 on float targets, negative, or
+  luma <0.35 -> >0.9; the first 24 HOT draws dump pixel constants c0-c255 (raw bits), bools, texture
+  fetch constants and bound views. Data only (the user: no screenshots). Captures cost ~one hitch each.
+- Every captured color target in the training stage is RGBA8 (80 depth-only shadow draws are "not read"),
+  so the glow should show as dark->white. RTX 3070 run: 0 HOT. Faking it with
+  TENCHU_PS_OVERRIDE=85EE37AF86486514=float4(8,8,8,1) flags 13 HOT draws with details. Shader bytecode is
+  the same on every PC (FXC on the CPU, same d3dcompiler_47): an AMD-only difference is the driver's
+  DXBC compile or the hardware; translated HLSL for a hash can be rebuilt here.
+- TENCHU_TRACE=warp: Microsoft's WARP software device (Windows). Too slow for timed navigation scripts
+  (the training route landed in Character Settings).

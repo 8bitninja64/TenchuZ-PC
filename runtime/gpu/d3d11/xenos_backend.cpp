@@ -2,6 +2,7 @@
 #include "gpu/registers.h"
 #include "gpu/d3d11/texture_cache.h"
 #include "gpu/d3d11/post_effects.h"
+#include "gpu/d3d11/lava_floor_log.h"
 #include "kernel/kernel.h"
 #include "kernel/control.h"
 #include "host/overlay.h"
@@ -971,6 +972,7 @@ struct XenosBackend::Impl {
     std::map<uint32_t, ID3D11SamplerState*> samplers;
     TextureCache textures;
     PostEffects postEffects;
+    lavalog::Recorder lavaLog{device, context};  // lava_Floor_Log.txt (issue #3)
     ID3D11Texture2D* whiteTexture = nullptr;
     ID3D11ShaderResourceView* whiteView = nullptr;
 
@@ -1919,6 +1921,7 @@ struct XenosBackend::Impl {
             release(target);
         }
         context->Draw(UINT(vertexCount), 0);
+        if (lavaLog.capturing()) noteLavaDraw(primitive, count, vsHash, psHash, ps, firstTarget, pixelViews, pixelViewCount);
         // The scene before the HUD: for HDR, color grading, and while the menu is open (the Color
         // page grades the paused frame live).
         if (psHash == kSceneCompositeShader && (renderer.wantsSceneOnly() || host::overlay::isOpen()))
@@ -1933,6 +1936,59 @@ struct XenosBackend::Impl {
             release(statistics);
         }
         ++draws;
+    }
+    // lava_Floor_Log: what one draw did, for the captured training-stage frames (issue #3).
+    void noteLavaDraw(uint32_t primitive, uint32_t count, uint64_t vsHash, uint64_t psHash, const CompiledShader* ps,
+                      const RenderTarget* target, ID3D11ShaderResourceView* const* views, UINT viewCount) {
+        lavalog::DrawDetails details;
+        details.primitive = primitive;
+        details.count = count;
+        details.vs = vsHash;
+        details.ps = psHash;
+        details.surfaceInfo = reg(reg::RB_SURFACE_INFO);
+        details.colorInfo = reg(reg::RB_COLOR_INFO);
+        details.depthInfo = reg(reg::RB_DEPTH_INFO);
+        details.depthControl = reg(reg::RB_DEPTHCONTROL);
+        details.colorMask = reg(reg::RB_COLOR_MASK);
+        details.blend = reg(reg::RB_BLENDCONTROL0);
+        details.colorControl = reg(reg::RB_COLORCONTROL);
+        details.alphaRef = reg(reg::RB_ALPHA_REF);
+        details.windowOffset = reg(reg::PA_SC_WINDOW_OFFSET);
+        details.modeControl = reg(reg::RB_MODECONTROL);
+        for (uint32_t i = 0; i < 256 * 4; ++i) details.pixelConstants[i] = reg(reg::SHADER_CONSTANT_000_X + 1024 + i);
+        for (uint32_t b = 0; b < 8; ++b) details.bools[b] = reg(reg::SHADER_CONSTANT_BOOL_000_031 + b);
+        if (ps) {
+            for (const auto& texture : ps->info.textures) {
+                lavalog::DrawDetails::Fetch fetch;
+                fetch.constant = texture.fetchConstant;
+                for (uint32_t w = 0; w < 6; ++w) fetch.words[w] = reg(reg::SHADER_CONSTANT_FETCH_00_0 + texture.fetchConstant * 6 + w);
+                details.fetches.push_back(fetch);
+            }
+        }
+        for (UINT t = 0; t < viewCount; ++t) {
+            std::string text = "none";
+            if (views[t]) {
+                ID3D11Resource* resource = nullptr;
+                views[t]->GetResource(&resource);
+                ID3D11Texture2D* texture = nullptr;
+                if (resource && SUCCEEDED(resource->QueryInterface(__uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&texture)))) {
+                    D3D11_TEXTURE2D_DESC desc{};
+                    texture->GetDesc(&desc);
+                    char line[128];
+                    snprintf(line, sizeof(line), "%ux%u dxgi %u mips %u x%u%s", desc.Width, desc.Height, unsigned(desc.Format),
+                             desc.MipLevels, desc.SampleDesc.Count, (desc.BindFlags & D3D11_BIND_RENDER_TARGET) ? " target" : "");
+                    text = line;
+                    texture->Release();
+                } else {
+                    text = "not 2D";
+                }
+                if (resource) resource->Release();
+            }
+            details.views.push_back(std::move(text));
+        }
+        const bool color = target && target->color;
+        lavaLog.afterDraw(std::move(details), color ? target->texture : nullptr, color ? target->resolveScratch : nullptr,
+                          color ? target->samples : 1, color ? target->format : DXGI_FORMAT_UNKNOWN);
     }
     uint64_t draws = 0;
     uint64_t frames = 0;
@@ -2349,6 +2405,7 @@ struct XenosBackend::Impl {
         draws = 0;
         tileDraws[0] = tileDraws[1] = resolves = 0;
         std::fill(std::begin(dropped), std::end(dropped), 0);
+        lavaLog.endFrame(frames);
         ++frames;
         updateHotPages();
         postEffects.endFrame();

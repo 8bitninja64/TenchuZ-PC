@@ -356,8 +356,18 @@ bool D3D11Renderer::initialize(HWND target) {
         }
     }
 #endif
-    HRESULT created = D3D11CreateDevice(preferred, preferred ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE,
+#ifdef _WIN32
+    // TENCHU_TRACE=warp: Microsoft's software rasterizer, a third D3D11 driver for checking
+    // driver-specific rendering (issue #3: AMD-only bright floors). Very slow.
+    const bool warp = traceEnabled("warp");
+    if (warp) release(preferred);
+#else
+    const bool warp = false;
+#endif
+    HRESULT created = D3D11CreateDevice(preferred, warp ? D3D_DRIVER_TYPE_WARP
+                                                   : preferred ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_HARDWARE,
                                         nullptr, flags, levels, 2, D3D11_SDK_VERSION, &device_, nullptr, &context_);
+    if (warp) logf("[d3d11] WARP software device: %s", SUCCEEDED(created) ? "created" : "failed");
     if (FAILED(created) && preferred)
         created = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels, 2, D3D11_SDK_VERSION,
                                     &device_, nullptr, &context_);

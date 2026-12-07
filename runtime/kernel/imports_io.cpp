@@ -14,6 +14,10 @@
 #include <mutex>
 #include <shared_mutex>
 
+namespace tz::lavalog {
+void noteGameFile(const std::string& relativeLowerPath);  // gpu/d3d11/lava_floor_log.h
+}
+
 using namespace tz;
 
 namespace {
@@ -301,6 +305,12 @@ bool resolveLocation(const std::string& guestPath, Location& location) {
         start = end + 1;
     }
     location.host = result;
+    if (rootName == "game" && rest.size() > 4 && (rest.back() == 't' || rest.back() == 'T')) {
+        // lava_Floor_Log (issue #3) watches which stage's set file loads.
+        std::string relative = lower(rest);
+        std::replace(relative.begin(), relative.end(), '\\', '/');
+        lavalog::noteGameFile(relative);
+    }
     if (rootName == "game" && !host::settings().playAs.empty()) {
         std::string relative = lower(rest);
         std::replace(relative.begin(), relative.end(), '\\', '/');
