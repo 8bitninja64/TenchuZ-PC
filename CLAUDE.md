@@ -707,3 +707,13 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   DXBC compile or the hardware; translated HLSL for a hash can be rebuilt here.
 - TENCHU_TRACE=warp: Microsoft's WARP software device (Windows). Too slow for timed navigation scripts
   (the training route landed in Character Settings).
+
+## Hide HUD (2026-12-07, issue #18)
+- F9 / Esc > Display / control `hud hide|show`: host::overlay::hudHidden(); the backend skips every draw after
+  the scene composite (ps 7582CB38B8D839B4) in that frame (sceneComposited, reset at the swap; resolves still
+  run). In the training stage those are 17 sprite draws, ps C148D5EC3D3F6D33 (ring, items, caption box).
+  The game's pause menu and mission map are drawn the same way, so filterGamePad shows the HUD again on
+  Start/Back. Not saved. A 2 s note says so (not in `shot` captures, taken before the overlay).
+- The game's task list in gameplay (list 82B5A65C 28): TaskHeader, SceneBegin, PAUSE, PROCESS, TITLE,
+  CharaMake, Kunai, DecideEff, PartCtrl, SceneEnd: no separate HUD task. Ghidra (GhidraMCP) has no Tenchu
+  program loaded; build/image.bin has no HUD-named strings.

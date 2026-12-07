@@ -37,6 +37,12 @@ bool ownsInput();  // the game sees neutral controls (open, or buttons still hel
 // reaches the game on its own: `buttons` may change.
 bool filterGamePad(uint16_t& buttons);
 
+// Hide HUD (issue #18): F9 or Esc > Display. While set, the renderer skips what the game draws
+// after its 3D scene (health, items, captions). Not saved; Start or Back (the game's pause menu
+// and mission map) show the HUD again so the game's own menus are never invisible.
+bool hudHidden();
+void setHudHidden(bool hidden);
+
 // Window messages the menu posts to the window thread.
 constexpr UINT kMessageMenu = WM_APP + 2;        // menu opened or closed
 constexpr UINT kMessageFullscreen = WM_APP + 3;  // wParam: fullscreen on/off

@@ -214,6 +214,7 @@ RTX 3070 laptop; menus and the hideout run far higher.
   perfect stealth record; and actions: max money, unlock all skills, fill item stock, unlock
   all costumes.
 - **Alt+Enter** or **F11**: toggle borderless fullscreen.
+- **F9**: hide the game's HUD (health, items, on-screen captions) for a clean screen; F9, Start or Back shows it again. Also in Esc > Display.
 - Controller: any pad SDL3 recognizes, buttons by position as on an Xbox pad; the first
   connected pad is player 1. Layouts come from `gamecontrollerdb.txt` next to the
   executable; add your own lines to `gamecontrollerdb_user.txt`. Keyboard and mouse act as controller 1:

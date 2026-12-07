@@ -66,6 +66,8 @@ std::atomic<bool> g_holdInput{false};  // after closing: pads stay away from the
 std::atomic<bool> g_comboLatched{false};
 std::atomic<bool> g_paused{false};  // the menu paused the game since the last frame time
 std::atomic<bool> g_initialized{false};
+std::atomic<bool> g_hudHidden{false};
+std::atomic<int64_t> g_hudNoteAt{0};  // GetTickCount64 of the last Hide HUD change (short note)
 HWND g_window = nullptr;
 ID3D11DeviceContext* g_context = nullptr;
 
@@ -378,6 +380,9 @@ bool drawDisplay(Settings& st) {
         ImGui::TextColored(kGold, "Switching to or from 30 fps applies on the next start.");
     changed |= ImGui::Checkbox("VSync", &st.vsync);
     changed |= ImGui::Checkbox("Show FPS counter", &st.showFps);
+    bool hideHud = g_hudHidden;
+    if (ImGui::Checkbox("Hide the game's HUD (F9)", &hideHud)) setHudHidden(hideHud);
+    if (hideHud) ImGui::TextDisabled("Start or Back shows it again.");
     // HDR10: switches live; needs Windows HDR ("Use HDR" in Display settings) on this monitor.
     changed |= ImGui::Checkbox("HDR", &st.hdr);
     if (st.hdr && !hdrAvailable())
@@ -1540,7 +1545,13 @@ bool filterGamePad(uint16_t& buttons) {
         return true;
     }
     buttons = gate.filter(buttons, false, GetTickCount64());
+    // Hide HUD: the game's pause menu (Start) and mission map (Back) are drawn like the HUD.
+    if ((buttons & (kBack | kStart)) && g_hudHidden) setHudHidden(false);
     return false;
+}
+bool hudHidden() { return g_hudHidden; }
+void setHudHidden(bool hidden) {
+    if (g_hudHidden.exchange(hidden) != hidden) g_hudNoteAt = int64_t(GetTickCount64());
 }
 bool ownsInput() { return g_open || g_holdInput; }
 
@@ -1554,6 +1565,10 @@ bool handleMessage(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     const bool repeat = keyDown && (lParam & (1 << 30));    // Esc opens the menu (and frees a captured mouse cursor with it).
     if (keyDown && wParam == VK_ESCAPE && !g_open) {
         if (!repeat) setOpen(true);
+        return true;
+    }
+    if (keyDown && wParam == VK_F1 + 8 && !g_open) {  // F9: Hide HUD
+        if (!repeat) setHudHidden(!g_hudHidden);
         return true;
     }
     if (!g_open) return false;
@@ -1631,7 +1646,12 @@ void render(ID3D11RenderTargetView* target, float fps) {
     const bool showFps = settings().showFps;
     std::string noticeText;
     int64_t noticeAge = 0;
-    const bool notice = !g_open && net::presence::notice(noticeText, noticeAge) && noticeAge < kNoticeMs;
+    bool notice = !g_open && net::presence::notice(noticeText, noticeAge) && noticeAge < kNoticeMs;
+    // A short note when Hide HUD changes (gone after 2 s, so it stays out of screenshots).
+    if (!g_open && !notice && g_hudNoteAt && int64_t(GetTickCount64()) - g_hudNoteAt < 2000) {
+        noticeText = g_hudHidden ? "HUD hidden (F9 or Start shows it)" : "HUD shown";
+        notice = true;
+    }
     if (!g_open && !showFps && !notice) return;
     std::lock_guard lock(g_mutex);
     ImGui_ImplDX11_NewFrame();

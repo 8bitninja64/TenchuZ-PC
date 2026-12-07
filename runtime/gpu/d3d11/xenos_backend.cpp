@@ -1399,6 +1399,11 @@ struct XenosBackend::Impl {
             resolve();
             return;
         }
+        // Hide HUD (F9, issue #18): the HUD is what the game draws after its scene composite.
+        if (sceneComposited && host::overlay::hudHidden()) {
+            ++hiddenHudDraws;
+            return;
+        }
         if (edramMode != 4 && edramMode != 5) { ++dropped[0]; return; }  // mode
         const uint32_t primitive = request.initiator & 0x3F;
         const uint32_t count = request.initiator >> 16;
@@ -1921,6 +1926,7 @@ struct XenosBackend::Impl {
             release(target);
         }
         context->Draw(UINT(vertexCount), 0);
+        if (psHash == kSceneCompositeShader) sceneComposited = true;
         if (lavaLog.capturing()) noteLavaDraw(primitive, count, vsHash, psHash, ps, firstTarget, pixelViews, pixelViewCount);
         // The scene before the HUD: for HDR, color grading, and while the menu is open (the Color
         // page grades the paused frame live).
@@ -1990,6 +1996,8 @@ struct XenosBackend::Impl {
         lavaLog.afterDraw(std::move(details), color ? target->texture : nullptr, color ? target->resolveScratch : nullptr,
                           color ? target->samples : 1, color ? target->format : DXGI_FORMAT_UNKNOWN);
     }
+    bool sceneComposited = false;  // the scene composite was drawn this frame (Hide HUD skips what follows)
+    uint64_t hiddenHudDraws = 0;
     uint64_t draws = 0;
     uint64_t frames = 0;
     uint32_t tileDraws[2] = {}, resolves = 0;  // per frame (swap trace)
@@ -2406,6 +2414,7 @@ struct XenosBackend::Impl {
         tileDraws[0] = tileDraws[1] = resolves = 0;
         std::fill(std::begin(dropped), std::end(dropped), 0);
         lavaLog.endFrame(frames);
+        sceneComposited = false;
         ++frames;
         updateHotPages();
         postEffects.endFrame();

@@ -293,6 +293,11 @@ void execute(Controller& c, Clock::time_point now) {
             stream >> where;
             uint32_t address = guestAddress(where);
             for (std::string word; stream >> word; address += 4) tz::store32(address, uint32_t(strtoul(word.c_str(), nullptr, 16)));
+        } else if (command == "hud") {
+            // hud hide|show: Esc > Display > Hide HUD (F9).
+            std::string state;
+            stream >> state;
+            host::overlay::setHudHidden(state == "hide");
         } else if (command == "list") {
             // list <hex head> <hex next offset> [words]: walks a linked list from *head,
             // logging each node's first words.
