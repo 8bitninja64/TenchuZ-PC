@@ -12,6 +12,10 @@ Extras > Play as (experimental)
 - A new Extras page in the Esc / F1 menu. Play as replaces your ninja's model with one of the game's own characters (36 of them: Rikimaru, mission targets, enemies, villagers). It moves with your ninja's animations and keeps your sword. It applies when you next enter the hideout or start a mission; choose "Your ninja (off)" to get your own outfit back.
 - Experimental: playing as another character might have glitches. In multiplayer, other ninjas also look like this character on your screen.
 
+AMD players: help with the glowing lava floor (#3)
+- This build writes a small diagnostic file when you play the training stage: lava_Floor_Log.txt, in the same folder as TenchuZ.ini (next to TenchuZ.exe on Windows). It records your GPU, driver and graphics settings and numbers from three frames; it contains no screenshots or personal files, and it costs only a short hitch.
+- If the training stage's floor glows on your AMD graphics card, play the training stage for about a minute, then attach lava_Floor_Log.txt to issue #3. Logs from AMD cards that show the floor correctly are useful too.
+
 Android (#13, still experimental)
 - The app opens on a launcher screen: Play, the disc and game module (both can be anywhere on the phone), quick settings, a Graphics page (presets and the TenchuZ.ini settings), Controls, Drivers (Automatic, the phone's own, the bundled Turnip, or an imported AdrenoTools .zip or .so) and More (language, share log, files).
 - Turnip for Adreno is built so that DXVK accepts it (#17: on an Adreno 725 the bundled driver loaded but DXVK skipped it). Testers with Adreno phones are welcome.
