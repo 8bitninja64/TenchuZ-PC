@@ -1,25 +1,15 @@
-v0.4.7: ultrawide screens, Hide HUD, Play as, and a launcher screen for Android.
-
-Ultrawide (experimental)
-- Esc > Display > Aspect ratio: 16:9 (original, the default), 21:9 (ultrawide), 32:9 (super ultrawide) or Fit to screen, which uses your monitor's own shape. Also in TenchuZ.ini ([display] aspect_ratio) and the Android launcher. Applies at the next start.
-- Wider shapes show more of the world at the sides with the same vertical view. The HUD, menus, loading screens, briefings and movies stay 16:9 in the middle of the picture. Monitors narrower than 16:9 keep the 16:9 picture.
-- Experimental: a fade or flash drawn over the HUD would cover only the middle 16:9, and in-engine cutscenes show more at the sides than they were framed for. Please report what looks wrong.
-
-Hide HUD (#18)
-- F9, or Esc > Display > Hide HUD, hides health, items and on-screen captions for a clean picture. F9, Start or Back shows it again, so the pause menu and mission map never open invisible.
-
-Extras > Play as (experimental)
-- A new Extras page in the Esc / F1 menu. Play as replaces your ninja's model with one of the game's own characters (36 of them: Rikimaru, mission targets, enemies, villagers). It moves with your ninja's animations and keeps your sword. It applies when you next enter the hideout or start a mission; choose "Your ninja (off)" to get your own outfit back.
-- Experimental: playing as another character might have glitches. In multiplayer, other ninjas also look like this character on your screen.
-
-AMD players: help with the glowing lava floor (#3)
-- This build writes a small diagnostic file when you play the training stage: lava_Floor_Log.txt, in the same folder as TenchuZ.ini (next to TenchuZ.exe on Windows). It records your GPU, driver and graphics settings and numbers from three frames; it contains no screenshots or personal files, and it costs only a short hitch.
-- If the training stage's floor glows on your AMD graphics card, play the training stage for about a minute, then attach lava_Floor_Log.txt to issue #3. Logs from AMD cards that show the floor correctly are useful too.
+v0.4.8: Android fixes from tester reports (#13) and an app icon.
 
 Android (#13, still experimental)
-- The app opens on a launcher screen: Play, the disc and game module (both can be anywhere on the phone), quick settings, a Graphics page (presets and the TenchuZ.ini settings), Controls, Drivers (Automatic, the phone's own, the bundled Turnip, or an imported AdrenoTools .zip or .so) and More (language, share log, files).
-- Turnip for Adreno is built so that DXVK accepts it (#17: on an Adreno 725 the bundled driver loaded but DXVK skipped it). Testers with Adreno phones are welcome.
+- Black screen with sound on Adreno phones: when the phone was held sideways, the picture was rebuilt every frame and never shown (seen on an Adreno 740 with Turnip). The game now lets the phone turn the picture itself and keeps it in step when the window changes size. Not yet confirmed on a phone: Adreno 7xx testers, please tell us whether you now see the game, and attach TenchuZ.log (in the app's files folder, user/) if not.
+- Choosing an extracted game folder outside Android/data was always refused. Folders anywhere on the phone's storage or SD card can be chosen now (All files access is still needed for a folder; a picked .iso needs no permission).
+- Adreno 6xx phones (Snapdragon 865/870/888 and older, Adreno 650 and similar): Turnip on these GPUs lacks 8-bit storage, which the Direct3D translation layer (DXVK 3.1) requires, so the game cannot run on them yet. The game now says so clearly instead of a general message, and the log lists "8-bit storage" as missing.
+- The app has its own icon: a brush-stroke Z over a moonlit sky.
+- Not there yet: on-screen touch controls. Use a controller for now.
 
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. On Windows and Linux the game code is prepared again once on the first start after updating (about two minutes), because the ultrawide camera changes it. On Android, a tenchu_game.so from v0.4.2 or later still works; build it again with this release's "Android module" to use the wider aspect ratios. The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. Install the Android APK over the previous one: your files folder is kept.
+Windows and Linux
+- Nothing new apart from the clearer message when no graphics card can run the game; updating is optional.
+
+Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not need to be prepared again. On Android, install the APK over the previous one: your files folder is kept, and a tenchu_game.so from v0.4.2 or later still works (build it with v0.4.7 or later's "Android module" for the wider aspect ratios). The Linux package targets glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
 
 No game data is included.
