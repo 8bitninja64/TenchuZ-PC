@@ -2,10 +2,12 @@ package io.github.tenchuzpc;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -16,6 +18,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -41,6 +44,8 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -808,6 +813,14 @@ public class LauncherActivity extends Activity {
 
         LinearLayout help = card();
         heading(help, "Problems?", "Report them on GitHub with your phone model and the log.");
+        boolean pictures = Launch.prefs(this).getBoolean(Launch.TEST_PICTURES, false);
+        toggle(help, "Save test pictures", "For a black or broken screen: while the game runs it keeps a picture "
+                + "of what it draws (every 10 seconds). \"Share TenchuZ.log\" then shares the picture too and saves it "
+                + "in Pictures/TenchuZ. The game stutters briefly each time; turn it off afterwards.", pictures,
+                i -> {
+                    Launch.prefs(this).edit().putBoolean(Launch.TEST_PICTURES, i == 1).apply();
+                    show(tab);
+                });
         addButton(help, button("Share TenchuZ.log", 0xFF1F3340, TEXT, v -> shareLog()));
         addButton(help, button("Open the project page", CARD, TEXT, v -> {
             try {
@@ -862,10 +875,88 @@ public class LauncherActivity extends Activity {
             return;
         }
         String header = "Tenchu Z Recomp log · " + Build.MANUFACTURER + " " + Build.MODEL + " · Android " + Build.VERSION.RELEASE + "\n\n";
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_SUBJECT, "TenchuZ.log");
-        send.putExtra(Intent.EXTRA_TEXT, header + text);
-        startActivity(Intent.createChooser(send, "Share TenchuZ.log"));
+        File picture = new File(Launch.testPictureDir(this), "latest.bmp");
+        if (!picture.isFile()) {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "TenchuZ.log");
+            send.putExtra(Intent.EXTRA_TEXT, header + text);
+            startActivity(Intent.createChooser(send, "Share TenchuZ.log"));
+            return;
+        }
+        toast("Preparing the test picture...");
+        final String logText = text;
+        new Thread(() -> {
+            String[] summary = new String[1];
+            Uri uri = savePicture(picture, summary);
+            new Handler(Looper.getMainLooper()).post(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.putExtra(Intent.EXTRA_SUBJECT, "TenchuZ.log");
+                send.putExtra(Intent.EXTRA_TEXT, header + summary[0] + "\n\n" + logText);
+                if (uri != null) {
+                    send.setType("image/png");
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    toast("The test picture is also in Pictures/TenchuZ.");
+                } else {
+                    send.setType("text/plain");
+                }
+                startActivity(Intent.createChooser(send, "Share TenchuZ.log"));
+            });
+        }, "test-picture").start();
+    }
+
+    // The game's latest.bmp (32-bit BGRA, bottom-up, written by the renderer's capture) as a PNG in
+    // Pictures/TenchuZ, plus a line saying how dark it is. Returns null if it cannot be saved.
+    private Uri savePicture(File bmp, String[] summary) {
+        summary[0] = "Test picture: could not be read.";
+        try {
+            byte[] data = new byte[(int) bmp.length()];
+            try (FileInputStream in = new FileInputStream(bmp)) {
+                int read = 0;
+                while (read < data.length) {
+                    int n = in.read(data, read, data.length - read);
+                    if (n < 0) break;
+                    read += n;
+                }
+            }
+            ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+            int offset = buffer.getInt(10), width = buffer.getInt(18), height = buffer.getInt(22);
+            int bits = buffer.getShort(28);
+            if (data[0] != 'B' || data[1] != 'M' || bits != 32 || width <= 0 || height <= 0
+                    || offset + (long) width * height * 4 > data.length) return null;
+            int[] pixels = new int[width * height];
+            long dark = 0, luma = 0;
+            for (int y = 0; y < height; ++y) {
+                int row = offset + (height - 1 - y) * width * 4;  // bottom-up
+                for (int x = 0; x < width; ++x) {
+                    int p = row + x * 4;
+                    int b = data[p] & 0xFF, g = data[p + 1] & 0xFF, r = data[p + 2] & 0xFF;
+                    pixels[y * width + x] = 0xFF000000 | (r << 16) | (g << 8) | b;  // alpha ignored
+                    if (r + g + b < 24) ++dark;
+                    luma += (r * 299 + g * 587 + b * 114) / 1000;
+                }
+            }
+            long count = (long) width * height;
+            summary[0] = String.format(Locale.ROOT, "Test picture (what the game drew, %dx%d, %s): %d%% black, "
+                    + "average brightness %d/255.", width, height,
+                    new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(bmp.lastModified()),
+                    dark * 100 / count, luma / count);
+            Bitmap bitmap = Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888);
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, "TenchuZ_test_" + System.currentTimeMillis() + ".png");
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TenchuZ");
+            Uri uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) return null;
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null || !bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return null;
+            }
+            bitmap.recycle();
+            return uri;
+        } catch (Exception | OutOfMemoryError e) {
+            summary[0] = "Test picture: could not be saved (" + e + ").";
+            return null;
+        }
     }
 }

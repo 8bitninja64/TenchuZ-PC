@@ -87,7 +87,8 @@ private:
     uint32_t syncInterval();
     uint32_t refresh_ = 0;
     bool lastCaptureSuspicious_ = false;
-    // TENCHU_SCREENSHOTS=<dir>,<every N frames> saves presented frames as BMP (the SDR image);
+    // TENCHU_SCREENSHOTS=<dir>,<every N frames>[,latest] saves presented frames as BMP (the SDR
+    // image), one file per frame or, with ",latest", only latest.bmp (overwritten);
     // a control-file shot also takes a repeated frame (the paused game under the menu, which is
     // drawn after the capture).
     void captureIfRequested(bool repeat, bool afterMenu = false);

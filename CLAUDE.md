@@ -779,6 +779,12 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   own WSI over Turnip's VK_ANDROID_native_buffer (gralloc). Open question: does DXVK on Turnip draw a black
   picture, or do good pictures not reach the display? TENCHU_SCREENSHOTS=<dir>,<N> (env.txt) saves back
   buffers as BMP and would tell, but testers cannot easily write env.txt under Android/data.
+- Launcher "Save test pictures" (More page, pref test_pictures): Launch.applyEnvironment clears
+  user/test_pictures and sets TENCHU_SCREENSHOTS=<that>,600,latest (",latest" = one latest.bmp, written
+  as latest.tmp then renamed). "Share TenchuZ.log" then converts it to a PNG in Pictures/TenchuZ
+  (MediaStore, no permission on API 30+), shares it as EXTRA_STREAM and puts "N% black, average
+  brightness N/255" above the log. Verified in the emulator (lavapipe): title-screen picture, overwrite,
+  share sheet, summary line. Not yet run on a phone.
 - Adreno 650 + bundled Turnip: DXVK 3.1 skips it for storageBuffer8BitAccess (it also requires shaderInt8).
   Turnip sets storage_8bit only on Adreno 7xx (freedreno_devices.py), so Adreno 6xx cannot run DXVK 3.1 at
   all; the probe now lists "8-bit storage" and the message says so. Fix options: a DXVK patch making 8-bit

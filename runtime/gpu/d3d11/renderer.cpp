@@ -849,18 +849,34 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
 }
 
 void D3D11Renderer::captureIfRequested(bool repeat, bool afterMenu) {
-    static const auto settings = [] {
+    struct Settings {
+        std::filesystem::path dir;
+        uint64_t every = 0;
+        bool latestOnly = false;  // ",latest": one file, latest.bmp, overwritten (the Android launcher's test pictures)
+    };
+    static const Settings settings = [] {
         wchar_t value[MAX_PATH]{};
-        std::pair<std::filesystem::path, uint64_t> result{{}, 0};
+        Settings result;
         if (!GetEnvironmentVariableW(L"TENCHU_SCREENSHOTS", value, MAX_PATH)) return result;
         std::wstring text = value;
         const size_t comma = text.find(L',');
-        result.first = text.substr(0, comma);
-        result.second = comma == std::wstring::npos ? 60 : std::stoull(text.substr(comma + 1));
-        std::filesystem::create_directories(result.first);
+        result.dir = text.substr(0, comma);
+        if (comma != std::wstring::npos) {
+            std::wstring rest = text.substr(comma + 1);
+            const size_t second = rest.find(L',');
+            if (second != std::wstring::npos) {
+                result.latestOnly = rest.substr(second + 1) == L"latest";
+                rest = rest.substr(0, second);
+            }
+            result.every = std::wcstoull(rest.c_str(), nullptr, 10);
+        } else {
+            result.every = 60;
+        }
+        std::error_code error;
+        std::filesystem::create_directories(result.dir, error);
         return result;
     }();
-    std::filesystem::path target;
+    std::filesystem::path target, finalName;  // finalName: target is a temporary file renamed to it
     if (afterMenu) {
         if (menuShot_.empty()) return;
         target = std::filesystem::u8path(menuShot_);
@@ -871,10 +887,15 @@ void D3D11Renderer::captureIfRequested(bool repeat, bool afterMenu) {
             return;
         }
         target = requested;
-    } else if (!repeat && !settings.first.empty() && settings.second && frame_ % settings.second == 0) {
-        char name[64];
-        snprintf(name, sizeof(name), "frame_%06llu.bmp", (unsigned long long)frame_);
-        target = settings.first / name;
+    } else if (!repeat && !settings.dir.empty() && settings.every && frame_ % settings.every == 0) {
+        if (settings.latestOnly) {
+            target = settings.dir / "latest.tmp";
+            finalName = settings.dir / "latest.bmp";
+        } else {
+            char name[64];
+            snprintf(name, sizeof(name), "frame_%06llu.bmp", (unsigned long long)frame_);
+            target = settings.dir / name;
+        }
     } else {
         return;
     }
@@ -941,6 +962,10 @@ void D3D11Renderer::captureIfRequested(bool repeat, bool afterMenu) {
                 fwrite(row, 4, desc.Width, out);
             }
             fclose(out);
+            if (!finalName.empty()) {
+                std::error_code error;
+                std::filesystem::rename(target, finalName, error);
+            }
         }
         context_->Unmap(staging, 0);
     }

@@ -16,6 +16,7 @@ import java.io.File;
 //   TENCHU_MODULE          the imported tenchu_game.so (in app storage: code cannot run from shared storage)
 //   TENCHU_VULKAN_DRIVER   auto | system | turnip | lavapipe
 //   TENCHU_TURNIP_LIBRARY  an imported Vulkan driver (.so) to load instead of the bundled Turnip
+//   TENCHU_SCREENSHOTS     test pictures (More page): user/test_pictures/latest.bmp every 600 frames
 // Files in the app's files folder (Android/data/io.github.tenchuzpc/files) keep working as before.
 final class Launch {
     static final String PREFS = "launcher";
@@ -23,6 +24,7 @@ final class Launch {
     static final String DISC_PATH = "disc_path";    // a folder or file path (all files access)
     static final String DISC_NAME = "disc_name";
     static final String DRIVER = "driver";          // auto, system, turnip, lavapipe, or an installed driver's folder name
+    static final String TEST_PICTURES = "test_pictures";  // save what the game draws, for graphics reports
 
     // Drivers in the APK itself (not imported ones). Turnip ships in the arm64 APK, lavapipe in the x86_64 one.
     static boolean builtInDriver(String key) {
@@ -53,6 +55,11 @@ final class Launch {
 
     static File logFile(Context context) {
         return new File(new File(appDir(context), "user"), "TenchuZ.log");
+    }
+
+    // Test pictures: the game overwrites latest.bmp here every 600 frames (TENCHU_SCREENSHOTS ...,latest).
+    static File testPictureDir(Context context) {
+        return new File(new File(appDir(context), "user"), "test_pictures");
     }
 
     static File importedModule(Context context) {
@@ -151,6 +158,15 @@ final class Launch {
         }
         File module = importedModule(context);
         if (module.isFile()) setenv("TENCHU_MODULE", module.getAbsolutePath());
+        if (prefs.getBoolean(TEST_PICTURES, false)) {
+            // A picture of the back buffer (what DXVK drew) shows whether a black screen comes from
+            // drawing or from getting the frames on screen (#13). Last run's picture goes first.
+            File dir = testPictureDir(context);
+            dir.mkdirs();
+            File[] old = dir.listFiles();
+            if (old != null) for (File file : old) file.delete();
+            setenv("TENCHU_SCREENSHOTS", dir.getAbsolutePath() + ",600,latest");
+        }
         String driver = prefs.getString(DRIVER, "auto");
         if (builtInDriver(driver)) {
             setenv("TENCHU_VULKAN_DRIVER", driver);
