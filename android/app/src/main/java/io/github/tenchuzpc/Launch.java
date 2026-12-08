@@ -102,8 +102,13 @@ final class Launch {
     // A document URI on local storage as a file path, or null (needs all files access to read).
     static String pathOf(Uri uri) {
         try {
-            String id = DocumentsContract.isTreeUri(uri) && !DocumentsContract.isDocumentUri(null, uri)
-                    ? DocumentsContract.getTreeDocumentId(uri) : DocumentsContract.getDocumentId(uri);
+            // A folder from ACTION_OPEN_DOCUMENT_TREE is .../tree/<id>; a document inside one is
+            // .../tree/<id>/document/<id>. (DocumentsContract.isDocumentUri needs a Context: with null
+            // it threw, so every picked folder was refused, #13.)
+            java.util.List<String> segments = uri.getPathSegments();
+            boolean treeOnly = DocumentsContract.isTreeUri(uri)
+                    && !(segments.size() >= 4 && "document".equals(segments.get(2)));
+            String id = treeOnly ? DocumentsContract.getTreeDocumentId(uri) : DocumentsContract.getDocumentId(uri);
             if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) {
                 if (id.startsWith("raw:")) return id.substring(4);
                 return null;
@@ -111,7 +116,9 @@ final class Launch {
             int colon = id.indexOf(':');
             if (colon < 0) return null;
             String volume = id.substring(0, colon), rest = id.substring(colon + 1);
-            String root = "primary".equalsIgnoreCase(volume) ? "/storage/emulated/0" : "/storage/" + volume;
+            // "home" is the Documents folder some pickers offer as its own root.
+            String root = "primary".equalsIgnoreCase(volume) ? "/storage/emulated/0"
+                    : "home".equalsIgnoreCase(volume) ? "/storage/emulated/0/Documents" : "/storage/" + volume;
             return rest.isEmpty() ? root : root + "/" + rest;
         } catch (RuntimeException e) {
             return null;

@@ -755,3 +755,26 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   window_height=549 takes title/menu/hideout/mission shots. Linux compile only; Android launcher has
   "Picture shape" (16:9 / Fit screen / 21:9), not built here.
 
+
+## Android: tester reports and ngbrecomp (2026-12-08, #13)
+- Reference: ../_Tools/ngbrecomp_ref/src (gamboozino/ngbrecomp, Ninja Gaiden Black, GPL-3, own Vulkan renderer,
+  no DXVK; Pixel 9a Mali 60 fps, Pixel 4a Adreno with Turnip). docs/TECHNICAL.md "Android" is the summary.
+- Black screen with sound (Adreno 740, imported Turnip v30): the log showed VK_SUBOPTIMAL_KHR on every present
+  and DXVK recreating the swapchain every frame. A phone held sideways reports its surface turned
+  (currentTransform ROTATE_90, extents in the display's own orientation); ngbrecomp's present_sdl.c keeps the
+  swapchain unrotated at the window's size and lets the system turn it, ignoring SUBOPTIMAL then. The DXVK
+  patch now does the same (Presenter m_systemTurns / ignoreSystemTurn, logged "the system turns the
+  pictures"). Needs a phone to verify: the emulator's lavapipe wrapper reports no transform.
+- Adreno 650 + bundled Turnip: DXVK 3.1 skips it for storageBuffer8BitAccess (it also requires shaderInt8).
+  Turnip sets storage_8bit only on Adreno 7xx (freedreno_devices.py), so Adreno 6xx cannot run DXVK 3.1 at
+  all; the probe now lists "8-bit storage" and the message says so. Fix options: a DXVK patch making 8-bit
+  optional (dxbc-spirv push-data lowering in dxvk_shader_ir.cpp emits u8) or DXVK 2.x for those GPUs.
+- Disc folder outside Android/data was always refused: Launch.pathOf called
+  DocumentsContract.isDocumentUri(null, treeUri), which needs a Context and threw. Now decided from the path
+  segments (tree/<id> vs tree/<id>/document/<id>); "home:" maps to Documents.
+- No on-screen touch controls yet (reported). ngbrecomp draws an Xbox pad in its presenter (src/touch_pad.c).
+- ngbrecomp extras worth copying later: performance hints (APerformanceHint, API 33+) keep CPU clocks up
+  (50 ms -> 16 ms frames on a Pixel 9a); a Turnip start marker file that falls back to the phone's driver
+  after a crash; an .iso picked once is installed into the app's folder.
+- App icon: android/app/src/main/res (adaptive, mipmap-anydpi/ic_launcher.xml), drawn by
+  tools/make_android_icon.py (original brush Z; the issue's suggestion was the game's own logo art).

@@ -350,9 +350,11 @@ void rendererFailed() {
     const std::string& why = tz::android::vulkanProblem();
     message = "Tenchu Z Recomp cannot start on this phone's GPU.\n\n" +
               (why.empty() ? std::string("DXVK found no Vulkan GPU it can use.") : why) +
-              "\n\nThe game needs Vulkan 1.3 with shaderInt64, robustness2 and geometry shaders. On Adreno, "
-              "the bundled Turnip driver is tried when the phone's own driver lacks them. Please report "
-              "your phone and TenchuZ.log (in the app's files folder, user/) on GitHub.";
+              "\n\nThe game needs Vulkan 1.3 with shaderInt64, 8-bit storage, robustness2 and geometry shaders. "
+              "On Adreno, the bundled Turnip driver is tried when the phone's own driver lacks them; Turnip "
+              "has 8-bit storage on Adreno 7xx only, so Adreno 6xx phones (Snapdragon 865/870/888 and older) "
+              "cannot run the game yet. Please report your phone and TenchuZ.log (in the app's files "
+              "folder, user/) on GitHub.";
 #elif defined(_WIN32)
     message += "\n\nUpdate your graphics driver; the game needs Direct3D 11 (feature level 11.0).";
 #else

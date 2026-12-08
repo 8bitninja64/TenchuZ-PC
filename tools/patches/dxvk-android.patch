@@ -4,6 +4,113 @@ DXVK_ANDROID_VK_GET_INSTANCE_PROC_ADDR holds its vkGetInstanceProcAddr, and wind
 created through that driver rather than SDL's system loader.
 Singleton::acquire counts a user only once the object exists (a failed DxvkInstance left later
 CreateDXGIFactory/D3D11CreateDevice calls with a null instance: the crash in issues #13, #17).
+Rotated Android surfaces (a phone held sideways): the swapchain is made unrotated at the
+window's size and the system turns the pictures; VK_SUBOPTIMAL_KHR from that is not a reason
+to recreate the swapchain (it was rebuilt every frame: black screen on an Adreno 740, #13).
+diff --git a/src/dxvk/dxvk_presenter.cpp b/src/dxvk/dxvk_presenter.cpp
+index f93ae8d..33cda26 100644
+--- a/src/dxvk/dxvk_presenter.cpp
++++ b/src/dxvk/dxvk_presenter.cpp
+@@ -103,9 +103,9 @@ namespace dxvk {
+ 
+       waitForSwapchainFence(sync);
+ 
+-      m_acquireStatus = m_vkd->vkAcquireNextImageKHR(m_vkd->device(),
++      m_acquireStatus = ignoreSystemTurn(m_vkd->vkAcquireNextImageKHR(m_vkd->device(),
+         m_swapchain, std::numeric_limits<uint64_t>::max(),
+-        sync.acquire, VK_NULL_HANDLE, &m_imageIndex);
++        sync.acquire, VK_NULL_HANDLE, &m_imageIndex));
+     }
+ 
+     // This is a normal occurence, but may be useful for
+@@ -127,9 +127,9 @@ namespace dxvk {
+ 
+       PresenterSync sync = m_semaphores.at(m_frameIndex);
+ 
+-      m_acquireStatus = m_vkd->vkAcquireNextImageKHR(m_vkd->device(),
++      m_acquireStatus = ignoreSystemTurn(m_vkd->vkAcquireNextImageKHR(m_vkd->device(),
+         m_swapchain, std::numeric_limits<uint64_t>::max(),
+-        sync.acquire, VK_NULL_HANDLE, &m_imageIndex);
++        sync.acquire, VK_NULL_HANDLE, &m_imageIndex));
+ 
+       if (m_acquireStatus < 0) {
+         Logger::info(str::format("Presenter: Got ", m_acquireStatus, " from fresh swapchain"));
+@@ -224,8 +224,8 @@ namespace dxvk {
+     if (m_hasIncrementalPresent && !m_presentRepaint && m_acquireStatus == VK_SUCCESS && rectCount)
+       regionInfo.pNext = const_cast<void*>(std::exchange(info.pNext, &regionInfo));
+ 
+-    VkResult status = m_vkd->vkQueuePresentKHR(
+-      m_device->queues().graphics.queueHandle, &info);
++    VkResult status = ignoreSystemTurn(m_vkd->vkQueuePresentKHR(
++      m_device->queues().graphics.queueHandle, &info));
+ 
+     // Maintain valid state if presentation succeeded, even if we want to
+     // recreate the swapchain. Spec says that 'queue' operations, i.e. the
+@@ -266,9 +266,9 @@ namespace dxvk {
+       PresenterSync& nextSync = m_semaphores.at(m_frameIndex);
+       waitForSwapchainFence(nextSync);
+ 
+-      m_acquireStatus = m_vkd->vkAcquireNextImageKHR(m_vkd->device(),
++      m_acquireStatus = ignoreSystemTurn(m_vkd->vkAcquireNextImageKHR(m_vkd->device(),
+         m_swapchain, std::numeric_limits<uint64_t>::max(),
+-        nextSync.acquire, VK_NULL_HANDLE, &m_imageIndex);
++        nextSync.acquire, VK_NULL_HANDLE, &m_imageIndex));
+     }
+ 
+     // Recreate the swapchain on the next acquire, even if we get suboptimal.
+@@ -620,6 +620,33 @@ namespace dxvk {
+     // immediately if we cannot create an actual swap chain.
+     VkExtent2D imageExtent = pickImageExtent(caps.surfaceCapabilities, m_preferredExtent);
+ 
++#ifdef __ANDROID__
++    // A phone held sideways reports its surface turned (currentTransform) with the extents in
++    // the display's own orientation. Make the swapchain unrotated, the window's size, and let the
++    // system turn the pictures (as ngbrecomp's present_sdl.c does); a turned preTransform would
++    // leave the turning to us.
++    { VkSurfaceCapabilitiesKHR turned = caps.surfaceCapabilities;
++      m_systemTurns = turned.currentTransform != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
++                   && (turned.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
++      if (m_systemTurns) {
++        constexpr VkSurfaceTransformFlagsKHR quarterTurns = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR
++          | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR
++          | VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_90_BIT_KHR
++          | VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_270_BIT_KHR;
++        if (turned.currentTransform & quarterTurns) {
++          std::swap(turned.currentExtent.width, turned.currentExtent.height);
++          std::swap(turned.minImageExtent.width, turned.minImageExtent.height);
++          std::swap(turned.maxImageExtent.width, turned.maxImageExtent.height);
++        }
++        if (m_preferredExtent.width && m_preferredExtent.height)
++          turned.currentExtent.width = std::numeric_limits<uint32_t>::max();
++        imageExtent = pickImageExtent(turned, m_preferredExtent);
++        Logger::info(str::format("Presenter: the system turns the pictures (transform ",
++          uint32_t(caps.surfaceCapabilities.currentTransform), "), ", imageExtent.width, "x", imageExtent.height));
++      }
++    }
++#endif
++
+     if (!imageExtent.width || !imageExtent.height)
+       return VK_NOT_READY;
+ 
+diff --git a/src/dxvk/dxvk_presenter.h b/src/dxvk/dxvk_presenter.h
+index f4b8a0c..5344b82 100644
+--- a/src/dxvk/dxvk_presenter.h
++++ b/src/dxvk/dxvk_presenter.h
+@@ -297,6 +297,14 @@ namespace dxvk {
+     bool                        m_hasPresentWait = false;
+     bool                        m_hasSwapchainMaintenance1 = false;
+     bool                        m_hasIncrementalPresent = false;
++    // Android: the system turns the pictures for a rotated display (the swapchain is made
++    // unrotated); presents then report VK_SUBOPTIMAL_KHR every frame, which is no reason to
++    // recreate the swapchain.
++    bool                        m_systemTurns = false;
++
++    VkResult ignoreSystemTurn(VkResult status) const {
++      return status == VK_SUBOPTIMAL_KHR && m_systemTurns ? VK_SUCCESS : status;
++    }
+ 
+     VkPresentModeKHR            m_presentMode = VK_PRESENT_MODE_FIFO_KHR;
+ 
 diff --git a/src/util/util_singleton.h b/src/util/util_singleton.h
 index ee5fe56..f4d1988 100644
 --- a/src/util/util_singleton.h
