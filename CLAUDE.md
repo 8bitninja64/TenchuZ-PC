@@ -765,6 +765,12 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   swapchain unrotated at the window's size and lets the system turn it, ignoring SUBOPTIMAL then. The DXVK
   patch now does the same (Presenter m_systemTurns / ignoreSystemTurn, logged "the system turns the
   pictures"). Needs a phone to verify: the emulator's lavapipe wrapper reports no transform.
+  Review fix: the surface's extents are already in the window's orientation (the log's 2772x1240 on a
+  portrait phone), so they are not swapped; a turned swapchain takes the app's size (ResizeBuffers) when
+  the surface limits allow, and the patch backports upstream's D3D11SwapChain::ChangeProperties fix
+  (3.1.1 passed the previous size, so with SUBOPTIMAL ignored a resize left the swapchain a size behind).
+  The log's final "Failed to create Vulkan surface" lines are the app in the background: SDL clears
+  SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER on surfaceDestroyed and sets it again on return.
 - Adreno 650 + bundled Turnip: DXVK 3.1 skips it for storageBuffer8BitAccess (it also requires shaderInt8).
   Turnip sets storage_8bit only on Adreno 7xx (freedreno_devices.py), so Adreno 6xx cannot run DXVK 3.1 at
   all; the probe now lists "8-bit storage" and the message says so. Fix options: a DXVK patch making 8-bit

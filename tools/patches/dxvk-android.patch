@@ -7,8 +7,23 @@ CreateDXGIFactory/D3D11CreateDevice calls with a null instance: the crash in iss
 Rotated Android surfaces (a phone held sideways): the swapchain is made unrotated at the
 window's size and the system turns the pictures; VK_SUBOPTIMAL_KHR from that is not a reason
 to recreate the swapchain (it was rebuilt every frame: black screen on an Adreno 740, #13).
+D3D11SwapChain::ChangeProperties passes the new size to the presenter (backport of upstream
+master; 3.1.1 passed the previous one, so ResizeBuffers left the swapchain a size behind).
+diff --git a/src/d3d11/d3d11_swapchain.cpp b/src/d3d11/d3d11_swapchain.cpp
+index 49bf2f6..40d264d 100644
+--- a/src/d3d11/d3d11_swapchain.cpp
++++ b/src/d3d11/d3d11_swapchain.cpp
+@@ -184,7 +184,7 @@ namespace dxvk {
+       m_presenter->setSurfaceFormat(GetSurfaceFormat(pDesc->Format));
+ 
+     if (m_desc.Width != pDesc->Width || m_desc.Height != pDesc->Height)
+-      m_presenter->setSurfaceExtent({ m_desc.Width, m_desc.Height });
++      m_presenter->setSurfaceExtent({ pDesc->Width, pDesc->Height });
+ 
+     m_desc = *pDesc;
+     CreateBackBuffers();
 diff --git a/src/dxvk/dxvk_presenter.cpp b/src/dxvk/dxvk_presenter.cpp
-index f93ae8d..33cda26 100644
+index f93ae8d..6a9394b 100644
 --- a/src/dxvk/dxvk_presenter.cpp
 +++ b/src/dxvk/dxvk_presenter.cpp
 @@ -103,9 +103,9 @@ namespace dxvk {
@@ -58,34 +73,30 @@ index f93ae8d..33cda26 100644
      }
  
      // Recreate the swapchain on the next acquire, even if we get suboptimal.
-@@ -620,6 +620,33 @@ namespace dxvk {
+@@ -620,6 +620,29 @@ namespace dxvk {
      // immediately if we cannot create an actual swap chain.
      VkExtent2D imageExtent = pickImageExtent(caps.surfaceCapabilities, m_preferredExtent);
  
 +#ifdef __ANDROID__
-+    // A phone held sideways reports its surface turned (currentTransform) with the extents in
-+    // the display's own orientation. Make the swapchain unrotated, the window's size, and let the
-+    // system turn the pictures (as ngbrecomp's present_sdl.c does); a turned preTransform would
-+    // leave the turning to us.
-+    { VkSurfaceCapabilitiesKHR turned = caps.surfaceCapabilities;
-+      m_systemTurns = turned.currentTransform != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
-+                   && (turned.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
-+      if (m_systemTurns) {
-+        constexpr VkSurfaceTransformFlagsKHR quarterTurns = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR
-+          | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR
-+          | VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_90_BIT_KHR
-+          | VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_270_BIT_KHR;
-+        if (turned.currentTransform & quarterTurns) {
-+          std::swap(turned.currentExtent.width, turned.currentExtent.height);
-+          std::swap(turned.minImageExtent.width, turned.minImageExtent.height);
-+          std::swap(turned.maxImageExtent.width, turned.maxImageExtent.height);
-+        }
-+        if (m_preferredExtent.width && m_preferredExtent.height)
-+          turned.currentExtent.width = std::numeric_limits<uint32_t>::max();
-+        imageExtent = pickImageExtent(turned, m_preferredExtent);
-+        Logger::info(str::format("Presenter: the system turns the pictures (transform ",
-+          uint32_t(caps.surfaceCapabilities.currentTransform), "), ", imageExtent.width, "x", imageExtent.height));
-+      }
++    // A phone held sideways reports its surface turned (currentTransform). The swapchain stays
++    // unrotated (preTransform identity) and the system turns the pictures, as ngbrecomp's
++    // present_sdl.c does; presents then report VK_SUBOPTIMAL_KHR every frame, which is ignored.
++    // The surface gives its extents in the window's orientation (tester log, Adreno 740: 2772x1240
++    // on a phone whose display is portrait), so they are used as they are. With SUBOPTIMAL
++    // ignored, a resize must come from the application (setSurfaceExtent, ResizeBuffers): use
++    // its size when the surface allows it.
++    m_systemTurns = caps.surfaceCapabilities.currentTransform != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
++                 && (caps.surfaceCapabilities.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR);
++    if (m_systemTurns) {
++      const VkSurfaceCapabilitiesKHR& limits = caps.surfaceCapabilities;
++      if (m_preferredExtent.width && m_preferredExtent.height
++       && m_preferredExtent.width  >= limits.minImageExtent.width
++       && m_preferredExtent.width  <= limits.maxImageExtent.width
++       && m_preferredExtent.height >= limits.minImageExtent.height
++       && m_preferredExtent.height <= limits.maxImageExtent.height)
++        imageExtent = m_preferredExtent;
++      Logger::info(str::format("Presenter: the system turns the pictures (transform ",
++        uint32_t(limits.currentTransform), "), ", imageExtent.width, "x", imageExtent.height));
 +    }
 +#endif
 +
