@@ -771,6 +771,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   (3.1.1 passed the previous size, so with SUBOPTIMAL ignored a resize left the swapchain a size behind).
   The log's final "Failed to create Vulkan surface" lines are the app in the background: SDL clears
   SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER on surfaceDestroyed and sets it again on return.
+- Retest of the 231b18f Actions build (rdblac, Adreno 740, 2026-12-08, bundled Turnip 26.3.1 and imported v30):
+  folder picking works on the phone; the loop is gone ("the system turns the pictures (transform 2),
+  2772x1240", so ROTATE_90 is confirmed); 1,200+ frames presented without an error, yet the screen stays black.
+  The SURFACE_LOST + "Failed to create Vulkan surface" lines after that are the app leaving the foreground.
+  adrenotools opens a private copy of /system/lib64/libvulkan.so hooked to Turnip, so presentation is Android's
+  own WSI over Turnip's VK_ANDROID_native_buffer (gralloc). Open question: does DXVK on Turnip draw a black
+  picture, or do good pictures not reach the display? TENCHU_SCREENSHOTS=<dir>,<N> (env.txt) saves back
+  buffers as BMP and would tell, but testers cannot easily write env.txt under Android/data.
 - Adreno 650 + bundled Turnip: DXVK 3.1 skips it for storageBuffer8BitAccess (it also requires shaderInt8).
   Turnip sets storage_8bit only on Adreno 7xx (freedreno_devices.py), so Adreno 6xx cannot run DXVK 3.1 at
   all; the probe now lists "8-bit storage" and the message says so. Fix options: a DXVK patch making 8-bit
