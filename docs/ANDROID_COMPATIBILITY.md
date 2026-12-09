@@ -46,6 +46,6 @@ Input / Save / Performance / Crashes. Y = seen, N = failed, ? = not tested, - = 
 | GPU family | Status | Why |
 | --- | --- | --- |
 | Adreno 7xx (725, 730, 740, 750) | **Black screen** with Turnip: the game runs and plays sound. Copy presentation is the fix under test | #13, #20 |
-| Adreno 6xx (618 to 690) | **Not supported yet**: Turnip on 6xx lacks 8-bit storage, which DXVK 3.1 requires | #13, #17 |
+| Adreno 6xx (618 to 690) | **Untested after the fix**: Turnip on 6xx lacks 8-bit storage; android-dev builds no longer require it (only D3D9 uses it), verified in the emulator only | #13, #17 |
 | Adreno, Qualcomm's own driver | Not enough on the phones reported (Vulkan 1.1, or no shaderInt64): the app uses Turnip instead | #17 |
 | Mali (Arm), Xclipse (Samsung), PowerVR | **No reports yet** | — |

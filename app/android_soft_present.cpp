@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -670,6 +671,49 @@ VKAPI_ATTR VkResult VKAPI_CALL queuePresent(VkQueue queue, const VkPresentInfoKH
     return overall;
 }
 
+// Test aid (env TENCHU_TEST_ADRENO6XX=1): report the driver's features with no 8/16-bit storage and no
+// 8/16-bit push constants, as Turnip on Adreno 6xx gen1/2 does, so the emulator exercises that path
+// (DXVK then lowers 16-bit push data to dword loads). A plain feature query, no behaviour change otherwise.
+void hideSmallStorage(VkPhysicalDeviceFeatures2* features) {
+    static const bool enabled = [] {
+        const char* value = std::getenv("TENCHU_TEST_ADRENO6XX");
+        return value && *value == '1';
+    }();
+    if (!enabled) return;
+    for (auto* next = static_cast<VkBaseOutStructure*>(features->pNext); next; next = next->pNext) {
+        switch (next->sType) {
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES: {
+                auto* vk11 = reinterpret_cast<VkPhysicalDeviceVulkan11Features*>(next);
+                vk11->storageBuffer16BitAccess = vk11->uniformAndStorageBuffer16BitAccess = VK_FALSE;
+                vk11->storagePushConstant16 = vk11->storageInputOutput16 = VK_FALSE;
+            } break;
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES: {
+                auto* vk12 = reinterpret_cast<VkPhysicalDeviceVulkan12Features*>(next);
+                vk12->storageBuffer8BitAccess = vk12->uniformAndStorageBuffer8BitAccess = VK_FALSE;
+                vk12->storagePushConstant8 = VK_FALSE;
+            } break;
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES: {
+                auto* s16 = reinterpret_cast<VkPhysicalDevice16BitStorageFeatures*>(next);
+                s16->storageBuffer16BitAccess = s16->uniformAndStorageBuffer16BitAccess = VK_FALSE;
+                s16->storagePushConstant16 = s16->storageInputOutput16 = VK_FALSE;
+            } break;
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES: {
+                auto* s8 = reinterpret_cast<VkPhysicalDevice8BitStorageFeatures*>(next);
+                s8->storageBuffer8BitAccess = s8->uniformAndStorageBuffer8BitAccess = VK_FALSE;
+                s8->storagePushConstant8 = VK_FALSE;
+            } break;
+            default: break;
+        }
+    }
+}
+
+VKAPI_ATTR void VKAPI_CALL physicalDeviceFeatures2(VkPhysicalDevice device, VkPhysicalDeviceFeatures2* features) {
+    const auto driver = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures2>(
+        driverGipa(g_instance, "vkGetPhysicalDeviceFeatures2"));
+    driver(device, features);
+    hideSmallStorage(features);
+}
+
 PFN_vkVoidFunction wrapped(const char* name);
 
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL getDeviceProcAddr(VkDevice device, const char* name) {
@@ -698,6 +742,8 @@ PFN_vkVoidFunction wrapped(const char* name) {
     TZ_WRAP("vkGetPhysicalDeviceSurfacePresentModesKHR", surfacePresentModes);
     TZ_WRAP("vkEnumerateDeviceExtensionProperties", enumerateDeviceExtensions);
     TZ_WRAP("vkCreateDevice", createDevice);
+    TZ_WRAP("vkGetPhysicalDeviceFeatures2", physicalDeviceFeatures2);
+    TZ_WRAP("vkGetPhysicalDeviceFeatures2KHR", physicalDeviceFeatures2);
     TZ_WRAP("vkQueueSubmit", queueSubmit);
     TZ_WRAP("vkQueueSubmit2", queueSubmit2);
     TZ_WRAP("vkQueueSubmit2KHR", queueSubmit2);

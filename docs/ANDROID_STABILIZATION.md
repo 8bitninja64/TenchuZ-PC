@@ -78,9 +78,13 @@ are covered by the Turnip work and by blocker 3. Nothing is closed without the r
    tap on Start passed the title, B and a held left-stick push worked in the main menu and Menu (Back +
    Start) opened the recomp settings. Needs a phone for feel, layout on real screen sizes and multi-touch.
 3. **Adreno 6xx cannot run the game (#17).** Turnip sets `storageBuffer8BitAccess` only on Adreno 7xx,
-   and DXVK 3.1 requires it. Options: a DXVK patch making 8-bit storage optional (the dxbc-spirv push-data
-   lowering in `dxvk_shader_ir.cpp` emits u8), or an older DXVK for those GPUs. Until then the app says
-   so clearly (v0.4.8).
+   and DXVK 3.1 requires it. **Patched on android-dev (2026-12-09, emulator-verified):** only D3D9 software
+   vertex processing reads 8/16-bit storage (doitsujin/dxvk#6102), so `tools/patches/dxvk-android.patch`
+   makes 8- and 16-bit storage optional and the app's probe no longer asks for them. In the emulator, with
+   those features hidden as on Adreno 6xx (`TENCHU_TEST_ADRENO6XX=1`), the game reached the hideout with an
+   unchanged picture, and all 76 SPIR-V shaders DXVK generated validate for Vulkan 1.3 without 8/16-bit storage
+   capabilities. Needs an Adreno 6xx phone (618-690) to confirm; those phones then share the Adreno 7xx
+   black-screen question (blocker 1).
 
 Next after these: audio underruns on phones (#20: up to 22 per 10 s, CPU-bound), performance hints
 (APerformanceHint, as in ngbrecomp), and app lifecycle (the logs' `SURFACE_LOST` / "Failed to create

@@ -820,10 +820,15 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   (MediaStore, no permission on API 30+), shares it as EXTRA_STREAM and puts "N% black, average
   brightness N/255" above the log. Verified in the emulator (lavapipe): title-screen picture, overwrite,
   share sheet, summary line. Not yet run on a phone.
-- Adreno 650 + bundled Turnip: DXVK 3.1 skips it for storageBuffer8BitAccess (it also requires shaderInt8).
-  Turnip sets storage_8bit only on Adreno 7xx (freedreno_devices.py), so Adreno 6xx cannot run DXVK 3.1 at
-  all; the probe now lists "8-bit storage" and the message says so. Fix options: a DXVK patch making 8-bit
-  optional (dxbc-spirv push-data lowering in dxvk_shader_ir.cpp emits u8) or DXVK 2.x for those GPUs.
+- Adreno 6xx + bundled Turnip (2026-12-09, android-dev): DXVK 3.1 required storageBuffer8BitAccess (and 16-bit),
+  which Turnip has only on Adreno 7xx (8-bit) / 6xx gen3+ (16-bit). Only D3D9 software vertex processing reads
+  such storage (doitsujin/dxvk#6102: D3D8-11 captures ran on A6XX without; upstream declined, Mesa carries a
+  patch), so dxvk-android.patch makes both optional; the probe needs shaderInt8 only (Turnip: always true).
+  Turnip has no storagePushConstant16/8, so DXVK lowers 16-bit push data (sampler indices) to dword loads +
+  bit extract. Emulator check: env.txt TENCHU_TEST_ADRENO6XX=1 hides 8/16-bit storage and push constants in
+  the copy-present wrapper (android_soft_present.cpp); DXVK_SHADER_DUMP_PATH (folder chmod 2777, else adb
+  cannot read the app's files) + spirv-dis/spirv-val in WSL: 76 shaders title->hideout, all valid Vulkan 1.3,
+  no 8/16-bit storage capabilities, the lowered path taken, hideout picture unchanged. Needs an Adreno 6xx phone.
 - Disc folder outside Android/data was always refused: Launch.pathOf called
   DocumentsContract.isDocumentUri(null, treeUri), which needs a Context and threw. Now decided from the path
   segments (tree/<id> vs tree/<id>/document/<id>); "home:" maps to Documents.

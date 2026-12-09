@@ -1,6 +1,6 @@
 // Android Vulkan driver choice (issues #13, #17; docs/ANDROID_PORT.md).
 //
-// DXVK 3.x needs Vulkan 1.3, shaderInt64, 8-bit storage, robustness2 (robustBufferAccess2 +
+// DXVK 3.x needs Vulkan 1.3, shaderInt64, 8-bit integers, robustness2 (robustBufferAccess2 +
 // nullDescriptor) and geometry shaders. Qualcomm's own drivers on many phones fail that (Adreno 650/725 report Vulkan
 // 1.1, Adreno 740 has no shaderInt64), and DXVK then found no adapter. On Adreno the APK carries
 // Turnip (Mesa's Vulkan driver), loaded with libadrenotools as in Zandatsu (dfdx047/Zandatsu,
@@ -110,8 +110,9 @@ Probe probe(PFN_vkGetInstanceProcAddr gipa) {
     }
     if (features2 && props.apiVersion >= VK_API_VERSION_1_1) {
         VkPhysicalDeviceRobustness2FeaturesEXT robust{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT};
-        // DXVK 3.1 also requires 8-bit storage buffers and 8-bit integers in shaders (dxvk_device_info.cpp).
-        // Turnip has them only on Adreno 7xx: an Adreno 650 with Turnip was refused for them (#13).
+        // DXVK 3.1 also requires 8-bit integers in shaders (dxvk_device_info.cpp). Its 8/16-bit storage
+        // requirement is patched out (only D3D9 uses it, dxvk#6102): Turnip has 8-bit storage on Adreno
+        // 7xx only, and an Adreno 650 with Turnip used to be refused for it (#17).
         VkPhysicalDeviceVulkan12Features vk12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
         VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
         const bool hasVk12 = props.apiVersion >= VK_API_VERSION_1_2;
@@ -119,7 +120,7 @@ Probe probe(PFN_vkGetInstanceProcAddr gipa) {
         if (robustness2) (hasVk12 ? vk12.pNext : features.pNext) = &robust;
         features2(device, &features);
         if (!features.features.shaderInt64) missing.push_back("shaderInt64");
-        if (hasVk12 && (!vk12.storageBuffer8BitAccess || !vk12.shaderInt8)) missing.push_back("8-bit storage");
+        if (hasVk12 && !vk12.shaderInt8) missing.push_back("shaderInt8");
         if (!features.features.geometryShader) missing.push_back("geometry shaders");
         if (!robustness2 || !robust.robustBufferAccess2 || !robust.nullDescriptor) missing.push_back("robustness2");
     } else if (missing.empty()) {

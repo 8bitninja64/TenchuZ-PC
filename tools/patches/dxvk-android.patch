@@ -9,6 +9,8 @@ window's size and the system turns the pictures; VK_SUBOPTIMAL_KHR from that is 
 to recreate the swapchain (it was rebuilt every frame: black screen on an Adreno 740, #13).
 D3D11SwapChain::ChangeProperties passes the new size to the presenter (backport of upstream
 master; 3.1.1 passed the previous one, so ResizeBuffers left the swapchain a size behind).
+Adreno 6xx: storageBuffer8BitAccess and storageBuffer16BitAccess are optional. Only D3D9 software
+vertex processing reads 8/16-bit storage (dxvk#6102); Turnip has no 8-bit storage before Adreno 7xx (#17).
 diff --git a/src/d3d11/d3d11_swapchain.cpp b/src/d3d11/d3d11_swapchain.cpp
 index 49bf2f6..40d264d 100644
 --- a/src/d3d11/d3d11_swapchain.cpp
@@ -22,6 +24,27 @@ index 49bf2f6..40d264d 100644
  
      m_desc = *pDesc;
      CreateBackBuffers();
+diff --git a/src/dxvk/dxvk_device_info.cpp b/src/dxvk/dxvk_device_info.cpp
+index 63d89d9..8dac98c 100644
+--- a/src/dxvk/dxvk_device_info.cpp
++++ b/src/dxvk/dxvk_device_info.cpp
+@@ -871,12 +871,14 @@ namespace dxvk {
+       ENABLE_FEATURE(core.features, wideLines, false),
+ 
+       ENABLE_FEATURE(vk11, shaderDrawParameters, true),
+-      ENABLE_FEATURE(vk11, storageBuffer16BitAccess, true),
++      /* Only D3D9 software vertex processing reads 8/16-bit storage; Adreno 6xx (Turnip) has no
++       8-bit and gen1/2 no 16-bit storage, and D3D8-11 run there without (dxvk#6102). */
++      ENABLE_FEATURE(vk11, storageBuffer16BitAccess, false),
+       ENABLE_FEATURE(vk11, storagePushConstant16, false),
+ 
+       ENABLE_FEATURE(vk12, bufferDeviceAddress, true),
+       ENABLE_FEATURE(vk12, descriptorIndexing, true),
+-      ENABLE_FEATURE(vk12, storageBuffer8BitAccess, true),
++      ENABLE_FEATURE(vk12, storageBuffer8BitAccess, false),
+       ENABLE_FEATURE(vk12, storagePushConstant8, false),
+       ENABLE_FEATURE(vk12, shaderUniformTexelBufferArrayDynamicIndexing, false),
+       ENABLE_FEATURE(vk12, shaderStorageTexelBufferArrayDynamicIndexing, false),
 diff --git a/src/dxvk/dxvk_presenter.cpp b/src/dxvk/dxvk_presenter.cpp
 index f93ae8d..6a9394b 100644
 --- a/src/dxvk/dxvk_presenter.cpp
