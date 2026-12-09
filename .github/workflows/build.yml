@@ -197,10 +197,28 @@ jobs:
           test -x dist/TenchuZ/tools/launch_system_link.sh
           test -f dist/TenchuZ/docs/multiplayer-guide.md
           test -f dist/TenchuZ/tools/android_kit.tar.xz
+      # The same folder as an AppImage (tools/make_appimage.sh), with pinned tools; checked the way
+      # RecompLauncher runs it: unpacked, APPIMAGE unset, from another folder.
+      - name: AppImage
+        run: |
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSL -o runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool" | sha256sum -c
+          echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64" | sha256sum -c
+          chmod +x appimagetool
+          sh tools/make_appimage.sh dist/TenchuZ dist/TenchuZ-linux-x64.AppImage "$PWD/appimagetool" "$PWD/runtime-x86_64"
+          rm appimagetool runtime-x86_64
+          mkdir -p /tmp/appimage-check && cd /tmp/appimage-check
+          "$GITHUB_WORKSPACE/dist/TenchuZ-linux-x64.AppImage" --appimage-extract >/dev/null
+          test -f squashfs-root/recomplauncher.json
+          cd /tmp && env -u APPIMAGE /tmp/appimage-check/squashfs-root/AppRun --version
+          rm -rf /tmp/appimage-check
       - uses: actions/upload-artifact@v5
         with:
           name: TenchuZ-linux-x64
-          path: dist/TenchuZ-linux-x64.tar.xz
+          path: |
+            dist/TenchuZ-linux-x64.tar.xz
+            dist/TenchuZ-linux-x64.AppImage
 
   # The experimental APK never holds back the PC release: it waits for android-apk to finish, but
   # publishes whenever the Windows and Linux packages succeeded.
@@ -223,8 +241,19 @@ jobs:
         run: |
           test -f release-assets/TenchuZ-windows-x64.zip
           test -f release-assets/TenchuZ-linux-x64.tar.xz
+          test -f release-assets/TenchuZ-linux-x64.AppImage
           [ -f release-assets/TenchuZ-android-arm64.apk ] || echo "::warning::No signed Android APK in this release."
           [ "${{ needs.android-apk.result }}" = success ] || echo "::warning::The Android APK build did not succeed."
+      # Each package twice: with the version in its name (RecompLauncher and the release standards),
+      # and under the fixed name the in-game updater of earlier releases looks for. Same bytes, so
+      # launchers take them for one build.
+      - name: Versioned names
+        run: |
+          for name in windows-x64.zip linux-x64.tar.xz linux-x64.AppImage android-arm64.apk; do
+            [ -f "release-assets/TenchuZ-$name" ] || continue
+            cp "release-assets/TenchuZ-$name" "release-assets/TenchuZ-${{ github.ref_name }}-$name"
+          done
+          ls -l release-assets
       - name: Publish the platform packages
         uses: softprops/action-gh-release@v2
         with:
@@ -233,6 +262,11 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}
           files: |
+            release-assets/TenchuZ-${{ github.ref_name }}-windows-x64.zip
+            release-assets/TenchuZ-${{ github.ref_name }}-linux-x64.tar.xz
+            release-assets/TenchuZ-${{ github.ref_name }}-linux-x64.AppImage
+            release-assets/TenchuZ-${{ github.ref_name }}-android-arm64.apk
             release-assets/TenchuZ-windows-x64.zip
             release-assets/TenchuZ-linux-x64.tar.xz
+            release-assets/TenchuZ-linux-x64.AppImage
             release-assets/TenchuZ-android-arm64.apk

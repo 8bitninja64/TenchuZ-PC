@@ -45,7 +45,8 @@ The executable is built with XDK 2.0.4552 and imports `xboxkrnl.exe` and `xam.xe
 
 ## Playing on Windows
 
-1. Download `TenchuZ-windows-x64.zip` from the [Releases](../../releases) page and unzip it
+1. Download `TenchuZ-<version>-windows-x64.zip` (or the same file as `TenchuZ-windows-x64.zip`)
+   from the [Releases](../../releases) page and unzip it
    anywhere you can write to (not Program Files).
 2. Open **TenchuZ.exe** and choose your `Tenchu Z (USA, Europe)` disc image (`.iso`).
 3. Confirm the one-time preparation and wait for the game to start. A console window
@@ -83,8 +84,9 @@ in the same user folder. Logs may contain local file paths; review them before s
 
 ## Playing on Linux and Steam Deck
 
-1. Download `TenchuZ-linux-x64.tar.xz` from the [Releases](../../releases) page and unpack it
-   anywhere you can write to (`tar xf TenchuZ-linux-x64.tar.xz`).
+1. Download `TenchuZ-<version>-linux-x64.tar.xz` (or the same file as `TenchuZ-linux-x64.tar.xz`)
+   from the [Releases](../../releases) page and unpack it anywhere you can write to
+   (`tar xf TenchuZ-*linux-x64.tar.xz`).
 2. Run `TenchuZ/TenchuZ` and pick your disc image when asked (a file chooser through
    `zenity` or `kdialog`; or pass the image's path: `./TenchuZ "path/to/Tenchu Z.iso"`).
 3. On the first start a window asks to compile the game code from your disc and shows the
