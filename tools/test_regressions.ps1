@@ -10,7 +10,7 @@ function Check-Exit([string]$step) {
   if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)." }
 }
 foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language', 'release_layout', 'resolve_watch', 'network',
-                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh', 'achievements') {
+                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh', 'achievements', 'native_text') {
   $sources = @("tools/test_$test.cpp")
   $includes = @('/Iruntime')
   if ($test -in @('language', 'animation_timing')) { $sources += 'runtime/host/settings.cpp' }
@@ -18,6 +18,7 @@ foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language
   if ($test -eq 'zip_mods') { $sources += 'runtime/kernel/zip_mods.cpp'; $includes += '/Itools' }
   if ($test -eq 'xmesh') { $sources += 'runtime/kernel/xmesh.cpp' }
   if ($test -eq 'achievements') { $sources += 'runtime/host/achievements.cpp' }
+  if ($test -eq 'native_text') { $sources += 'runtime/host/native_text.cpp'; $includes += '/Ibuild/deps/imgui' }
   if ($test -eq 'shader_control') { $sources += 'runtime/gpu/xenos/translator.cpp', 'runtime/gpu/xenos/ucode.cpp' }
   if ($test -in @('resolve_watch', 'network')) {
     $sources += 'runtime/kernel/memory.cpp', 'runtime/kernel/fault.cpp'
@@ -51,6 +52,8 @@ Check-Exit 'Zip mods'
 Check-Exit 'Play as meshes (.X split)'
 & "$scratch/test_achievements.exe"
 Check-Exit 'Achievement unlock file'
+& "$scratch/test_native_text.exe"
+Check-Exit 'Options menu words (text atlas)'
 & "$scratch/test_shader_control.exe"
 Check-Exit 'Shader control flow'
 & "$scratch/test_resolve_watch.exe"

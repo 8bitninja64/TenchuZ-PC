@@ -95,6 +95,8 @@ add_library(TenchuRuntime OBJECT
     runtime/host/input.cpp
     runtime/host/gamepad.cpp
     runtime/host/overlay.cpp
+    runtime/host/native_text.cpp
+    runtime/host/recomp_options.cpp
     runtime/host/update_check.cpp
     runtime/kernel/kernel_data.cpp
     runtime/kernel/format.cpp
@@ -116,6 +118,7 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/diagnostics.cpp
     runtime/kernel/native_overrides.cpp
     runtime/kernel/cheats.cpp
+    runtime/kernel/native_options.cpp
     runtime/kernel/mmio_fault.cpp
     runtime/kernel/host_registry.cpp
     runtime/kernel/module_loader.cpp

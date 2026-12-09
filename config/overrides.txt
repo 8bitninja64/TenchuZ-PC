@@ -17,6 +17,11 @@
 822A55B8  # main menu
 822A24B8
 
+# runtime/kernel/native_options.cpp (Options > Recomp Settings)
+82401038  # Option task update: the Recomp Settings entry and page
+82400888  # Option task draw: its sprites
+823FB8F8  # kunai cursor index: onto the entry and its rows
+
 # runtime/kernel/cheats.cpp (F1 > Cheats)
 822D8C20  # damage routine: infinite health, one-hit kills
 82309910  # AI sight check: invisible

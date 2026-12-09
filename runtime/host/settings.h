@@ -99,6 +99,8 @@ uint32_t gameLanguage();
 // back to TenchuZ.ini: changed values replace their lines, comments are kept.
 Settings& editableSettings();
 void saveSettings();
+// The settings of the default TenchuZ.ini (what a new file holds); for "Reset to defaults".
+Settings defaultSettings();
 // Restores the [keyboard] bindings of the default settings file.
 void resetKeyboardDefaults();
 // Restores the [controller] mapping of the default settings file (every button as itself).

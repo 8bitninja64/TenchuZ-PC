@@ -494,6 +494,13 @@ int activeFrameRateLimit() {
     return limit;
 }
 
+Settings defaultSettings() {
+    Settings defaults;
+    std::istringstream file(kDefaultFile);
+    parse(defaults, file);
+    return defaults;
+}
+
 void resetKeyboardDefaults() {
     Settings defaults;
     std::istringstream file(kDefaultFile);
