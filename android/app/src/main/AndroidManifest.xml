@@ -41,5 +41,17 @@
             android:preferMinimalPostProcessing="true"
             android:exported="false">
         </activity>
+        <!-- RecompLauncher's save door (docs/DEVELOPERS.md "Save door" in elripalda/RecompLauncher):
+             lets RecompLauncher, and only it, back up the saves for cloud saves. -->
+        <provider
+            android:name="com.recomplauncher.savedoor.RecompSaveDoor"
+            android:authorities="${applicationId}.recompsaves"
+            android:exported="true">
+            <meta-data android:name="recomplauncher.saves" android:value="{external}/user/content" />
+        </provider>
     </application>
+    <!-- The save door checks who is asking. -->
+    <queries>
+        <package android:name="com.recomplauncher.app" />
+    </queries>
 </manifest>
