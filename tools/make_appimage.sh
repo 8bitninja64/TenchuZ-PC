@@ -3,6 +3,7 @@
 # files as the tarball, plus AppRun, a .desktop file and the icon. RecompLauncher unpacks it and
 # starts AppRun from a plain folder; players can also run the file itself (then TenchuZ.ini, mods
 # and the built game code go to ~/.local/share/TenchuZRecomp, as the image is read-only).
+# The in-game updater replaces the AppImage file itself with the release's new one.
 #   tools/make_appimage.sh <release folder> <out.AppImage> <appimagetool AppImage> <runtime-x86_64>
 # CI pins appimagetool 1.9.1 and the type2-runtime 20251108 (.github/workflows/build.yml).
 set -e

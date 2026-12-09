@@ -552,8 +552,9 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   - Releases carry each package twice: TenchuZ-<tag>-<platform> and the fixed name the in-game updater
     of older releases downloads (update_check.cpp kPackage). Linux also ships TenchuZ-linux-x64.AppImage
     (tools/make_appimage.sh: the tarball folder + AppRun/.desktop/assets/TenchuZ.png; CI pins
-    appimagetool 1.9.1 and type2-runtime 20251108 by SHA-256). The updater refuses to update when
-    APPIMAGE is set. Local runs of appimagetool were refused by the session's safety check (downloaded
+    appimagetool 1.9.1 and type2-runtime 20251108 by SHA-256). Run from an AppImage (APPIMAGE set), the updater
+    downloads TenchuZ-linux-x64.AppImage, checks its SHA-256, writes <image>.update beside it, renames it
+    over the old file and restarts into it (tested in WSL with a fake API and a stand-in file). Local runs of appimagetool were refused by the session's safety check (downloaded
     binary): the AppImage itself is only built and checked in CI.
   - Android: RecompSaveDoor.java (unchanged copy from elripalda/RecompLauncher docs/android, GPL-3.0)
     with recomplauncher.saves = {external}/user/content, for RecompLauncher cloud saves.

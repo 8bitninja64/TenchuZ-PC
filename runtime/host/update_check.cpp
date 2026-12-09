@@ -51,6 +51,20 @@ constexpr const char* kExe = "TenchuZ";
 #endif
 constexpr const char* kBackup = ".old-update";
 
+// Run from an AppImage file (its runtime sets APPIMAGE to the file's path): the release's AppImage
+// replaces that one file. The mounted image itself is read-only; the running game keeps using it.
+fs::path appImage() {
+#ifdef _WIN32
+    return {};
+#else
+    const char* image = std::getenv("APPIMAGE");
+    if (!image || !*image) return {};
+    std::error_code error;
+    return fs::is_regular_file(image, error) ? fs::path(image) : fs::path();
+#endif
+}
+constexpr const char* kAppImagePackage = "TenchuZ-linux-x64.AppImage";
+
 fs::path exeDir() {
 #ifdef _WIN32
     wchar_t buffer[MAX_PATH];
@@ -492,10 +506,11 @@ Release checkNow() {
     release.page = json.string("html_url");
     if (release.page.rfind("https://", 0) != 0) release.page = "https://github.com/" + repo + "/releases/latest";
     release.notes = json.string("body");
+    const std::string package = appImage().empty() ? kPackage : kAppImagePackage;
     if (const Json* assets = json.get("assets"); assets && assets->type == Json::Array)
         for (const Json& asset : assets->items) {
-            if (asset.type != Json::Object || asset.string("name") != kPackage) continue;
-            release.asset.name = kPackage;
+            if (asset.type != Json::Object || asset.string("name") != package) continue;
+            release.asset.name = package;
             release.asset.url = asset.string("browser_download_url");
             if (const Json* size = asset.get("size"); size && size->type == Json::Number && size->number >= 0)
                 release.asset.size = uint64_t(size->number);
@@ -541,6 +556,30 @@ Install installNow(const Release& release) {
     if (got != expected)
         return fail("the download is damaged (SHA-256 " + got.substr(0, 12) + "... instead of " +
                     expected.substr(0, 12) + "...)");
+#ifndef _WIN32
+    // AppImage: the new file goes beside the old one, then takes its name in one rename.
+    if (const fs::path image = appImage(); !image.empty()) {
+        fs::path next = image;
+        next += ".update";
+        setInstall(Install::Installing, 1);
+        {
+            std::ofstream file(next, std::ios::binary | std::ios::trunc);
+            file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+            if (!file) return fail("cannot write " + tz::utf8(next));
+        }
+        std::error_code e;
+        fs::permissions(next, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
+                                  fs::perms::others_read | fs::perms::others_exec, e);
+        if (!e) fs::rename(next, image, e);
+        if (e) {
+            fs::remove(next, ignored);
+            return fail("cannot replace " + tz::utf8(image) + " (" + e.message() + ")");
+        }
+        logf("[update] installed %s (AppImage %s)", release.latest.c_str(), tz::utf8(image).c_str());
+        setInstall(Install::Done, 1);
+        return installStatus();
+    }
+#endif
     {
         std::ofstream file(archive, std::ios::binary | std::ios::trunc);
         file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
@@ -679,15 +718,22 @@ bool canInstall(const Release& release, std::string& why) {
         why = "the release has no package for this platform";
         return false;
     }
-#ifndef _WIN32
-    // A mounted AppImage is read-only: the new release is a new AppImage file.
-    if (const char* image = std::getenv("APPIMAGE"); image && *image) {
-        why = "this is an AppImage: download the new one from the releases page";
-        return false;
-    }
-#endif
-    const fs::path directory = exeDir();
     std::error_code ignored;
+    if (const fs::path image = appImage(); !image.empty()) {
+        // Only the AppImage file is replaced: its folder must take a new file beside it.
+        fs::path probe = image;
+        probe += ".update-probe";
+        {
+            std::ofstream file(probe);
+            if (!file) {
+                why = "the AppImage's folder is not writable";
+                return false;
+            }
+        }
+        fs::remove(probe, ignored);
+        return true;
+    }
+    const fs::path directory = exeDir();
 #ifdef _WIN32
     why = releaseLayoutError(directory, true);
 #else
@@ -723,7 +769,8 @@ Install installStatus() {
 }
 
 bool restart() {
-    const fs::path exe = exeDir() / kExe;
+    const fs::path image = appImage();
+    const fs::path exe = image.empty() ? exeDir() / kExe : image;
 #ifndef _WIN32
     // The original arguments (/proc/self/cmdline) with the new executable.
     std::vector<std::string> arguments;
@@ -765,8 +812,14 @@ bool restart() {
 }
 
 void cleanup() {
-    const fs::path work = exeDir() / ".update", list = work / "cleanup.txt";
     std::error_code ignored;
+    if (const fs::path image = appImage(); !image.empty()) {
+        fs::path left = image;
+        left += ".update";  // an install stopped half way
+        fs::remove(left, ignored);
+        return;
+    }
+    const fs::path work = exeDir() / ".update", list = work / "cleanup.txt";
     if (!fs::exists(work, ignored)) return;
     std::vector<std::string> left;
     {
