@@ -1,5 +1,7 @@
 # Tenchu Z Recomp
 
+[![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/tenchuz-pc)
+
 A native Windows and Linux x64 port of **Tenchu Z (Xbox 360)** by static recompilation,
 modeled on [The Darkness Recomp](https://github.com/portingpete/The-Darkness-Recomp).
 The 360 executable is translated ahead of time to C++ with XenonRecomp and
