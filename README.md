@@ -35,8 +35,6 @@ ports). Turn it on in **Esc > Multiplayer**, which also shows your friend code
 [report problems or successful sessions](https://github.com/8bitninja64/TenchuZ-PC/issues/new?template=multiplayer.yml).
 Real internet sessions and SteamOS hardware still need verification.
 
-Not done yet: achievements.
-
 ## Supported game
 
 Tenchu Z (USA, Europe) (En,Fr,De,Es,It), disc `default.xex`
@@ -214,6 +212,8 @@ RTX 3070 laptop; menus and the hideout run far higher.
   audio volume, controls (controller and keyboard remapping,
   mouse), unlocking all missions in your save, cheats, mods, extras and updates. A controller
   works it too: LB/RB switch sections, A selects, B goes back.
+- **Main menu > Options > Recomp Settings**: the same settings inside the game's own Options
+  menu, in its style (text fields, button remapping and updates stay in the Esc menu).
 - **Extras > Play as** (Esc > Extras): play as one of the game's own characters, such as
   Rikimaru, a mission target, an enemy or a villager. Their model comes from your disc and
   moves with your ninja's animations; it applies when the hideout or a mission loads, and your
