@@ -283,6 +283,8 @@ std::vector<std::string> helpLines() {
     add(entryHelp());
     add("Every Recomp Setting back to its default.");
     add("Press A to restore every Recomp Setting.");
+    add("Press A again to restore every Recomp Setting.");
+    add("Any other button cancels.");
     for (const Category& category : categories()) {
         add(category.help);
         for (const Item& item : category.items) add(item.help);

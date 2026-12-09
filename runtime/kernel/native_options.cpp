@@ -76,6 +76,7 @@ struct State {
     float restY[8] = {};          // the game's own y of each left entry (captured in state 1)
     float kunaiY = 0;             // the game's own kunai base y for the left list
     bool captured = false;
+    bool confirmReset = false;    // Reset to Defaults pressed once; A again confirms
     uint32_t record = 0;          // scratch sprite record in guest memory
     uint32_t name = 0;            // "RECOMPOPT" in guest memory
 } g;
@@ -208,7 +209,8 @@ std::string helpText() {
     const auto& categories = options::categories();
     if (g.page == 0)
         return g.cursor < int(categories.size()) ? categories[size_t(g.cursor)].help
-                                                 : "Every Recomp Setting back to its default.\nPress A to restore every Recomp Setting.";
+                                                 : g.confirmReset ? "Press A again to restore every Recomp Setting.\nAny other button cancels."
+                                                                  : "Every Recomp Setting back to its default.\nPress A to restore every Recomp Setting.";
     return categories[size_t(g.category)].items[size_t(g.cursor)].help;
 }
 
@@ -309,6 +311,13 @@ void scrollToCursor() {
 
 void pageInput(uint32_t object, const Pads& pads) {
     const int rows = rowCount();
+    // Like the game's own "Restore all defaults", a reset asks first: A again confirms, anything
+    // else cancels.
+    if (g.confirmReset && (pads.pressed | pads.repeat) && !(pads.pressed & kA)) {
+        g.confirmReset = false;
+        sound(kSoundBack);
+        return;
+    }
     if (pads.pressed & kB) {
         sound(kSoundBack);
         if (g.page == 1) {
@@ -336,7 +345,10 @@ void pageInput(uint32_t object, const Pads& pads) {
             g.page = 1;
             g.cursor = g.top = 0;
             callGuest(kKunaiIndex, {kunai(object), 0, 1});
+        } else if (!g.confirmReset) {
+            g.confirmReset = true;
         } else {
+            g.confirmReset = false;
             options::resetToDefaults();
             logf("[options] Recomp Settings reset to defaults");
         }

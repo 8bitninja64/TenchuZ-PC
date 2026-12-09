@@ -833,3 +833,32 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   after a crash; an .iso picked once is installed into the app's folder.
 - App icon: android/app/src/main/res (adaptive, mipmap-anydpi/ic_launcher.xml), drawn by
   tools/make_android_icon.py (original brush Z; the issue's suggestion was the game's own logo art).
+
+## Options > Recomp Settings (2026-12-09, branch experimental/native-recomp-options)
+- The game's own Options menu ("Game Settings", main menu > Options; the hideout, mission and Mode Select
+  menus have no Options, so in game the F1/Esc menu stays the way in) gets a fifth left entry. Code:
+  kernel/native_options.cpp (overrides of the Option task), host/recomp_options.* (categories and rows as a
+  thin adapter over host::Settings: current/set/applied per row, choose() saves TenchuZ.ini), host/native_text.*
+  (stb_truetype words -> DXT5 2048x2048 atlas -> Xenos-tiled XPR2). tools/test_native_text.cpp.
+- Option task (desc 0x821DCE30): update sub_82401038, draw sub_82400888 (also called by the page handler
+  sub_82402030). Object: +84 25 fixed 52-byte sprite records (#17 brush, #18 selected shadow, #19.. left
+  labels, #23 help, #15/16 "Back: Restore all defaults"), +1384 dynamic records (count +4348), +3828 (shown
+  while +4360), +4280 kunai, +4308 context, +4312 state (0 init, 1 left list, 10/11 restore prompt, 20-23
+  exit; jump table 0x824010AC), +4316 texture set (option.xpr), +4320 left index, +4324 left count.
+  Sprite record: x,y,w,h (1280x720), u,v,uw,vh, +32 texture index, +36 ARGB, +40 depth (sorted), +44 blend
+  0x00010003, +48 visible; sub_823FB6C0(obj, set, rec) copies it into the queue at once (one scratch record
+  can be reused). Kunai: +204/+208 base x/y, +212 step, +232 vertical; sub_823FB8F8(kunai, idx, force).
+- Texture sets: sub_823B6608(xpr2, size, name) registers an XPR2 under a name (copies the data),
+  sub_823B5D80(name, 0) finds one (-1). Our words are set "RECOMPOPT". option.xpr textures: 3 opt_01
+  (brush, check mark), 4 opt_02 (On/Off words), 6 opt_04 (left labels).
+- Input table 0x82B57470 + pad*192: +12 held, +16 pressed, +20 released, +24 repeat (sub_8228CDF8(pad, kind)).
+  To swallow a press, clear +16/+20/+24 only: clearing held (+12) made the next poll see a new press.
+- Sounds sub_8228AC90(id, 0): 138 move, 2230 change value, 220 OK, 2228 back, 134 restore prompt.
+- The left list is respaced (205 + 50*i, kunai base y moved by the same amount) so five entries fit the
+  board; the game's resting label ys are captured once per task and every move is restored after the draw.
+- Verified (Windows, controller via control file and keyboard via posted keys): entry, categories, every
+  page, a toggle (Show FPS Counter: counter at once, show_fps saved, read back after restart), a list
+  (Frame Rate Limit 120: counter 120, ini 120), Reset to Defaults with an A-again confirmation (cancel keeps
+  the ini; confirm resets only the menu's rows, window keys untouched), Back chain, F1 menu still works.
+  Linux full runtime build and Android NDK syntax check of the new files. Not verified: Linux/Android
+  in-game (font paths: DejaVu/Noto/Roboto), languages other than English for our words.
