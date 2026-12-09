@@ -4,6 +4,7 @@
 #include "host/native_text.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -32,6 +33,31 @@ Metrics metrics(Style style) {
     case Style::Help: return {40, 0.98f, 0.46f};
     }
     return {36, 0.9f, 0};
+}
+
+// Capital height in units with the game's letters, per style: the game's own words in Options
+// (opt_02 row labels, opt_04 left labels) drawn at 1280x720.
+float gameCap(Style style) {
+    switch (style) {
+    case Style::Heading: return 35;
+    case Style::Row: return 24;
+    case Style::Help: return 22;
+    }
+    return 16;
+}
+
+uint32_t get32be(const std::vector<uint8_t>& d, size_t at) {
+    return uint32_t(d[at]) << 24 | uint32_t(d[at + 1]) << 16 | uint32_t(d[at + 2]) << 8 | d[at + 3];
+}
+
+// Bilinear coverage of a letter at source position (x, y), 0 outside.
+float sampleLetter(const Atlas::Letter& l, float x, float y) {
+    const int x0 = int(std::floor(x)), y0 = int(std::floor(y));
+    const float fx = x - x0, fy = y - y0;
+    auto at = [&](int px, int py) -> float {
+        return px < 0 || py < 0 || px >= l.w || py >= l.h ? 0.0f : l.alpha[size_t(py) * l.w + px];
+    };
+    return (at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy;
 }
 
 std::string key(Style style, const std::string& text) { return char('0' + int(style)) + text; }
@@ -89,6 +115,189 @@ void encodeAlphaBlock(const uint8_t coverage[16], uint8_t out[16]) {
     std::memset(out + 12, 0, 4);
 }
 
+bool xpr2Alpha(const std::vector<uint8_t>& file, const std::string& name, int& width, int& height,
+               std::vector<uint8_t>& alpha) {
+    if (file.size() < 16 || std::memcmp(file.data(), "XPR2", 4) != 0) return false;
+    const size_t dataStart = 12 + size_t(get32be(file, 4));
+    const uint32_t count = get32be(file, 12);
+    for (uint32_t i = 0; i < count && 16 + 16 * size_t(i + 1) <= file.size(); ++i) {
+        const size_t entry = 16 + 16 * size_t(i);
+        if (std::memcmp(&file[entry], "TX2D", 4) != 0) continue;
+        const size_t header = 12 + size_t(get32be(file, entry + 4)), nameAt = 12 + size_t(get32be(file, entry + 12));
+        if (header + 52 > file.size() || nameAt >= file.size()) continue;
+        std::string entryName;
+        for (size_t c = nameAt; c < file.size() && file[c]; ++c) entryName += char(file[c]);
+        if (entryName != name) continue;
+        uint32_t w[6];
+        for (int k = 0; k < 6; ++k) w[k] = get32be(file, header + 28 + 4 * size_t(k));
+        if ((w[1] & 63) != 20) return false;  // DXT4/5 only
+        const uint32_t endian = (w[1] >> 6) & 3, base = w[1] & ~0xFFFu;
+        width = int((w[2] & 0x1FFF) + 1);
+        height = int(((w[2] >> 13) & 0x1FFF) + 1);
+        const bool tiled = (w[0] >> 31) != 0;
+        const uint32_t blocksWide = uint32_t(width + 3) / 4, blocksHigh = uint32_t(height + 3) / 4;
+        const uint32_t pitchBlocks = std::max(((w[0] >> 22) & 0x1FF) * 32 / 4, blocksWide);
+        alpha.assign(size_t(width) * height, 0);
+        for (uint32_t by = 0; by < blocksHigh; ++by)
+            for (uint32_t bx = 0; bx < blocksWide; ++bx) {
+                const size_t at = dataStart + base +
+                                  (tiled ? size_t(tiledOffset(bx, by, pitchBlocks, 4)) : size_t(by) * pitchBlocks + bx) * 16;
+                if (at + 16 > file.size()) return false;
+                uint8_t b[16];
+                std::memcpy(b, &file[at], 16);
+                if (endian == 1 || endian == 3) {
+                    for (int k = 0; k < 16; k += 2) std::swap(b[k], b[k + 1]);
+                }
+                if (endian == 2 || endian == 3) {
+                    for (int k = 0; k < 16; k += 4) std::swap(b[k], b[k + 2]), std::swap(b[k + 1], b[k + 3]);
+                }
+                const int a0 = b[0], a1 = b[1];
+                int levels[8] = {a0, a1};
+                if (a0 > a1) {
+                    for (int k = 1; k < 7; ++k) levels[1 + k] = ((7 - k) * a0 + k * a1) / 7;
+                } else {
+                    for (int k = 1; k < 5; ++k) levels[1 + k] = ((5 - k) * a0 + k * a1) / 5;
+                    levels[6] = 0, levels[7] = 255;
+                }
+                uint64_t bits = 0;
+                for (int k = 0; k < 6; ++k) bits |= uint64_t(b[2 + k]) << (8 * k);
+                for (int k = 0; k < 16; ++k) {
+                    const int x = int(bx * 4) + k % 4, y = int(by * 4) + k / 4;
+                    if (x < width && y < height) alpha[size_t(y) * width + x] = uint8_t(levels[(bits >> (3 * k)) & 7]);
+                }
+            }
+        return true;
+    }
+    return false;
+}
+
+bool Atlas::loadGameLetters(const ReadFile& read) {
+    if (!read) return false;
+    // One row of a fixed-grid sheet: 32-pixel columns, the letters in order, and the letter whose
+    // bottom is the row's baseline.
+    struct Row { int top, bottom; const char* letters; char reference; };
+    auto cut = [](const std::vector<uint8_t>& a, int width, const Row& row, std::map<int, Letter>& out) {
+        std::map<char, std::array<int, 4>> boxes;  // x0, y0, x1, y1 (exclusive)
+        for (int c = 0; row.letters[c]; ++c) {
+            int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1;
+            for (int y = row.top; y < row.bottom; ++y)
+                for (int x = c * 32; x < c * 32 + 32 && x < width; ++x)
+                    if (a[size_t(y) * width + x] > 24) x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x + 1), y1 = std::max(y1, y + 1);
+            if (x1 > x0) boxes[row.letters[c]] = {x0, y0, x1, y1};
+        }
+        auto ref = boxes.find(row.reference);
+        if (ref == boxes.end()) return false;
+        const int baseline = ref->second[3];
+        for (const auto& [ch, b] : boxes) {
+            Letter l;
+            l.w = b[2] - b[0], l.h = b[3] - b[1], l.above = baseline - b[1];
+            l.alpha.resize(size_t(l.w) * l.h);
+            for (int y = 0; y < l.h; ++y)
+                std::memcpy(&l.alpha[size_t(y) * l.w], &a[size_t(b[1] + y) * width + b[0]], size_t(l.w));
+            out[(unsigned char)ch] = std::move(l);
+        }
+        return true;
+    };
+    static const char* const folders[] = {"ENGLISH", "FRENCH", "GERMAN", "ITALIAN", "SPANISH"};
+    std::vector<uint8_t> file, alpha;
+    int w = 0, h = 0;
+    bool found = false;
+    for (const char* folder : folders)
+        if (read(std::string("DATA/TEXTURE/") + folder + "/pausemenu_lobby.xpr", file) && xpr2Alpha(file, "save3", w, h, alpha)) {
+            found = true;
+            break;
+        }
+    if (!found || w < 512 || h < 240) return false;
+    static const Row rows[] = {{0, 49, "ABCDEFGHIJKLMNOP", 'A'}, {49, 98, "QRSTUVWXYZ%()", 'T'},
+                               {98, 147, "abcdefghijklmnop", 'a'}, {147, 194, "qrstuvwxyz", 'x'},
+                               {194, 242, "0123456789:,-", '0'}};
+    std::map<int, Letter> letters;
+    for (const Row& row : rows)
+        if (!cut(alpha, w, row, letters)) return false;
+    if (!letters.count('H') || !letters.count('0')) return false;
+    // '.' from the character-creation sheet (smaller letters), scaled to these digits.
+    for (const char* folder : folders) {
+        std::map<int, Letter> small;
+        if (!read(std::string("DATA/TEXTURE/") + folder + "/chrmake.xpr", file) || !xpr2Alpha(file, "chm_04", w, h, alpha) ||
+            !cut(alpha, w, {0, 32, "0123456789:.", '0'}, small) || !small.count('.'))
+            continue;
+        const Letter& dot = small['.'];
+        const float f = float(letters['0'].above) / float(std::max(1, small['0'].above));
+        Letter l;
+        l.w = std::max(1, int(std::lround(dot.w * f))), l.h = std::max(1, int(std::lround(dot.h * f)));
+        l.above = int(std::lround(dot.above * f));
+        l.alpha.resize(size_t(l.w) * l.h);
+        for (int y = 0; y < l.h; ++y)
+            for (int x = 0; x < l.w; ++x)
+                l.alpha[size_t(y) * l.w + x] = uint8_t(std::clamp(sampleLetter(dot, (x + 0.5f) / f - 0.5f, (y + 0.5f) / f - 0.5f), 0.0f, 255.0f));
+        letters['.'] = std::move(l);
+        break;
+    }
+    capHeight_ = float(letters['H'].above);
+    letters_ = std::move(letters);
+    return true;
+}
+
+const Atlas::Letter* Atlas::letter(int codepoint) {
+    if (auto it = letters_.find(codepoint); it != letters_.end()) return &it->second;
+    if (auto it = fallbackLetters_.find(codepoint); it != fallbackLetters_.end()) return &it->second;
+    if (font_.empty()) return nullptr;
+    stbtt_fontinfo info;
+    stbtt_InitFont(&info, font_.data(), stbtt_GetFontOffsetForIndex(font_.data(), 0));
+    int hx0, hy0, hx1, hy1;
+    if (!stbtt_GetCodepointBox(&info, 'H', &hx0, &hy0, &hx1, &hy1) || hy1 <= hy0) return nullptr;
+    const float scale = capHeight_ / float(hy1 - hy0);
+    int x0, y0, x1, y1;
+    stbtt_GetCodepointBitmapBox(&info, codepoint, scale, scale, &x0, &y0, &x1, &y1);
+    Letter l;
+    l.w = x1 - x0, l.h = y1 - y0, l.above = -y0;
+    if (l.w <= 0 || l.h <= 0) return nullptr;
+    l.alpha.resize(size_t(l.w) * l.h);
+    stbtt_MakeCodepointBitmap(&info, l.alpha.data(), l.w, l.h, l.w, scale, scale, codepoint);
+    return &(fallbackLetters_[codepoint] = std::move(l));
+}
+
+bool Atlas::addGameLetters(Style style, const std::string& text, int maxWidth) {
+    const Metrics m = metrics(style);
+    const float cap = gameCap(style), s = cap / capHeight_;
+    const float gap = capHeight_ * 0.1f, space = capHeight_ * 0.38f;  // source pixels
+    const std::vector<int> cps = codepoints(text);
+    float source = 0;
+    for (size_t i = 0; i < cps.size(); ++i) {
+        const Letter* l = cps[i] == ' ' ? nullptr : letter(cps[i]);
+        source += l ? l->w : space;
+        if (i + 1 < cps.size()) source += gap;
+    }
+    float narrow = 1;
+    if (maxWidth > 0 && source * s > maxWidth - 4) narrow = (maxWidth - 4) / (source * s);
+    Glyphs g;
+    if (!place(int(std::ceil(source * s * narrow)) + 4, m.cell, g)) return false;
+    // Capitals centered in the cell, unless descenders (about 0.3 of a capital) would leave it.
+    const float baseline = std::min((m.cell + cap) * 0.5f, m.cell - cap * 0.3f - 1);
+    float x = 2;
+    for (size_t i = 0; i < cps.size(); ++i) {
+        const Letter* l = cps[i] == ' ' ? nullptr : letter(cps[i]);
+        if (l) {
+            const float sx = s * narrow, left = g.x + x, top = g.y + baseline - l->above * s;
+            const int px0 = int(std::floor(left)), px1 = int(std::ceil(left + l->w * sx));
+            const int py0 = int(std::floor(top)), py1 = int(std::ceil(top + l->h * s));
+            for (int py = py0; py < py1; ++py)
+                for (int px = px0; px < px1; ++px) {
+                    if (px < g.x || py < g.y || px >= g.x + g.w || py >= g.y + g.h) continue;
+                    float sum = 0;  // 4x4 samples per pixel (the letters shrink about 2:1)
+                    for (int j = 0; j < 4; ++j)
+                        for (int k = 0; k < 4; ++k)
+                            sum += sampleLetter(*l, (px + (k + 0.5f) / 4 - left) / sx - 0.5f, (py + (j + 0.5f) / 4 - top) / s - 0.5f);
+                    uint8_t& dst = alpha_[size_t(py) * kSize + px];
+                    dst = std::max(dst, uint8_t(std::clamp(sum / 16, 0.0f, 255.0f)));
+                }
+        }
+        x += ((l ? l->w : space) + (i + 1 < cps.size() ? gap : 0)) * s * narrow;
+    }
+    entries_[key(style, text)] = g;
+    return true;
+}
+
 bool Atlas::loadFont() {
     // The game's menu lettering is handwritten: Segoe Print is the closest system font on
     // Windows. Linux and Android have no such font everywhere; a plain sans is used there.
@@ -129,9 +338,10 @@ bool Atlas::place(int w, int h, Glyphs& out) {
 }
 
 bool Atlas::add(Style style, const std::string& text, int maxWidth) {
-    if (font_.empty()) return false;
     const std::string id = key(style, text);
     if (entries_.count(id)) return true;
+    if (!letters_.empty()) return addGameLetters(style, text, maxWidth);
+    if (font_.empty()) return false;
     stbtt_fontinfo info;
     stbtt_InitFont(&info, font_.data(), stbtt_GetFontOffsetForIndex(font_.data(), 0));
     const Metrics m = metrics(style);
