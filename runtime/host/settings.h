@@ -63,6 +63,9 @@ struct Settings {
     float mouseSensitivity = 1.0f;
     bool invertMouseY = false;
     int rumble = 100;             // controller vibration strength, percent (0 = off)
+    // Android's on-screen touch controls (android/.../TouchControls.java, host/touch_pad.h).
+    int touchControls = 0;        // 0 auto (hidden once a controller is used), 1 on, 2 off
+    int touchOpacity = 55;        // percent, 20-100
     // Multiplayer ([multiplayer], Esc > Multiplayer; net/config.h). Applied at the next start.
     bool multiplayer = false;     // System Link (LAN, VPN or Steam); the game then runs at 30 fps
     bool multiplayerSteam = false;  // network = steam: other players through the Steam client

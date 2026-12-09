@@ -188,6 +188,10 @@ mouse_sensitivity = 1.0
 invert_mouse_y = false
 ; Controller vibration strength in percent (0 = off).
 rumble = 100
+; Android only: on-screen touch controls. auto = shown until a controller is used (back on the
+; next touch), on, off. touch_opacity = how visible they are, in percent (20-100).
+touch_controls = auto
+touch_opacity = 55
 
 ; Controller buttons: each game control (left) is driven by the controller button on
 ; the right, named by position on an Xbox pad: a, b, x, y, lb, rb, lt, rt, start, back,
@@ -342,6 +346,8 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             if (key == "mouse_sensitivity") settings.mouseSensitivity = std::stof(value);
             else if (key == "invert_mouse_y") settings.invertMouseY = parseBool(value);
             else if (key == "rumble") settings.rumble = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "touch_controls") settings.touchControls = value == "on" ? 1 : value == "off" ? 2 : 0;
+            else if (key == "touch_opacity") settings.touchOpacity = std::clamp(std::stoi(value), 20, 100);
         } else if (section == "multiplayer") {
             if (key == "enabled") settings.multiplayer = parseBool(value);
             else if (key == "network") settings.multiplayerSteam = value == "steam";
@@ -610,6 +616,8 @@ void saveSettings() {
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},
         {"input", "rumble", std::to_string(s.rumble)},
+        {"input", "touch_controls", s.touchControls == 1 ? "on" : s.touchControls == 2 ? "off" : "auto"},
+        {"input", "touch_opacity", std::to_string(s.touchOpacity)},
     };
     for (const auto& [key, value] : s.keys) values.emplace_back("keyboard", key, value);
     for (const auto& [key, value] : s.pad) values.emplace_back("controller", key, value);

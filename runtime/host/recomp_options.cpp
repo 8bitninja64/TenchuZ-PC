@@ -10,6 +10,7 @@
 
 #include "gpu/d3d11/texture_replace.h"
 #include "host/language.h"
+#include "host/touch_pad.h"
 #include "host/update_check.h"
 #include "kernel/cheats.h"
 #include "kernel/mod_manager.h"
@@ -263,6 +264,24 @@ std::vector<Category> build() {
     Category input{"Controls", "Vibration and mouse.\nButton mapping: F1/Esc > Controls.", {}};
     input.items.push_back(list<int>("Vibration", "Controller vibration strength.", &Settings::rumble, range(0, 100, 10),
                                     percentOrOff));
+#ifdef __ANDROID__
+    {
+        // [input] touch_controls / touch_opacity, shared with the Android launcher's Controls page.
+        Item touch;
+        touch.label = "Touch Controls";
+        touch.help = "Auto: hidden while you use a controller.\nOff: turn it back on in the app's Controls page.";
+        touch.choices = {"Auto", "On", "Off"};
+        touch.current = [](const Settings& st) { return std::clamp(st.touchControls, 0, 2); };
+        touch.set = [](Settings& st, int index) { st.touchControls = index; };
+        touch.applied = applyTouchSettings;
+        input.items.push_back(touch);
+        Item opacity = list<int>("Touch Controls Opacity", "How visible the on-screen pad is.", &Settings::touchOpacity,
+                                 range(20, 100, 5), percent);
+        opacity.applied = applyTouchSettings;
+        opacity.enabled = [] { return settings().touchControls != 2; };
+        input.items.push_back(opacity);
+    }
+#endif
     {
         std::vector<float> speeds;
         for (int i = 2; i <= 30; ++i) speeds.push_back(i / 10.0f);

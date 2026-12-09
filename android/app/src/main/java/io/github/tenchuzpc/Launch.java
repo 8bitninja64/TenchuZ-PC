@@ -26,8 +26,30 @@ final class Launch {
     static final String DISC_NAME = "disc_name";
     static final String DRIVER = "driver";          // auto, system, turnip, lavapipe, or an installed driver's folder name
     static final String TEST_PICTURES = "test_pictures";  // save what the game draws, for graphics reports
+    // Touch controls live in TenchuZ.ini [input] (shared with the game's menus); these preferences held
+    // them in android-dev test builds before that and are read only as a fallback.
     static final String TOUCH_CONTROLS = "touch_controls";  // auto (until a controller is used), on, off
     static final String TOUCH_OPACITY = "touch_opacity";    // percent
+
+    static String touchModeName(Context context) {
+        return ini(context).get("input", "touch_controls", prefs(context).getString(TOUCH_CONTROLS, "auto"));
+    }
+
+    static int touchMode(Context context) {
+        String mode = touchModeName(context);
+        return mode.equals("on") ? TenchuActivity.TOUCH_ON : mode.equals("off") ? TenchuActivity.TOUCH_OFF
+                : TenchuActivity.TOUCH_AUTO;
+    }
+
+    static int touchOpacity(Context context) {
+        try {
+            int value = Integer.parseInt(ini(context).get("input", "touch_opacity",
+                    String.valueOf(prefs(context).getInt(TOUCH_OPACITY, 55))).trim());
+            return Math.max(20, Math.min(100, value));
+        } catch (NumberFormatException e) {
+            return 55;
+        }
+    }
     static final String COPY_PRESENT = "copy_present";    // for a black screen: bypass Android's swapchain (#13, #20)
 
     // Drivers in the APK itself (not imported ones). Turnip ships in the arm64 APK, lavapipe in the x86_64 one.

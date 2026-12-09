@@ -1,6 +1,5 @@
 package io.github.tenchuzpc;
 
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.InputDevice;
@@ -13,11 +12,14 @@ import org.libsdl.app.SDLActivity;
 // SDL's activity runs libmain.so's SDL_main (app/main.cpp). The other libraries (DXVK,
 // vkd3d-shader, FFmpeg) load as libmain.so's dependencies. The launcher's choices (disc, module,
 // Vulkan driver) reach the game as environment variables set here, before SDL starts it.
-// The on-screen touch controls (TouchControls) sit above SDL's surface. Controls > Touch controls:
+// The on-screen touch controls (TouchControls) sit above SDL's surface. [input] touch_controls in
+// TenchuZ.ini (launcher Controls page, in game Options > Recomp Settings > Controls, F1 > Controls):
 // "auto" shows them until a controller is used and again when the screen is touched; "on"; "off".
+// Changes in game arrive through TouchControls.configure.
 public class TenchuActivity extends SDLActivity {
+    static final int TOUCH_AUTO = 0, TOUCH_ON = 1, TOUCH_OFF = 2;
     private TouchControls touch;
-    private boolean autoHide;
+    private int touchMode = TOUCH_AUTO;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -25,16 +27,26 @@ public class TenchuActivity extends SDLActivity {
         if (problem != null) Log.w("TenchuZ", problem);
         super.onCreate(state);
         if (mLayout == null) return;  // SDL could not load the libraries and shows its own message
-        SharedPreferences prefs = Launch.prefs(this);
-        String mode = prefs.getString(Launch.TOUCH_CONTROLS, "auto");
-        if (mode.equals("off")) return;
-        autoHide = mode.equals("auto");
         touch = new TouchControls(this);
-        touch.setOpacityPercent(prefs.getInt(Launch.TOUCH_OPACITY, 55));
         mLayout.addView(touch, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        touch.setShown(!(autoHide && controllerConnected()));
+        TouchControls.owner = this;
+        applyTouchSettings(Launch.touchMode(this), Launch.touchOpacity(this));
         touch.announce();
+    }
+
+    // From the launcher's choice at start, or the game's menus while playing (UI thread).
+    void applyTouchSettings(int mode, int opacityPercent) {
+        if (touch == null) return;
+        touchMode = mode;
+        touch.setOpacityPercent(opacityPercent);
+        touch.setShown(mode == TOUCH_ON || (mode == TOUCH_AUTO && !controllerConnected()));
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (TouchControls.owner == this) TouchControls.owner = null;
+        super.onDestroy();
     }
 
     @Override
@@ -57,7 +69,7 @@ public class TenchuActivity extends SDLActivity {
 
     // A controller in use hides the touch controls (auto).
     private void controllerUsed(int sources) {
-        if (touch != null && autoHide && fromController(sources)) touch.setShown(false);
+        if (touch != null && touchMode == TOUCH_AUTO && fromController(sources)) touch.setShown(false);
     }
 
     @Override
@@ -75,7 +87,7 @@ public class TenchuActivity extends SDLActivity {
     // Touching the screen brings hidden (auto) controls back; that first touch only shows them.
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
-        if (touch != null && autoHide && touch.getVisibility() != android.view.View.VISIBLE) {
+        if (touch != null && touchMode == TOUCH_AUTO && touch.getVisibility() != android.view.View.VISIBLE) {
             if (event.getActionMasked() == MotionEvent.ACTION_DOWN) touch.setShown(true);
             return true;
         }

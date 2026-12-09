@@ -21,6 +21,15 @@ import java.util.List;
 // (Back + Start: the recomp's settings menu) / Start top centre, LS/RS stick clicks beside the sticks.
 // A finger may slide from button to button (face buttons, d-pad); sticks keep the finger that grabbed them.
 public final class TouchControls extends View {
+    static volatile TenchuActivity owner;
+
+    // Called by the game (app/android_touch.cpp) when [input] touch_controls / touch_opacity change in its
+    // menus; mode 0 auto, 1 on, 2 off.
+    static void configure(int mode, int opacityPercent) {
+        TenchuActivity activity = owner;
+        if (activity != null) activity.runOnUiThread(() -> activity.applyTouchSettings(mode, opacityPercent));
+    }
+
     static native void nativeState(boolean shown, int buttons, int leftTrigger, int rightTrigger, int lx, int ly,
                                    int rx, int ry);
 

@@ -12,4 +12,10 @@ void setTouchPad(bool shown, const VirtualPad& state);
 // The current touch state; false while the controls are hidden or nothing was ever touched.
 bool touchPadState(VirtualPad& out);
 
+// [input] touch_controls / touch_opacity changed (Options > Recomp Settings > Controls, F1 > Controls):
+// tells the on-screen controls. The Android app registers the listener; elsewhere this does nothing.
+using TouchSettingsListener = void (*)(int mode, int opacityPercent);  // mode: 0 auto, 1 on, 2 off
+void setTouchSettingsListener(TouchSettingsListener listener);
+void applyTouchSettings();
+
 }  // namespace tz::host

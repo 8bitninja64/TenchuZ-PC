@@ -6,6 +6,7 @@
 #include "host/settings.h"
 #include "host/aspect.h"
 #include "host/update_check.h"
+#include "host/touch_pad.h"
 #include "gpu/d3d11/texture_replace.h"
 #include "kernel/kernel.h"
 #include "kernel/network.h"
@@ -683,6 +684,16 @@ bool drawControls(Settings& st) {
         changed = true;
     }
     changed |= ImGui::SliderInt("Vibration", &st.rumble, 0, 100, st.rumble ? "%d%%" : "off");
+#ifdef __ANDROID__
+    {
+        // Same keys as Options > Recomp Settings > Controls and the Android launcher.
+        static const char* const kTouchModes[] = {"Auto (until a controller is used)", "On", "Off"};
+        bool touchChanged = ImGui::Combo("Touch controls", &st.touchControls, kTouchModes, 3);
+        touchChanged |= ImGui::SliderInt("Touch controls opacity", &st.touchOpacity, 20, 100, "%d%%");
+        if (touchChanged) applyTouchSettings();
+        changed |= touchChanged;
+    }
+#endif
     ImGui::Separator();
     ImGui::TextUnformatted("Keyboard and mouse (player 1):");
     int count = 0;

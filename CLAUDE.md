@@ -837,8 +837,13 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   LT/LB/RB/RT, LS/RS, Back, Start, Menu (Back + Start). nativeState -> app/android_touch.cpp ->
   host/touch_pad.cpp; gamepad.cpp merges it into gamepadState/gamepadRawState for user 0 (game, combo gate and
   F1 menu all see it). A new press stays reported for 3 reads and 60 ms (adb taps were shorter than a frame).
-  Prefs touch_controls (auto/on/off) and touch_opacity; auto hides on controller key/motion events and comes
-  back on the next touch (that touch only shows the pad). Emulator: Start at 1420,80, B at 2265,755,
+  [input] touch_controls (auto/on/off) and touch_opacity (20-100) in TenchuZ.ini, shared by the launcher's
+  Controls page, Options > Recomp Settings > Controls and F1 > Controls (Android-only rows, #ifdef __ANDROID__);
+  in-game changes reach the pad at once (touch_pad applyTouchSettings -> android_touch.cpp JNI ->
+  TouchControls.configure on the UI thread). The old prefs are only a fallback. Auto hides on controller
+  key/motion events and comes back on the next touch (that touch only shows the pad).
+  The emulator loads files/tenchu_game.so in the app's external folder (copied inside at start): replace that
+  one when testing a new module (an x86_64 module: make_module.ps1 -AndroidAbi x86_64 with TENCHU_ZIG). Emulator: Start at 1420,80, B at 2265,755,
   stick 280,800 (landscape 2400x1080).
 - ngbrecomp extras worth copying later: performance hints (APerformanceHint, API 33+) keep CPU clocks up
   (50 ms -> 16 ms frames on a Pixel 9a); a Turnip start marker file that falls back to the phone's driver

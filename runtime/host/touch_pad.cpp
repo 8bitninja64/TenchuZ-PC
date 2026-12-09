@@ -1,5 +1,7 @@
 #include "host/touch_pad.h"
 
+#include "host/settings.h"
+
 #include <chrono>
 #include <mutex>
 
@@ -13,7 +15,16 @@ VirtualPad current;
 uint16_t pending = 0;
 int pendingReads = 0;
 std::chrono::steady_clock::time_point pendingSince;
+TouchSettingsListener touchListener = nullptr;
 }  // namespace
+
+void setTouchSettingsListener(TouchSettingsListener listener) { touchListener = listener; }
+
+void applyTouchSettings() {
+    if (!touchListener) return;
+    const Settings& st = settings();
+    touchListener(st.touchControls, st.touchOpacity);
+}
 
 void setTouchPad(bool shown, const VirtualPad& state) {
     std::lock_guard lock(mutex);

@@ -574,8 +574,11 @@ public class LauncherActivity extends Activity {
     private static final String[] ANISO_NAMES = {"Off", "4x", "8x", "16x"};
     private static final String[] ANISO_VALUES = {"1", "4", "8", "16"};
 
+    // Numbers compare as numbers ("1.0" = "1"), words as words (touch_controls "off").
     private static int indexOf(String[] values, String value, int fallback) {
+        if (value == null) return fallback;
         for (int i = 0; i < values.length; ++i) {
+            if (values[i].equalsIgnoreCase(value.trim())) return i;
             try {
                 if (Float.parseFloat(values[i]) == Float.parseFloat(value)) return i;
             } catch (NumberFormatException ignored) {
@@ -700,21 +703,16 @@ public class LauncherActivity extends Activity {
                 + "Start, and Menu (Back + Start: the recomp's settings).");
         String[] touchNames = {"Auto", "On", "Off"};
         String[] touchValues = {"auto", "on", "off"};
-        choices(touchCard, null, touchNames,
-                indexOf(touchValues, Launch.prefs(this).getString(Launch.TOUCH_CONTROLS, "auto"), 0),
-                i -> {
-                    Launch.prefs(this).edit().putString(Launch.TOUCH_CONTROLS, touchValues[i]).apply();
-                    show(tab);
-                });
-        note(touchCard, "Auto: shown until you use a controller, back when you touch the screen.", DIM);
+        // TenchuZ.ini [input]: the game's Options > Recomp Settings > Controls edits the same keys.
+        choices(touchCard, null, touchNames, indexOf(touchValues, Launch.touchModeName(this), 0),
+                i -> setIni("input", "touch_controls", touchValues[i]));
+        note(touchCard, "Auto: shown until you use a controller, back when you touch the screen. Also in the "
+                + "game: Options > Recomp Settings > Controls.", DIM);
         String[] opacityNames = {"Faint", "Normal", "Strong"};
         String[] opacityValues = {"35", "55", "80"};
-        choices(touchCard, "Visibility", opacityNames,
-                indexOf(opacityValues, String.valueOf(Launch.prefs(this).getInt(Launch.TOUCH_OPACITY, 55)), 1),
-                i -> {
-                    Launch.prefs(this).edit().putInt(Launch.TOUCH_OPACITY, Integer.parseInt(opacityValues[i])).apply();
-                    show(tab);
-                });
+        int opacity = Launch.touchOpacity(this);
+        choices(touchCard, "Visibility", opacityNames, opacity < 45 ? 0 : opacity < 68 ? 1 : 2,
+                i -> setIni("input", "touch_opacity", opacityValues[i]));
 
         IniFile ini = Launch.ini(this);
         LinearLayout feel = card();
