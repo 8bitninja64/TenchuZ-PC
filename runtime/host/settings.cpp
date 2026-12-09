@@ -1,4 +1,5 @@
 #include "host/settings.h"
+#include "kernel/kernel.h"
 
 #include <windows.h>
 
@@ -203,10 +204,29 @@ std::filesystem::path settingsPath();
 std::filesystem::path modsDirectory() { return settingsPath().parent_path() / "mods"; }
 
 namespace {
+// TenchuZ.ini (and mods/ beside it) live next to the executable, except where that folder is not the
+// player's: under RecompLauncher everything the game writes goes to its data folder
+// (RECOMPLAUNCHER_DATA, the user folder), and a mounted AppImage is read-only (the user folder).
 std::filesystem::path settingsPath() {
-    wchar_t executable[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, executable, MAX_PATH);
-    return std::filesystem::path(executable).parent_path() / "TenchuZ.ini";
+    static const std::filesystem::path path = [] {
+#ifdef _WIN32
+        if (const wchar_t* data = _wgetenv(L"RECOMPLAUNCHER_DATA"); data && *data)
+            return userDataDirectory() / "TenchuZ.ini";
+#elif !defined(__ANDROID__)
+        if (const char* data = getenv("RECOMPLAUNCHER_DATA"); data && *data) return userDataDirectory() / "TenchuZ.ini";
+        if (const char* image = getenv("APPIMAGE"); image && *image) return userDataDirectory() / "TenchuZ.ini";
+#endif
+        wchar_t executable[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, executable, MAX_PATH);
+        return std::filesystem::path(executable).parent_path() / "TenchuZ.ini";
+    }();
+    static const bool made = [] {
+        std::error_code error;
+        std::filesystem::create_directories(path.parent_path(), error);
+        return true;
+    }();
+    (void)made;
+    return path;
 }
 
 std::string trim(const std::string& text) {

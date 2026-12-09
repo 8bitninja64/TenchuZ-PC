@@ -1,6 +1,6 @@
 #pragma once
-// User settings, read from TenchuZ.ini next to the executable (created with
-// documented defaults on first run).
+// User settings, read from TenchuZ.ini next to the executable (under RecompLauncher: its data
+// folder; a mounted AppImage: the user folder), created with documented defaults on first run.
 #include <cstdint>
 #include <filesystem>
 #include <map>

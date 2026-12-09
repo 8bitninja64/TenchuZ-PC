@@ -679,6 +679,13 @@ bool canInstall(const Release& release, std::string& why) {
         why = "the release has no package for this platform";
         return false;
     }
+#ifndef _WIN32
+    // A mounted AppImage is read-only: the new release is a new AppImage file.
+    if (const char* image = std::getenv("APPIMAGE"); image && *image) {
+        why = "this is an AppImage: download the new one from the releases page";
+        return false;
+    }
+#endif
     const fs::path directory = exeDir();
     std::error_code ignored;
 #ifdef _WIN32
