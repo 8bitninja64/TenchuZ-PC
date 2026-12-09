@@ -76,7 +76,8 @@ struct State {
     float restY[8] = {};          // the game's own y of each left entry (captured in state 1)
     float kunaiY = 0;             // the game's own kunai base y for the left list
     bool captured = false;
-    bool confirmReset = false;    // Reset to Defaults pressed once; A again confirms
+    int confirming = -1;          // row whose first A was taken (Reset, Restart Now, confirmed actions)
+    int resultRow = -1;           // row showing its action's result as help
     uint32_t record = 0;          // scratch sprite record in guest memory
     uint32_t name = 0;            // "RECOMPOPT" in guest memory
 } g;
@@ -199,19 +200,43 @@ void onOff(uint32_t object, bool off, float x, float y, uint32_t color, uint32_t
 
 // ---- The page ----------------------------------------------------------------------------
 
-int rowCount() {
-    if (g.page == 1) return int(options::categories()[size_t(g.category)].items.size());
-    return int(options::categories().size()) + 1;  // + Reset to Defaults
+// What the page lists: the categories (page 0) or the rows of one (page 1), then Restart Now
+// while a change waits for a restart, then (page 0) Reset to Defaults.
+enum class RowKind { Category, Item, Restart, Reset };
+struct Row {
+    RowKind kind;
+    int index;
+};
+
+std::vector<Row> pageRows() {
+    std::vector<Row> rows;
+    const auto& categories = options::categories();
+    const int count = g.page == 1 ? int(categories[size_t(g.category)].items.size()) : int(categories.size());
+    for (int i = 0; i < count; ++i) rows.push_back({g.page == 1 ? RowKind::Item : RowKind::Category, i});
+    if (options::restartPending()) rows.push_back({RowKind::Restart, 0});
+    if (g.page == 0) rows.push_back({RowKind::Reset, 0});
+    return rows;
 }
+
+const options::Item& itemAt(int index) { return options::categories()[size_t(g.category)].items[size_t(index)]; }
 
 std::string helpText() {
     if (g.page < 0) return options::entryHelp();
-    const auto& categories = options::categories();
-    if (g.page == 0)
-        return g.cursor < int(categories.size()) ? categories[size_t(g.cursor)].help
-                                                 : g.confirmReset ? "Press A again to restore every Recomp Setting.\nAny other button cancels."
-                                                                  : "Every Recomp Setting back to its default.\nPress A to restore every Recomp Setting.";
-    return categories[size_t(g.category)].items[size_t(g.cursor)].help;
+    const std::vector<Row> rows = pageRows();
+    const Row row = rows[size_t(std::clamp(g.cursor, 0, int(rows.size()) - 1))];
+    const bool confirming = g.confirming == g.cursor;
+    switch (row.kind) {
+    case RowKind::Category: return options::categories()[size_t(row.index)].help;
+    case RowKind::Restart: return confirming ? options::restartConfirmHelp() : options::restartHelp();
+    case RowKind::Reset:
+        return confirming ? "Press A again to restore every Recomp Setting.\nAny other button cancels."
+                          : "Every Recomp Setting back to its default.\nPress A to restore every Recomp Setting.";
+    case RowKind::Item: break;
+    }
+    const options::Item& item = itemAt(row.index);
+    if (confirming) return options::confirmHelp();
+    if (g.resultRow == g.cursor && item.result) return item.result();
+    return item.help;
 }
 
 void drawHelp(uint32_t object, const std::string& help) {
@@ -231,19 +256,21 @@ void drawHelp(uint32_t object, const std::string& help) {
 
 void drawRows(uint32_t object) {
     const auto& categories = options::categories();
-    const int rows = rowCount();
+    const std::vector<Row> list = pageRows();
+    const int rows = int(list.size());
     const bool focused = g.page >= 0;
     const tz::host::Settings& st = tz::host::settings();
     for (int i = g.top; i < std::min(rows, g.top + kVisibleRows); ++i) {
         const float y = kRowY + kRowStep * float(i - g.top);
         const bool here = focused && i == g.cursor;
+        const Row row = list[size_t(i)];
         std::string label;
         const options::Item* item = nullptr;
-        if (g.page == 1) {
-            item = &categories[size_t(g.category)].items[size_t(i)];
-            label = item->label;
-        } else {
-            label = i < int(categories.size()) ? categories[size_t(i)].label : "Reset to Defaults";
+        switch (row.kind) {
+        case RowKind::Category: label = categories[size_t(row.index)].label; break;
+        case RowKind::Item: item = &itemAt(row.index), label = item->label; break;
+        case RowKind::Restart: label = options::restartLabel(); break;
+        case RowKind::Reset: label = "Reset to Defaults"; break;
         }
         for (float bold : {0.0f, 1.0f}) {  // twice, 1 apart: the system font is thin
             if (here) word(object, text::Style::Row, label, kRowLabelX + 2 + bold, y + 2, kBlack, 0x10E);
@@ -252,16 +279,18 @@ void drawRows(uint32_t object) {
         if (here) brush(object, kRowLabelX - 28, y - 9, 0x104);
         if (!item || item->kind == options::Item::Kind::Action) continue;
         const int current = item->current(st);
+        const bool enabled = !item->enabled || item->enabled();
         if (item->kind == options::Item::Kind::Toggle) {
             for (int choice = 0; choice < 2; ++choice) {
                 const float x = choice ? kValueOff : kValueOn;
-                if (choice == current) check(object, x + 10, y - 36, 0x14A);
-                onOff(object, choice == 1, x, y, choice == current ? kWhite : kBlack, 0x172);
+                const bool chosen = enabled && choice == current;
+                if (chosen) check(object, x + 10, y - 36, 0x14A);
+                onOff(object, choice == 1, x, y, chosen ? kWhite : kBlack, 0x172);
             }
             continue;
         }
-        const bool enabled = !item->enabled || item->enabled();
-        const std::string value = enabled ? item->choices[size_t(current)] : "30 (multiplayer)";
+        const std::string value =
+            enabled || item->disabledText.empty() ? item->choices[size_t(current)] : item->disabledText;
         float width = 0;
         for (float bold : {0.0f, 1.0f})
             width = word(object, text::Style::Row, value, kValueCenter + bold, y, enabled ? kWhite : kBlack, 0x172, true);
@@ -310,16 +339,19 @@ void scrollToCursor() {
 }
 
 void pageInput(uint32_t object, const Pads& pads) {
-    const int rows = rowCount();
-    // Like the game's own "Restore all defaults", a reset asks first: A again confirms, anything
-    // else cancels.
-    if (g.confirmReset && (pads.pressed | pads.repeat) && !(pads.pressed & kA)) {
-        g.confirmReset = false;
+    const std::vector<Row> list = pageRows();
+    const int rows = int(list.size());
+    if (g.cursor >= rows) g.cursor = rows - 1, scrollToCursor();  // Restart Now went away
+    // Reset, Restart Now and actions that change the save ask first, like the game's own
+    // "Restore all defaults": A again confirms, anything else cancels.
+    if (g.confirming >= 0 && (pads.pressed | pads.repeat) && !(pads.pressed & kA)) {
+        g.confirming = -1;
         sound(kSoundBack);
         return;
     }
     if (pads.pressed & kB) {
         sound(kSoundBack);
+        g.resultRow = -1;
         if (g.page == 1) {
             g.page = 0;
             g.cursor = g.categoryCursor;
@@ -332,34 +364,60 @@ void pageInput(uint32_t object, const Pads& pads) {
     }
     if (pads.repeat & (kUp | kDown)) {
         g.cursor = (g.cursor + ((pads.repeat & kUp) ? rows - 1 : 1)) % rows;
+        g.resultRow = -1;
         scrollToCursor();
         sound(kSoundMove);
         return;
     }
-    if (g.page == 0) {
-        if (!(pads.pressed & kA)) return;
-        sound(kSoundOk);
-        if (g.cursor < int(options::categories().size())) {
-            g.categoryCursor = g.cursor;
-            g.category = g.cursor;
-            g.page = 1;
-            g.cursor = g.top = 0;
-            callGuest(kKunaiIndex, {kunai(object), 0, 1});
-        } else if (!g.confirmReset) {
-            g.confirmReset = true;
-        } else {
-            g.confirmReset = false;
-            options::resetToDefaults();
-            logf("[options] Recomp Settings reset to defaults");
+    const Row row = list[size_t(g.cursor)];
+    const bool a = (pads.pressed & kA) != 0;
+    auto confirmFirst = [&] {  // true when this A only asked
+        if (g.confirming == g.cursor) {
+            g.confirming = -1;
+            return false;
         }
+        g.confirming = g.cursor;
+        sound(kSoundOk);
+        return true;
+    };
+    switch (row.kind) {
+    case RowKind::Category:
+        if (!a) return;
+        sound(kSoundOk);
+        g.categoryCursor = g.cursor;
+        g.category = row.index;
+        g.page = 1;
+        g.cursor = g.top = 0;
+        callGuest(kKunaiIndex, {kunai(object), 0, 1});
+        return;
+    case RowKind::Reset:
+        if (!a || confirmFirst()) return;
+        sound(kSoundOk);
+        options::resetToDefaults();
+        logf("[options] Recomp Settings reset to defaults");
+        return;
+    case RowKind::Restart:
+        if (!a || confirmFirst()) return;
+        sound(kSoundOk);
+        logf("[options] restarting the game for changed settings");
+        if (!options::restartNow()) logf("[options] the restart failed");
+        return;
+    case RowKind::Item: break;
+    }
+    const options::Item& item = itemAt(row.index);
+    if (item.kind == options::Item::Kind::Action) {
+        if (!a || (item.confirm && confirmFirst())) return;
+        sound(kSoundOk);
+        item.action();
+        g.resultRow = g.cursor;
+        logf("[options] %s", item.label.c_str());
         return;
     }
-    const options::Item& item = options::categories()[size_t(g.category)].items[size_t(g.cursor)];
     const int current = item.current(tz::host::settings());
     int wanted = current;
     if (pads.repeat & kLeft) wanted = current - 1;
     if (pads.repeat & kRight) wanted = current + 1;
-    if ((pads.pressed & kA) && item.kind == options::Item::Kind::Toggle) wanted = 1 - current;
+    if (a && item.kind == options::Item::Kind::Toggle) wanted = 1 - current;
     if (wanted != current && options::choose(item, wanted)) {
         sound(kSoundChange);
         logf("[options] %s = %s (saved)", item.label.c_str(), item.choices[size_t(item.current(tz::host::settings()))].c_str());

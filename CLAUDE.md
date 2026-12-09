@@ -862,3 +862,10 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   the ini; confirm resets only the menu's rows, window keys untouched), Back chain, F1 menu still works.
   Linux full runtime build and Android NDK syntax check of the new files. Not verified: Linux/Android
   in-game (font paths: DejaVu/Noto/Roboto), languages other than English for our words.
+- Categories follow the F1 tabs: Display, Graphics, Color & Lighting, Audio, Controls, Multiplayer,
+  Missions, Cheats, Mods, Extras, Game. Text fields, the address list, button remapping and the updater
+  stay F1-only (the help says so). Mod rows are listed when Options first opens (their words go into the
+  atlas then): mods added later need a restart to show. A "Restart Now" row appears while a restart row,
+  the frame rate to/from 30 or mods differ from the start (restartPending against a settings snapshot);
+  A twice -> saveSettings + update::restart(). Verified: Use Mods On -> Restart Now -> confirm -> new
+  process at the title; Play As prepares the character; Unlock All Missions on a save copy.

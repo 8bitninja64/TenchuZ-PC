@@ -10,9 +10,16 @@
 
 #include "gpu/d3d11/texture_replace.h"
 #include "host/language.h"
+#include "host/update_check.h"
+#include "kernel/cheats.h"
+#include "kernel/mod_manager.h"
+#include "kernel/play_as.h"
 
 namespace tz::audio {
 void setOutputVolume(float volume);
+}
+namespace tz::host::overlay {
+bool unlockAllMissions();  // F1 > Missions' button (overlay.cpp): false without a save
 }
 
 namespace tz::host::recomp_options {
@@ -66,6 +73,31 @@ std::vector<int> range(int from, int to, int step) {
     return values;
 }
 
+// At most two help lines of about `width` characters: the first sentences that fit.
+std::string shortHelp(const std::string& text, size_t width = 50) {
+    std::vector<std::string> words;
+    for (size_t start = 0; start < text.size();) {
+        size_t end = text.find(' ', start);
+        if (end == std::string::npos) end = text.size();
+        if (end > start) words.push_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+    std::string lines[2];
+    int line = 0;
+    std::string sentence[2];  // the lines as of the last sentence end that fit
+    for (const std::string& word : words) {
+        if (!lines[line].empty() && lines[line].size() + 1 + word.size() > width) {
+            if (line == 1) break;
+            line = 1;
+        }
+        if (!lines[line].empty()) lines[line] += ' ';
+        lines[line] += word;
+        if (word.back() == '.' || word.back() == '!') sentence[0] = lines[0], sentence[1] = line ? lines[1] : "";
+    }
+    if (sentence[0].empty()) sentence[0] = lines[0], sentence[1] = lines[1];
+    return sentence[1].empty() ? sentence[0] : sentence[0] + "\n" + sentence[1];
+}
+
 std::string percent(int value) { return std::to_string(value) + "%"; }
 std::string percentOrOff(int value) { return value ? percent(value) : "Off"; }
 
@@ -86,6 +118,7 @@ std::vector<Category> build() {
                               [](int v) { return v ? std::to_string(v) : std::string("Unlimited"); });
         // Multiplayer holds everyone at 30 fps (settings.cpp keeps the player's own choice).
         rate.enabled = [] { return chosenFrameRateLimit() == settings().frameRateLimit; };
+        rate.disabledText = "30 (multiplayer)";
         display.items.push_back(rate);
     }
     display.items.push_back(toggle("VSync", "Wait for the display's refresh (no tearing).", &Settings::vsync));
@@ -185,7 +218,7 @@ std::vector<Category> build() {
     }
     out.push_back(audio);
 
-    Category input{"Input", "Vibration, mouse and keyboard.", {}};
+    Category input{"Controls", "Vibration and mouse.\nButton mapping: F1/Esc > Controls.", {}};
     input.items.push_back(list<int>("Vibration", "Controller vibration strength.", &Settings::rumble, range(0, 100, 10),
                                     percentOrOff));
     {
@@ -201,7 +234,111 @@ std::vector<Category> build() {
     input.items.push_back(toggle("Invert Mouse Y", "Mouse up looks down.", &Settings::invertMouseY));
     out.push_back(input);
 
-    Category game{"Game", "Language and updates.", {}};
+    Category multiplayer{"Multiplayer", "System Link over LAN, VPN or Steam.\nAddress, name, friends: F1/Esc > Multiplayer.", {}};
+    multiplayer.items.push_back(toggle("Play with Other PCs", "System Link. The game runs at 30 fps.", &Settings::multiplayer, true));
+    {
+        Item network;
+        network.label = "Network";
+        network.help = withRestart("LAN or VPN, or players through Steam.");
+        network.restart = true;
+        network.choices = {"LAN or VPN", "Steam"};
+        network.current = [](const Settings& st) { return st.multiplayerSteam ? 1 : 0; };
+        network.set = [](Settings& st, int index) { st.multiplayerSteam = index == 1; };
+        network.enabled = [] { return settings().multiplayer; };
+        multiplayer.items.push_back(network);
+        Item findable = toggle("Findable on Steam", "Players who know your friend code find you.", &Settings::steamFindable, true);
+        findable.enabled = [] { return settings().multiplayer && settings().multiplayerSteam; };
+        multiplayer.items.push_back(findable);
+    }
+    out.push_back(multiplayer);
+
+    Category missions{"Missions", "Mission Select offers the missions\nyour save has cleared.", {}};
+    {
+        Item unlock;
+        unlock.label = "Unlock All Missions";
+        unlock.help = "Marks all 50 missions cleared in your save.\nThe original is kept as tenchu.bin.bak.";
+        unlock.kind = Kind::Action;
+        unlock.confirm = true;
+        unlock.resettable = false;
+        static bool unlocked = false;
+        unlock.action = [] { unlocked = overlay::unlockAllMissions(); };
+        unlock.results = {"Done. Load the save again (title > Continue)\nto choose any mission.",
+                          "No save found. Save the game once,\nthen try again."};
+        unlock.result = [results = unlock.results] { return unlocked ? results[0] : results[1]; };
+        missions.items.push_back(unlock);
+    }
+    out.push_back(missions);
+
+    Category cheatList{"Cheats", "Trainer cheats. They are all off again\nat the next start.", {}};
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < cheats::count(); ++i) {
+            const cheats::Info& cheat = cheats::info(i);
+            if (cheat.action != (pass == 1)) continue;
+            Item item;
+            item.label = cheat.name;
+            item.help = shortHelp(cheat.help);
+            item.resettable = false;
+            if (cheat.action) {
+                item.kind = Kind::Action;
+                item.action = [i] { cheats::set(i, true); };
+                item.results = {"Done."};
+                item.result = [] { return std::string("Done."); };
+            } else {
+                item.kind = Kind::Toggle;
+                item.choices = {"On", "Off"};
+                item.current = [i](const Settings&) { return cheats::enabled(i) ? 0 : 1; };
+                item.set = [i](Settings&, int index) { cheats::set(i, index == 0); };
+            }
+            cheatList.items.push_back(item);
+        }
+    out.push_back(cheatList);
+
+    Category modList{"Mods", "Mods replace game files.\nAdd mods: F1/Esc > Mods.", {}};
+    modList.items.push_back(toggle("Use Mods", "Mods load when the game starts.", &Settings::fileMods, true));
+    for (const mods::Mod& mod : mods::list()) {
+        if (!mod.error.empty()) continue;
+        Item item;
+        item.label = mod.name;
+        item.help = withRestart(mod.source == "zip" ? "A mod zip from mods/files." : "A mod folder in mods/files.");
+        item.kind = Kind::Toggle;
+        item.restart = true;
+        item.resettable = false;
+        item.choices = {"On", "Off"};
+        const std::string name = mod.name;
+        item.current = [name](const Settings&) {
+            for (const mods::Mod& m : mods::list())
+                if (m.name == name) return m.enabled ? 0 : 1;
+            return 1;
+        };
+        item.set = [name](Settings&, int index) { mods::setEnabled(name, index == 0); };
+        item.enabled = [] { return settings().fileMods; };
+        modList.items.push_back(item);
+    }
+    out.push_back(modList);
+
+    Category extras{"Extras", "Changes the game was not made for.", {}};
+    {
+        Item playAs;
+        playAs.label = "Play As";
+        playAs.help = "One of the game's own characters as your\nninja, from the next hideout or mission.";
+        playAs.choices = {"Your Ninja"};
+        std::vector<std::string> ids = {""};
+        for (const auto& c : playas::characters()) {
+            playAs.choices.push_back(c.label);
+            ids.push_back(c.id);
+        }
+        playAs.current = [ids](const Settings& st) {
+            for (size_t i = 0; i < ids.size(); ++i)
+                if (ids[i] == st.playAs) return int(i);
+            return 0;
+        };
+        playAs.set = [ids](Settings& st, int index) { st.playAs = ids[size_t(index)]; };
+        playAs.applied = [] { playas::prepare(); };
+        extras.items.push_back(playAs);
+    }
+    out.push_back(extras);
+
+    Category game{"Game", std::string("Language and updates.\nVersion ") + update::version() + ".", {}};
     {
         Item language;
         language.label = "Language";
@@ -223,10 +360,42 @@ std::vector<Category> build() {
 
 }  // namespace
 
+// The settings as the game started with them (restart rows compare against these).
+const Settings& startSettings() {
+    static const Settings start = settings();
+    return start;
+}
+
 const std::vector<Category>& categories() {
+    startSettings();
     static const std::vector<Category> all = build();
     return all;
 }
+
+bool restartPending() {
+    const Settings& now = settings();
+    const Settings& start = startSettings();
+    if (mods::restartNeeded()) return true;
+    // Switching to or from 30 changes the presentation interval, fixed at start (settings.cpp).
+    if ((now.frameRateLimit == 30) != (start.frameRateLimit == 30) && chosenFrameRateLimit() == now.frameRateLimit)
+        return true;
+    for (const Category& category : categories())
+        for (const Item& item : category.items)
+            if (item.restart && item.kind != Kind::Action && item.resettable && item.current(now) != item.current(start))
+                return true;
+    return false;
+}
+
+bool restartNow() {
+    saveSettings();
+    if (!update::restart()) return false;
+    ExitProcess(0);
+}
+
+const char* restartLabel() { return "Restart Now"; }
+const char* restartHelp() { return "Restart the game to apply your changes.\nProgress since your last save is lost."; }
+const char* restartConfirmHelp() { return "Press A again to restart the game now.\nAny other button cancels."; }
+const char* confirmHelp() { return "Press A again to confirm.\nAny other button cancels."; }
 
 const char* entryLabel() { return "Recomp Settings"; }
 const char* entryHelp() { return "Display, graphics, audio and other\nsettings of the PC version."; }
@@ -248,7 +417,7 @@ void resetToDefaults() {
     Settings& st = editableSettings();
     for (const Category& category : categories())
         for (const Item& item : category.items) {
-            if (item.kind == Kind::Action || (item.enabled && !item.enabled())) continue;
+            if (item.kind == Kind::Action || !item.resettable || (item.enabled && !item.enabled())) continue;
             item.set(st, item.current(defaults));
             if (item.applied) item.applied();
         }
@@ -265,7 +434,10 @@ std::vector<std::string> rowTexts() {
         }
     }
     texts.insert("Reset to Defaults");
-    texts.insert("30 (multiplayer)");
+    texts.insert(restartLabel());
+    for (const Category& category : categories())
+        for (const Item& item : category.items)
+            if (!item.disabledText.empty()) texts.insert(item.disabledText);
     return {texts.begin(), texts.end()};
 }
 
@@ -285,9 +457,15 @@ std::vector<std::string> helpLines() {
     add("Press A to restore every Recomp Setting.");
     add("Press A again to restore every Recomp Setting.");
     add("Any other button cancels.");
+    add(restartHelp());
+    add(restartConfirmHelp());
+    add(confirmHelp());
     for (const Category& category : categories()) {
         add(category.help);
-        for (const Item& item : category.items) add(item.help);
+        for (const Item& item : category.items) {
+            add(item.help);
+            for (const std::string& result : item.results) add(result);
+        }
     }
     return {lines.begin(), lines.end()};
 }

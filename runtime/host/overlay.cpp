@@ -1533,6 +1533,11 @@ void finishCapture(int virtualKey) {
 }  // namespace
 
 bool isOpen() { return g_open; }
+// Options > Recomp Settings > Missions (host/recomp_options.cpp): the same unlock as the Missions page.
+bool unlockAllMissions() {
+    unlockMissions();
+    return g_missionMessage.rfind("Done", 0) == 0;
+}
 void pickModZip() { pickModZipNow(); }
 void openSection(int section) {
     if (section < 0 || section >= kSectionCount) {

@@ -15,7 +15,7 @@ struct Item {
     enum class Kind {
         Toggle,  // two choices drawn like the game's own "On  Off" rows
         List,    // one value, changed with left/right
-        Action,  // runs on A (Reset to Defaults)
+        Action,  // runs on A (a cheat action, Unlock All Missions)
     };
     std::string label;
     std::string help;     // at most two lines, separated by '\n'
@@ -31,6 +31,12 @@ struct Item {
     // Optional: false while the row cannot change (multiplayer holds the frame rate).
     std::function<bool()> enabled;
     std::function<void()> action;  // Kind::Action
+    bool confirm = false;          // Kind::Action: A twice (it changes the save)
+    // Kind::Action: the text shown after it ran (one of `results`, which the text atlas needs).
+    std::function<std::string()> result;
+    std::vector<std::string> results;
+    bool resettable = true;  // Reset to Defaults sets it (not cheats, which are not settings)
+    std::string disabledText;  // shown as the value while enabled() is false (else the value)
 };
 
 struct Category {
@@ -48,6 +54,15 @@ const char* entryHelp();
 bool choose(const Item& item, int index);
 // Every row of every category back to the value of a new TenchuZ.ini, then saved.
 void resetToDefaults();
+
+// A change waits for a restart (rows marked restart, the frame rate to or from 30, mods).
+bool restartPending();
+// Saves the settings and starts the game again (the updater's restart); false if it could not.
+bool restartNow();
+const char* restartLabel();
+const char* restartHelp();
+const char* restartConfirmHelp();
+const char* confirmHelp();  // Kind::Action with confirm, after the first A
 
 // Every text the menu can show (labels, values, help lines), for the text atlas.
 std::vector<std::string> rowTexts();
