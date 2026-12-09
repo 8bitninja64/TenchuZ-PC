@@ -1277,12 +1277,20 @@ struct XenosBackend::Impl {
             shared.textureSize[slot][0] = float(fetch.width());
             shared.textureSize[slot][1] = float(fetch.height());
             states[slot] = textures.sampler(fetch, info.textures[slot].filters);
-            // Resolves and the texture cache make 2D views only: other slot types keep their fallback.
-            if (info.textures[slot].dimension != 2) {
+            // A view must match the slot's declared type (Texture2D: 2D views; TextureCube: the cache's
+            // cube maps). Anything else keeps the typed fallback.
+            const uint32_t shaderDimension = info.textures[slot].dimension;
+            if (shaderDimension == 4 && fetch.dimension() == 3 && !traceEnabled("nocube")) {  // nocube: black
+                if (auto* view = textures.view(fetch)) views[slot] = view;
+                else if (traceFrame())
+                    logf("[draw]   texture %u cube map UNSUPPORTED: format %u %ux%u", uint32_t(slot), fetch.format(),
+                         fetch.width(), fetch.height());
+                continue;
+            }
+            if (shaderDimension != 2 || fetch.dimension() == 3) {
                 if (traceFrame())
                     logf("[draw]   texture %u UNSUPPORTED: shader dimension %u (fetch dimension %u format %u %ux%u)",
-                         uint32_t(slot), info.textures[slot].dimension, fetch.dimension(), fetch.format(),
-                         fetch.width(), fetch.height());
+                         uint32_t(slot), shaderDimension, fetch.dimension(), fetch.format(), fetch.width(), fetch.height());
                 continue;
             }
             auto it = resolved.find(fetch.baseAddress() & 0x1FFFFFFF);

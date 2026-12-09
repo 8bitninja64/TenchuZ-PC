@@ -234,7 +234,10 @@ void TextureCache::invalidate(uint32_t physicalAddress) {
 }
 
 ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
-    if (fetch.type() != 2 || fetch.dimension() != 1) return nullptr;  // 2D only for now
+    // 2D textures and cube maps (six 2D faces). 1D and 3D textures are not uploaded.
+    if (fetch.type() != 2 || (fetch.dimension() != 1 && fetch.dimension() != 3)) return nullptr;
+    const bool cube = fetch.dimension() == 3;
+    const uint32_t faces = cube ? 6 : 1;
     FormatInfo info;
     if (!formatInfo(fetch.format(), info)) {
         TZ_TRACE("texture", "[texture] unsupported format %u", fetch.format());
@@ -246,8 +249,12 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     // Rows are padded to the pitch (texels) and tiles to 32 blocks.
     uint32_t pitchBlocks = (std::max)(fetch.pitchTexels() / info.blockSize, blocksWide);
     const uint32_t paddedWide = (pitchBlocks + 31) & ~31u, paddedHigh = (blocksHigh + 31) & ~31u;
-    const size_t guestSize = fetch.tiled() ? size_t(paddedWide) * paddedHigh * info.bytesPerBlock
-                                           : size_t(pitchBlocks) * blocksHigh * info.bytesPerBlock;
+    const size_t faceSize = fetch.tiled() ? size_t(paddedWide) * paddedHigh * info.bytesPerBlock
+                                          : size_t(pitchBlocks) * blocksHigh * info.bytesPerBlock;
+    // Cube faces follow each other (+X, -X, +Y, -Y, +Z, -Z, as in D3D), each 4 KiB aligned (Xenia:
+    // array slices of stacked/cube textures start at kTextureSubresourceAlignmentBytes).
+    const size_t faceStride = (faceSize + 4095) & ~size_t(4095);
+    const size_t guestSize = faceStride * (faces - 1) + faceSize;
     const uint32_t address = fetch.baseAddress() & 0x1FFFFFFF;
     if (!address || guestSize > (64u << 20)) return nullptr;
 
@@ -261,7 +268,7 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
         }
         entries_.clear();
     }
-    const auto key = std::make_tuple(address, fetch.format(), width, height, fetch.words[0] & 0xFFC00000u);
+    const auto key = std::make_tuple(address, fetch.format(), width, height, (fetch.words[0] & 0xFFC00000u) | fetch.dimension());
     auto& recent = recent_[(address >> 12 ^ fetch.format() * 31 ^ width * 7 ^ height * 13 ^ (fetch.words[0] >> 22)) & 255];
     if (!recent.entry || recent.key != key) recent = {key, &entries_[key]};
     auto& entry = *recent.entry;
@@ -292,15 +299,20 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
 
     std::vector<uint8_t> raw(guest, guest + guestSize);
     swapEndian(raw.data(), raw.size(), fetch.endian());
-    // Linear blocks in host order.
-    std::vector<uint8_t> blocks(size_t(blocksWide) * blocksHigh * info.bytesPerBlock);
+    // Linear blocks in host order, face after face.
+    const size_t faceBlocks = size_t(blocksWide) * blocksHigh * info.bytesPerBlock;
+    std::vector<uint8_t> blocks(faceBlocks * faces);
     const uint32_t logBpp = log2Bytes(info.bytesPerBlock);
-    for (uint32_t y = 0; y < blocksHigh; ++y) {
-        for (uint32_t x = 0; x < blocksWide; ++x) {
-            const size_t source = fetch.tiled() ? size_t(tiledOffset(x, y, pitchBlocks, logBpp)) * info.bytesPerBlock
-                                                : (size_t(y) * pitchBlocks + x) * info.bytesPerBlock;
-            if (source + info.bytesPerBlock > raw.size()) continue;
-            std::memcpy(&blocks[(size_t(y) * blocksWide + x) * info.bytesPerBlock], &raw[source], info.bytesPerBlock);
+    for (uint32_t face = 0; face < faces; ++face) {
+        const size_t faceStart = face * faceStride;
+        for (uint32_t y = 0; y < blocksHigh; ++y) {
+            for (uint32_t x = 0; x < blocksWide; ++x) {
+                const size_t source = faceStart + (fetch.tiled() ? size_t(tiledOffset(x, y, pitchBlocks, logBpp)) * info.bytesPerBlock
+                                                                 : (size_t(y) * pitchBlocks + x) * info.bytesPerBlock);
+                if (source + info.bytesPerBlock > raw.size()) continue;
+                std::memcpy(&blocks[face * faceBlocks + (size_t(y) * blocksWide + x) * info.bytesPerBlock], &raw[source],
+                            info.bytesPerBlock);
+            }
         }
     }
     // Expand packed 16-bit formats so channel x is red.
@@ -308,8 +320,8 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     const uint8_t* upload = blocks.data();
     uint32_t rowPitch = blocksWide * info.bytesPerBlock;
     if (info.convert != FormatInfo::Convert::Copy) {
-        converted.resize(size_t(width) * height * 4);
-        for (size_t i = 0; i < size_t(width) * height; ++i) {
+        converted.resize(size_t(width) * height * 4 * faces);
+        for (size_t i = 0; i < size_t(width) * height * faces; ++i) {
             uint16_t v;
             std::memcpy(&v, &blocks[i * 2], 2);
             uint8_t* out = &converted[i * 4];
@@ -344,7 +356,7 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     const bool wantsMips = maxLevel && fetch.mipFilter() != 2 && !traceEnabled("nomips");
     // Texture packs (mods/textures) and dumping, by the decoded image's hash. Data rewritten
     // over and over (movie frames) is neither dumped nor replaced.
-    if (!entry.volatileData && texture_replace::active()) {
+    if (!cube && !entry.volatileData && texture_replace::active()) {
         const texture_replace::Key replaceKey{width, height, fetch.format(), contentHash(blocks.data(), blocks.size())};
         const DXGI_FORMAT uploadFormat = info.convert == FormatInfo::Convert::Copy ? info.dxgi : DXGI_FORMAT_R8G8B8A8_UNORM;
         if (!entry.writes)
@@ -375,19 +387,23 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     desc.Width = info.blockSize > 1 ? blocksWide * info.blockSize : width;
     desc.Height = info.blockSize > 1 ? blocksHigh * info.blockSize : height;
     desc.MipLevels = 1;
-    desc.ArraySize = 1;
+    desc.ArraySize = faces;
     desc.Format = info.dxgi;
     desc.SampleDesc.Count = 1;
     desc.Usage = D3D11_USAGE_IMMUTABLE;
     desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    const D3D11_SUBRESOURCE_DATA data{upload, rowPitch, 0};
-    if (FAILED(device_->CreateTexture2D(&desc, &data, &entry.texture))) {
+    if (cube) desc.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
+    const size_t faceUpload = info.convert != FormatInfo::Convert::Copy ? size_t(width) * height * 4 : faceBlocks;
+    D3D11_SUBRESOURCE_DATA data[6];
+    for (uint32_t face = 0; face < faces; ++face) data[face] = {upload + face * faceUpload, rowPitch, 0};
+    if (FAILED(device_->CreateTexture2D(&desc, data, &entry.texture))) {
         logf("[texture] cannot create %ux%u texture (format %u)", width, height, fetch.format());
         return nullptr;
     }
     device_->CreateShaderResourceView(entry.texture, nullptr, &entry.view);
-    // Mipmapped textures (max level in fetch word 4, bits 6-9) get a host mip chain.
-    if (wantsMips) {
+    // Mipmapped textures (max level in fetch word 4, bits 6-9) get a host mip chain (2D only: cube maps
+    // keep their base level).
+    if (wantsMips && !cube) {
         uint32_t levels = 1;
         while (levels <= maxLevel && ((std::max)(desc.Width, desc.Height) >> levels)) ++levels;
         if (levels > 1)
@@ -397,6 +413,7 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
             }
     }
     entry.hash = hash;
+    if (cube) TZ_TRACE("texture", "[texture] %08X cube map %ux%u format %u", address, width, height, fetch.format());
     TZ_TRACE("texture", "[texture] %08X %ux%u format %u %s endian %u mips %u-%u filter %u/%u/%u mipaddr %08X", address,
              width, height, fetch.format(), fetch.tiled() ? "tiled" : "linear", fetch.endian(),
              (fetch.words[4] >> 2) & 15, (fetch.words[4] >> 6) & 15, fetch.magFilter(), fetch.minFilter(),

@@ -746,8 +746,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   fallback into the shader's TextureCube slot: undefined in D3D11; NVIDIA and DXVK read 0, AMD's Windows driver
   read white, added as the reflection. Fallbacks now follow the declared type (black 1D/3D/cube,
   fallbackView), and non-2D slots never get resolves or cache views. NVIDIA mission 1 frame unchanged
-  (differences = animation only); mission 1 has 18 such cube slots per frame too. Cube maps are still not
-  uploaded (no reflections on any GPU): a fidelity item for later.
+  (differences = animation only); mission 1 has 18 such cube slots per frame too.
+- Cube maps (2026-12-10): TextureCache::view uploads fetch dimension 3 as a Texture2D with ArraySize 6 +
+  TEXTURECUBE: six faces in D3D order (+X -X +Y -Y +Z -Z), each tiled like a 2D texture, face stride = face
+  size rounded up to 4 KiB (Xenia's slice alignment); base level only, no texture-pack dump. bindTextures puts
+  them only into TextureCube slots (a cube fetch into a 2D slot keeps the fallback). Training stage: two 128x128
+  DXT5 cubes (room interiors, checked by dumping the faces); the floors gain their reflection sheen (mean pixel
+  difference 8/255, floors only). TENCHU_TRACE=nocube restores the black fallback for A/B shots;
+  build/live/training.txt is a Ninja Training route (Continue > Mode Select > Ninja Training).
 - TENCHU_TRACE=warp: Microsoft's WARP software device (Windows). Too slow for timed navigation scripts
   (the training route landed in Character Settings).
 
@@ -870,6 +876,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   the ini; confirm resets only the menu's rows, window keys untouched), Back chain, F1 menu still works.
   Linux full runtime build and Android NDK syntax check of the new files. Not verified: Linux/Android
   in-game (font paths: DejaVu/Noto/Roboto), languages other than English for our words.
+- Lettering (2026-12-10): our words are built from the game's own name-entry alphabet, the lettering of the
+  Options menu's words: DATA/TEXTURE/<lang>/pausemenu_lobby.xpr texture "save3" (512x256 DXT5, 32-pixel
+  columns; rows A-P / Q-Z%() / a-p / q-z / 0-9:,-), '.' from chrmake.xpr "chm_04" (Atlas::loadGameLetters,
+  read through mods::gameAccess). Missing characters (& / ' ? + ...) come from the system font scaled to the
+  same capitals; no system font and no disc letters = no entry. Capitals: left entry 35 units, rows 24, help 22
+  (measured against the game's own Control Settings page). Only the rectangles' grid is in the code, no game
+  data. The game's help lines use a different, rounder face with no alphabet sheet.
+  build/live/options_font.txt + optfont_run.py (forces a window) shoot the game's page and ours.
 - Categories follow the F1 tabs: Display, Graphics, Color & Lighting, Audio, Controls, Multiplayer,
   Missions, Cheats, Mods, Extras, Game. Text fields, the address list, button remapping and the updater
   stay F1-only (the help says so). Mod rows are listed when Options first opens (their words go into the
