@@ -559,6 +559,13 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
     with recomplauncher.saves = {external}/user/content, for RecompLauncher cloud saves.
   - make_module: python -B (no __pycache__ in the release's tools/); compile_module.py deletes the
     import library Zig's Windows link leaves beside tenchu_game.dll.
+  - Achievements: the game calls XUserWriteAchievements (sub_8240ED18, XGI message 0xFB/0xB0008:
+    {count, ptr} of {user index, id}) from its own wrapper sub_82282D40. imports_xam.cpp catches it
+    before net::dispatch and host/achievements.cpp keeps <user>/achievements/465307D7.toml in
+    ReXGlue's format, which RecompLauncher watches (Recomp Achievements "native" x360; the launcher
+    hosts the list and reads names/gamerscore from the disc, no manifest field, no SDK). 0xB0025 is
+    XSessionWriteStats, not achievements. Not yet seen firing in a real mission (tools/test_achievements.cpp
+    covers the file). userDataDirectory() moved to host/settings.cpp so settings.cpp needs no kernel.
 
 ## Android (2026-12-02, issue #13)
 - docs/ANDROID_PORT.md has the plan and evidence. tools/setup_android_deps.sh <abi> and

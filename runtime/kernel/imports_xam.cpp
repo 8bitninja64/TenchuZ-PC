@@ -7,10 +7,13 @@
 #include "host/overlay.h"
 #include "host/input.h"
 #include "host/settings.h"
+#include "host/achievements.h"
 #include "filesystem.h"
 #include "guest/host.h"
 #include <chrono>
+#include <cstdio>
 #include <fstream>
+#include <vector>
 #ifdef _WIN32
 #include <xinput.h>
 #endif
@@ -673,20 +676,49 @@ TZ_IMPORT(XamVoiceClose) { ctx.r3.u64 = kErrorSuccess; }
 TZ_IMPORT(XamVoiceHeadsetPresent) { ctx.r3.u64 = 0; }
 TZ_IMPORT(XamVoiceSubmitPacket) { ctx.r3.u64 = kErrorDeviceNotConnected; }
 
+// ---- Achievements -------------------------------------------------------------------------
+// The game unlocks its own achievements with XGIUserWriteAchievements (XGI message 0xB0008:
+// count, then that many {user index, achievement id}). Each unlock is kept in
+// <user>/achievements/465307D7.toml in ReXGlue's format ([unlocked.<id>] filetime = ...), which
+// RecompLauncher watches for Recomp Achievements; names and gamerscore it reads from the disc.
+
+namespace {
+constexpr uint32_t kXgiApp = 0xFB;
+constexpr uint32_t kXgiWriteAchievements = 0xB0008;
+
+uint32_t writeAchievements(uint32_t buffer, uint32_t size) {
+    if (!buffer || (size && size < 8)) return kErrorInvalidParameter;
+    const uint32_t count = load32(buffer), entries = load32(buffer + 4);
+    if (!entries || count > 1000) return count ? kErrorInvalidParameter : kErrorSuccess;
+    std::vector<uint32_t> ids;
+    for (uint32_t i = 0; i < count; ++i) ids.push_back(load32(entries + i * 8 + 4));
+    const auto file = achievements::unlockFile(userDataDirectory());
+    const int added = achievements::record(file, ids);
+    if (added < 0) std::fprintf(stderr, "[achievements] could not save %s\n", file.string().c_str());
+    else if (added > 0) std::fprintf(stderr, "[achievements] %d new unlock(s) saved\n", added);
+    return kErrorSuccess;  // as on the console: the write never fails the game
+}
+
+uint32_t dispatchMessage(uint32_t app, uint32_t message, uint32_t buffer, uint32_t size) {
+    if (app == kXgiApp && message == kXgiWriteAchievements) return writeAchievements(buffer, size);
+    return net::dispatch(app, message, buffer, size);
+}
+}  // namespace
+
 TZ_IMPORT(XMsgStartIORequest) {
     // (app, message, overlapped, buffer, size)
     TZ_TRACE("xam", "[xam] XMsgStartIORequest app %08X message %08X", ctx.r3.u32, ctx.r4.u32);
-    ctx.r3.u64 = complete(ctx.r5.u32, net::dispatch(ctx.r3.u32, ctx.r4.u32, ctx.r6.u32, ctx.r7.u32));
+    ctx.r3.u64 = complete(ctx.r5.u32, dispatchMessage(ctx.r3.u32, ctx.r4.u32, ctx.r6.u32, ctx.r7.u32));
 }
 
 TZ_IMPORT(XMsgStartIORequestEx) {
     TZ_TRACE("xam", "[xam] XMsgStartIORequestEx app %08X message %08X", ctx.r3.u32, ctx.r4.u32);
-    ctx.r3.u64 = complete(ctx.r5.u32, net::dispatch(ctx.r3.u32, ctx.r4.u32, ctx.r6.u32, ctx.r7.u32));
+    ctx.r3.u64 = complete(ctx.r5.u32, dispatchMessage(ctx.r3.u32, ctx.r4.u32, ctx.r6.u32, ctx.r7.u32));
 }
 
 TZ_IMPORT(XMsgInProcessCall) {
     TZ_TRACE("xam", "[xam] XMsgInProcessCall app %08X message %08X", ctx.r3.u32, ctx.r4.u32);
-    ctx.r3.u64 = net::dispatch(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32);
+    ctx.r3.u64 = dispatchMessage(ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32);
 }
 
 TZ_IMPORT(XMsgCancelIORequest) { ctx.r3.u64 = kStatusSuccess; }

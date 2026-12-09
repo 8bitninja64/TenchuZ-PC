@@ -186,7 +186,8 @@ French, German, Spanish or Italian, and restart the game. You can also set
 English remains the default. This uses the translations on your supported multilingual
 disc; the recomp settings menu remains in English. No recompilation is needed.
 
-Settings live in `TenchuZ.ini` next to the executable, written with comments
+Settings live in `TenchuZ.ini` next to the executable (in RecompLauncher's data folder when the
+launcher starts the game, and in the user folder below when run as an AppImage), written with comments
 on first run: the disc image, fullscreen, window size, vsync, `resolution_scale` (1 = 720p,
 1.5 = 1080p, 2 = 1440p, 3 = 4K), `frame_rate_limit`, mouse sensitivity and every keyboard
 binding.
@@ -233,6 +234,8 @@ RTX 3070 laptop; menus and the hideout run far higher.
   arrows or 1-4 = d-pad.
 - Saves and profile settings are stored in `%APPDATA%\TenchuZRecomp` (Linux:
   `~/.local/share/TenchuZRecomp`).
+- Achievements: the game's own achievement unlocks are kept in `achievements/465307D7.toml` in
+  that folder. [RecompLauncher](https://recomplauncher.com) reads it for Recomp Achievements.
 
 ## Layout
 
