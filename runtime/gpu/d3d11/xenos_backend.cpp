@@ -537,8 +537,12 @@ struct XenosBackend::Impl {
 
     static std::filesystem::path shaderCacheDirectory() {
         static const std::filesystem::path directory = [] {
-            auto path = userDirectory() / "shadercache";
+            // Under cache/, which RecompLauncher's save backups leave out (the game's cache: device
+            // is the same folder). Earlier releases kept it in shadercache/: only a cache, so
+            // it is removed rather than moved.
+            auto path = userDirectory() / "cache" / "shaders";
             std::error_code error;
+            std::filesystem::remove_all(userDirectory() / "shadercache", error);
             std::filesystem::create_directories(path, error);
             return path;
         }();
