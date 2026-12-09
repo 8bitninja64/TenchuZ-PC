@@ -1,10 +1,13 @@
 # Builds the runtime (no game code: the game module is compiled from each player's own disc on
 # its first start) and packages it for Windows and Linux; tags v* publish both as a release.
+# android-dev (docs/ANDROID_STABILIZATION.md) is built too: its android-apk artifact is the
+# experimental test build for Android testers. A green android-apk job proves the APK builds and
+# passes tools/check_android_apk.py, not that the game works on a phone.
 name: build
 
 on:
   push:
-    branches: [main]
+    branches: [main, android-dev]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:

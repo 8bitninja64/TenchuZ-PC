@@ -1,0 +1,88 @@
+name: Android report (experimental)
+description: A problem with the Android app, or a phone where it works.
+title: "[Android] "
+labels: ["platform: android"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing the experimental Android build! One phone per report, please.
+        Never upload game data, disc images, your tenchu_game.so or saves.
+        Before you attach TenchuZ.log, look it over: it names your phone model and the folder your disc is in. Remove anything you don't want to share.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: The release you installed (Releases page name, e.g. v0.5.0), or the Actions build's commit.
+      placeholder: v0.5.0
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone, Android version and GPU
+      description: Launcher > Drivers shows the phone and chip. Example — Poco F5, Android 15, Snapdragon 7+ Gen 2 (Adreno 725).
+    validations:
+      required: true
+  - type: dropdown
+    id: driver
+    attributes:
+      label: Vulkan driver chosen in Launcher > Drivers
+      options:
+        - Automatic
+        - Phone's driver
+        - Turnip (bundled)
+        - Imported driver (name it below)
+    validations:
+      required: true
+  - type: dropdown
+    id: present
+    attributes:
+      label: Drivers > Presentation > "Copy frames to the screen"
+      options:
+        - "Off"
+        - "On"
+    validations:
+      required: true
+  - type: dropdown
+    id: reached
+    attributes:
+      label: How far did the game get?
+      options:
+        - The app does not open / closes at once
+        - Launcher opens, the game shows an error message
+        - Black screen without sound
+        - Black screen, but I hear the game
+        - Intro movie or title screen
+        - Main menu
+        - In a mission
+        - Plays fine
+    validations:
+      required: true
+  - type: checkboxes
+    id: area
+    attributes:
+      label: What is wrong? (tick all that apply)
+      options:
+        - label: Graphics (black, wrong colors, flicker, missing objects)
+        - label: Sound (missing, stutter, crackle)
+        - label: Controls (controller, touch, keyboard)
+        - label: Game module (tenchu_game.so missing, not built, not loaded)
+        - label: Disc / folder access or saving
+        - label: Speed (slow, hitches, phone gets hot)
+        - label: Crash or the app closes
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Steps to see it again, if you know them. Driver name if imported.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: TenchuZ.log and test picture
+      description: |
+        Launcher > More > "Share TenchuZ.log" shares the log of the last start. For a black or broken screen, first turn on More > "Save test pictures", play for a minute, then share the log: the picture and its "N% black" line come along. Attach the files here (drag them in).
+    validations:
+      required: true

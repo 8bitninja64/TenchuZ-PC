@@ -872,3 +872,15 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Coverage check: tools/check_options_menu.py (in test_regressions.ps1) maps every key of the default
   TenchuZ.ini to its Settings member (settings.cpp apply()) and fails unless recomp_options.cpp uses it or
   F1_ONLY lists it with a reason. A new setting means a new row (or an F1_ONLY entry) in the same change.
+
+## Android stabilization (2026-12-09, branch android-dev)
+- docs/ANDROID_STABILIZATION.md (platform split, report triage, top 3 blockers, branch/release rules),
+  docs/ANDROID_COMPATIBILITY.md (tester procedure + results matrix: only real runs), issue template
+  .github/ISSUE_TEMPLATE/android.yml, labels "platform: android", "android: <area>", "needs device test".
+  android-dev is built by CI on push (its android-apk artifact = tester build); merge main in often.
+- Copy presentation: TENCHU_PRESENT=copy (launcher Drivers > Presentation, pref copy_present) wraps any
+  driver's vkGetInstanceProcAddr with app/android_soft_present.cpp (wrapWithCopyPresent): optimal images,
+  present = cmd copy to a host-cached buffer + fence wait + ANativeWindow_lock copy (RGBX). lavapipe
+  always goes through it. Lost window (getWidth <= 0) -> SURFACE_LOST from caps/create/acquire/present,
+  or DXVK rebuilds a 1x1 swapchain on the dead window forever (seen in the emulator). Verified only in the
+  emulator; the phone test is the point of it (#13/#20 black screen on Adreno 7xx + Turnip).
