@@ -39,5 +39,6 @@ if (-not $script:pythonCommand.Count) {
 
 function Invoke-Python {
   $prefix = @($script:pythonCommand | Select-Object -Skip 1)
-  & $script:pythonCommand[0] @prefix -I -X utf8 @args
+  # -B: no __pycache__ beside the scripts (a release's tools folder stays as it was shipped).
+  & $script:pythonCommand[0] @prefix -I -B -X utf8 @args
 }

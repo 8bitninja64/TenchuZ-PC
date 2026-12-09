@@ -206,8 +206,14 @@ def main() -> int:
         response.write_text("\n".join(quote(str(args.obj / (source.stem + suffix))) for source in sources),
                             encoding="utf-8")
         # Its own symbols bind inside it (the runtime defines some of the same names).
+        # Zig's Windows link also writes an import library (named after an object) beside the DLL:
+        # nothing loads it, so it goes.
+        libraries_before = set(args.out.parent.glob("*.lib")) if portable_windows else set()
         result = subprocess.run([*compiler, "-shared", "-s", *link_flags, "-o", str(temporary), f"@{response}"],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if portable_windows:
+            for leftover in set(args.out.parent.glob("*.lib")) - libraries_before:
+                leftover.unlink(missing_ok=True)
         if result.returncode:
             sys.stdout.write(result.stdout.decode(errors="replace"))
             print(f"linking {args.out.name} failed", flush=True)

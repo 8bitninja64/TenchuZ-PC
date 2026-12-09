@@ -53,7 +53,7 @@ if [ "$pick" = zig ]; then
     echo "# Unpacking the compiler"
     zig_tmp="$work/zig"
     rm -rf "$zig_tmp"; mkdir -p "$zig_tmp"
-    python3 -I tools/compile_module.py unpack "$zig_kit" "$zig_tmp"
+    python3 -I -B tools/compile_module.py unpack "$zig_kit" "$zig_tmp"
     zig="$zig_tmp/zig/zig"
   fi
   export ZIG_GLOBAL_CACHE_DIR="$work/zig-cache" ZIG_LOCAL_CACHE_DIR="$work/zig-cache"
@@ -68,7 +68,7 @@ echo "compiler: $CXX"
 # Every build starts clean: units of another version must not be compiled in.
 rm -rf "$work/gen" "$work/obj"
 echo "# Translating the game code"
-python3 -I tools/recompile.py --xex "$xex" --output "$work/gen" --strict
+python3 -I -B tools/recompile.py --xex "$xex" --output "$work/gen" --strict
 # simde: the release's third_party copy, or the generator's in a source checkout.
 simde="$root/third_party/simde"
 [ -f "$simde/x86/avx.h" ] || simde="$root/../_Tools/XenonRecomp-tenchu/thirdparty/simde"
@@ -80,9 +80,9 @@ if [ -n "$android" ]; then
   [ -f "$kit" ] || { echo "the Android kit (tools/android_kit.tar.xz) is missing" >&2; exit 1; }
   echo "# Preparing the Android kit"
   rm -rf "$work/android-kit"
-  python3 -I tools/compile_module.py unpack "$kit" "$work/android-kit"
+  python3 -I -B tools/compile_module.py unpack "$kit" "$work/android-kit"
   set -- --android "$android" --android-kit "$work/android-kit/android-kit" --zig "$zig"
 fi
-python3 -I tools/compile_module.py --gen "$work/gen" --out "$out" --obj "$work/obj" \
+python3 -I -B tools/compile_module.py --gen "$work/gen" --out "$out" --obj "$work/obj" \
   --include "$root/runtime/guest" --include "$simde" --extra "$root/runtime/guest/module_rt.cpp" "$@"
 echo "built $out"
