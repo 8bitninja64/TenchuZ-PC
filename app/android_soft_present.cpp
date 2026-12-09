@@ -1,11 +1,17 @@
-// Software Vulkan for the Android emulator (docs/ANDROID_PORT.md "Emulator rendering").
+// Copy presentation: our own Android swapchain over any Vulkan driver (docs/ANDROID_PORT.md
+// "Emulator rendering", docs/ANDROID_STABILIZATION.md "Copy presentation").
 //
-// The emulator's Vulkan (gfxstream, host GPU or SwiftShader) lacks robustness2, maintenance5/6 and
-// load_store_op_none, which DXVK 3.1 requires. Mesa's lavapipe (CPU Vulkan 1.4) has them all, but it
-// has no Android window system integration. This wrapper sits between DXVK and lavapipe: it passes
-// everything through except VK_KHR_surface / VK_KHR_android_surface / VK_KHR_swapchain, which it
-// implements itself with linear host-visible images copied into the ANativeWindow at present
-// (ANativeWindow_lock, a CPU copy: lavapipe renders on the CPU anyway). Testing aid only.
+// Two users. (1) The Android emulator: its Vulkan (gfxstream) lacks robustness2, maintenance5/6 and
+// load_store_op_none, which DXVK 3.1 requires; Mesa's lavapipe (CPU Vulkan 1.4) has them all but no
+// Android window system integration. (2) Phones whose frames never reach the screen through
+// Android's own WSI (#13, #20: Adreno 7xx with Turnip draws 600+ frames without an error, the screen
+// stays black): TENCHU_PRESENT=copy takes the platform swapchain, gralloc buffers and the compositor's
+// alpha out of the picture.
+// The wrapper sits between DXVK and the driver: it passes everything through except
+// VK_KHR_surface / VK_KHR_android_surface / VK_KHR_swapchain, which it implements itself. Swapchain
+// images are ordinary optimal-tiled images; at present a command buffer copies the image into a
+// host-visible buffer, and the CPU copies that into the ANativeWindow (ANativeWindow_lock, RGBX so
+// alpha never hides the picture).
 #include "android_vulkan.h"
 
 #if defined(__ANDROID__)
@@ -115,6 +121,12 @@ struct Surface {
     ANativeWindow* window;
 };
 
+// A window whose BufferQueue was abandoned (the app went to the background) answers size queries
+// with an error. DXVK makes a new surface (from SDL's current window) only after SURFACE_LOST.
+bool windowLost(const Surface* surface) {
+    return ANativeWindow_getWidth(surface->window) <= 0 || ANativeWindow_getHeight(surface->window) <= 0;
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL createAndroidSurface(VkInstance, const VkAndroidSurfaceCreateInfoKHR* info,
                                                     const VkAllocationCallbacks*, VkSurfaceKHR* surface) {
     ANativeWindow_acquire(info->window);
@@ -138,6 +150,7 @@ VKAPI_ATTR VkResult VKAPI_CALL surfaceCapabilities(VkPhysicalDevice, VkSurfaceKH
                                                    VkSurfaceCapabilitiesKHR* caps) {
     auto* s = reinterpret_cast<Surface*>(surface);
     *caps = {};
+    if (windowLost(s)) return VK_ERROR_SURFACE_LOST_KHR;
     caps->minImageCount = 2;
     caps->maxImageCount = 8;
     caps->currentExtent = {uint32_t(std::max(1, ANativeWindow_getWidth(s->window))),
@@ -206,6 +219,20 @@ struct DeviceFunctions {
     PFN_vkWaitForFences waitForFences;
     PFN_vkResetFences resetFences;
     PFN_vkGetDeviceQueue getDeviceQueue;
+    PFN_vkCreateBuffer createBuffer;
+    PFN_vkDestroyBuffer destroyBuffer;
+    PFN_vkGetBufferMemoryRequirements bufferRequirements;
+    PFN_vkBindBufferMemory bindBufferMemory;
+    PFN_vkInvalidateMappedMemoryRanges invalidateRanges;
+    PFN_vkCreateCommandPool createCommandPool;
+    PFN_vkDestroyCommandPool destroyCommandPool;
+    PFN_vkAllocateCommandBuffers allocateCommandBuffers;
+    PFN_vkResetCommandBuffer resetCommandBuffer;
+    PFN_vkBeginCommandBuffer beginCommandBuffer;
+    PFN_vkEndCommandBuffer endCommandBuffer;
+    PFN_vkCmdPipelineBarrier cmdPipelineBarrier;
+    PFN_vkCmdCopyImageToBuffer cmdCopyImageToBuffer;
+    uint32_t queueFamily = 0;
     VkPhysicalDeviceMemoryProperties memory{};
 };
 std::unordered_map<VkDevice, DeviceFunctions> devices;
@@ -261,6 +288,19 @@ VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice physical, const VkD
     TZ_LOAD(waitForFences, "vkWaitForFences");
     TZ_LOAD(resetFences, "vkResetFences");
     TZ_LOAD(getDeviceQueue, "vkGetDeviceQueue");
+    TZ_LOAD(createBuffer, "vkCreateBuffer");
+    TZ_LOAD(destroyBuffer, "vkDestroyBuffer");
+    TZ_LOAD(bufferRequirements, "vkGetBufferMemoryRequirements");
+    TZ_LOAD(bindBufferMemory, "vkBindBufferMemory");
+    TZ_LOAD(invalidateRanges, "vkInvalidateMappedMemoryRanges");
+    TZ_LOAD(createCommandPool, "vkCreateCommandPool");
+    TZ_LOAD(destroyCommandPool, "vkDestroyCommandPool");
+    TZ_LOAD(allocateCommandBuffers, "vkAllocateCommandBuffers");
+    TZ_LOAD(resetCommandBuffer, "vkResetCommandBuffer");
+    TZ_LOAD(beginCommandBuffer, "vkBeginCommandBuffer");
+    TZ_LOAD(endCommandBuffer, "vkEndCommandBuffer");
+    TZ_LOAD(cmdPipelineBarrier, "vkCmdPipelineBarrier");
+    TZ_LOAD(cmdCopyImageToBuffer, "vkCmdCopyImageToBuffer");
 #undef TZ_LOAD
     reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(
         driverGipa(g_instance, "vkGetPhysicalDeviceMemoryProperties"))(physical, &f.memory);
@@ -269,7 +309,10 @@ VKAPI_ATTR VkResult VKAPI_CALL createDevice(VkPhysicalDevice physical, const VkD
         for (uint32_t q = 0; q < info->pQueueCreateInfos[i].queueCount; ++q) {
             VkQueue queue = VK_NULL_HANDLE;
             f.getDeviceQueue(*device, info->pQueueCreateInfos[i].queueFamilyIndex, q, &queue);
-            if (!f.queue) f.queue = queue;
+            if (!f.queue) {
+                f.queue = queue;
+                f.queueFamily = info->pQueueCreateInfos[i].queueFamilyIndex;
+            }
             std::lock_guard lock(deviceMutex);
             queueOwners[queue] = *device;
         }
@@ -330,8 +373,6 @@ VKAPI_ATTR VkResult VKAPI_CALL deviceWaitIdle(VkDevice device) {
 struct SwapImage {
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
-    uint8_t* pixels = nullptr;
-    VkDeviceSize rowPitch = 0, offset = 0;
 };
 
 struct Swapchain {
@@ -342,22 +383,42 @@ struct Swapchain {
     std::vector<SwapImage> images;
     uint32_t next = 0;
     VkFence fence = VK_NULL_HANDLE;
+    // The present's copy: image -> this host-visible buffer (tightly packed rows) -> the window.
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory bufferMemory = VK_NULL_HANDLE;
+    const uint8_t* pixels = nullptr;
+    bool coherent = true;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkCommandBuffer commands = VK_NULL_HANDLE;
     int windowWidth = 0, windowHeight = 0;
 };
 
-void destroyImages(DeviceFunctions& f, VkDevice device, Swapchain& chain) {
+// The first memory type in `bits` with all of `wanted`, preferring one that also has `preferred`.
+uint32_t memoryType(const DeviceFunctions& f, uint32_t bits, VkMemoryPropertyFlags wanted,
+                    VkMemoryPropertyFlags preferred) {
+    uint32_t fallback = UINT32_MAX;
+    for (uint32_t t = 0; t < f.memory.memoryTypeCount; ++t) {
+        const VkMemoryPropertyFlags flags = f.memory.memoryTypes[t].propertyFlags;
+        if (!(bits & (1u << t)) || (flags & wanted) != wanted) continue;
+        if ((flags & preferred) == preferred) return t;
+        if (fallback == UINT32_MAX) fallback = t;
+    }
+    return fallback;
+}
+
+void destroyChain(DeviceFunctions& f, VkDevice device, Swapchain& chain) {
     for (auto& image : chain.images) {
         if (image.image) f.destroyImage(device, image.image, nullptr);
         if (image.memory) f.freeMemory(device, image.memory, nullptr);
     }
     chain.images.clear();
+    if (chain.buffer) f.destroyBuffer(device, chain.buffer, nullptr);
+    if (chain.bufferMemory) f.freeMemory(device, chain.bufferMemory, nullptr);
+    if (chain.pool) f.destroyCommandPool(device, chain.pool, nullptr);  // frees the command buffer
+    if (chain.fence) f.destroyFence(device, chain.fence, nullptr);
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
-                                               const VkAllocationCallbacks*, VkSwapchainKHR* out) {
-    DeviceFunctions& f = functionsOf(device);
-    auto* chain = new Swapchain{device, reinterpret_cast<Surface*>(info->surface), info->imageFormat,
-                                info->imageExtent};
+VkResult createChain(DeviceFunctions& f, VkDevice device, const VkSwapchainCreateInfoKHR* info, Swapchain& chain) {
     const uint32_t count = std::max(2u, info->minImageCount);
     for (uint32_t i = 0; i < count; ++i) {
         SwapImage image;
@@ -368,47 +429,77 @@ VKAPI_ATTR VkResult VKAPI_CALL createSwapchain(VkDevice device, const VkSwapchai
         create.mipLevels = 1;
         create.arrayLayers = 1;
         create.samples = VK_SAMPLE_COUNT_1_BIT;
-        create.tiling = VK_IMAGE_TILING_LINEAR;
+        create.tiling = VK_IMAGE_TILING_OPTIMAL;
         create.usage = info->imageUsage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         create.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
         create.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         VkResult result = f.createImage(device, &create, nullptr, &image.image);
+        chain.images.push_back(image);
+        if (result != VK_SUCCESS) return result;
         VkMemoryRequirements requirements{};
-        if (result == VK_SUCCESS) f.imageRequirements(device, image.image, &requirements);
-        uint32_t type = UINT32_MAX;
-        const VkMemoryPropertyFlags wanted = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-        for (uint32_t t = 0; t < f.memory.memoryTypeCount && type == UINT32_MAX; ++t)
-            if ((requirements.memoryTypeBits & (1u << t)) && (f.memory.memoryTypes[t].propertyFlags & wanted) == wanted)
-                type = t;
-        if (result == VK_SUCCESS && type == UINT32_MAX) result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
-        if (result == VK_SUCCESS) {
-            VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-            allocate.allocationSize = requirements.size;
-            allocate.memoryTypeIndex = type;
-            result = f.allocateMemory(device, &allocate, nullptr, &image.memory);
-        }
-        if (result == VK_SUCCESS) result = f.bindImageMemory(device, image.image, image.memory, 0);
-        void* mapped = nullptr;
-        if (result == VK_SUCCESS) result = f.mapMemory(device, image.memory, 0, VK_WHOLE_SIZE, 0, &mapped);
-        if (result != VK_SUCCESS) {
-            chain->images.push_back(image);
-            destroyImages(f, device, *chain);
-            delete chain;
-            std::fprintf(stderr, "[vulkan] software present: swapchain image failed (%d)\n", int(result));
-            return result;
-        }
-        VkImageSubresource subresource{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0};
-        VkSubresourceLayout layout{};
-        f.subresourceLayout(device, image.image, &subresource, &layout);
-        image.pixels = static_cast<uint8_t*>(mapped);
-        image.offset = layout.offset;
-        image.rowPitch = layout.rowPitch;
-        chain->images.push_back(image);
+        f.imageRequirements(device, image.image, &requirements);
+        VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+        allocate.allocationSize = requirements.size;
+        allocate.memoryTypeIndex = memoryType(f, requirements.memoryTypeBits, 0, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        if (allocate.memoryTypeIndex == UINT32_MAX) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        result = f.allocateMemory(device, &allocate, nullptr, &chain.images.back().memory);
+        if (result != VK_SUCCESS) return result;
+        result = f.bindImageMemory(device, image.image, chain.images.back().memory, 0);
+        if (result != VK_SUCCESS) return result;
     }
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = VkDeviceSize(info->imageExtent.width) * info->imageExtent.height * 4;
+    bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkResult result = f.createBuffer(device, &bufferInfo, nullptr, &chain.buffer);
+    if (result != VK_SUCCESS) return result;
+    VkMemoryRequirements requirements{};
+    f.bufferRequirements(device, chain.buffer, &requirements);
+    VkMemoryAllocateInfo allocate{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    allocate.allocationSize = requirements.size;
+    // Cached memory: the CPU reads every pixel of it each frame.
+    allocate.memoryTypeIndex = memoryType(f, requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
+                                          VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+    if (allocate.memoryTypeIndex == UINT32_MAX) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    chain.coherent = f.memory.memoryTypes[allocate.memoryTypeIndex].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    result = f.allocateMemory(device, &allocate, nullptr, &chain.bufferMemory);
+    if (result != VK_SUCCESS) return result;
+    result = f.bindBufferMemory(device, chain.buffer, chain.bufferMemory, 0);
+    if (result != VK_SUCCESS) return result;
+    void* mapped = nullptr;
+    result = f.mapMemory(device, chain.bufferMemory, 0, VK_WHOLE_SIZE, 0, &mapped);
+    if (result != VK_SUCCESS) return result;
+    chain.pixels = static_cast<const uint8_t*>(mapped);
+    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+    poolInfo.queueFamilyIndex = f.queueFamily;
+    result = f.createCommandPool(device, &poolInfo, nullptr, &chain.pool);
+    if (result != VK_SUCCESS) return result;
+    VkCommandBufferAllocateInfo commandInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    commandInfo.commandPool = chain.pool;
+    commandInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    commandInfo.commandBufferCount = 1;
+    result = f.allocateCommandBuffers(device, &commandInfo, &chain.commands);
+    if (result != VK_SUCCESS) return result;
     VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    f.createFence(device, &fenceInfo, nullptr, &chain->fence);
+    return f.createFence(device, &fenceInfo, nullptr, &chain.fence);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL createSwapchain(VkDevice device, const VkSwapchainCreateInfoKHR* info,
+                                               const VkAllocationCallbacks*, VkSwapchainKHR* out) {
+    DeviceFunctions& f = functionsOf(device);
+    if (windowLost(reinterpret_cast<Surface*>(info->surface))) return VK_ERROR_SURFACE_LOST_KHR;
+    auto* chain = new Swapchain{device, reinterpret_cast<Surface*>(info->surface), info->imageFormat,
+                                info->imageExtent};
+    const VkResult result = createChain(f, device, info, *chain);
+    if (result != VK_SUCCESS) {
+        destroyChain(f, device, *chain);
+        delete chain;
+        std::fprintf(stderr, "[vulkan] copy present: swapchain failed (%d)\n", int(result));
+        return result;
+    }
     *out = reinterpret_cast<VkSwapchainKHR>(chain);
-    std::fprintf(stderr, "[vulkan] software present: %ux%u, %zu images, format %d\n", info->imageExtent.width,
+    std::fprintf(stderr, "[vulkan] copy present: %ux%u, %zu images, format %d\n", info->imageExtent.width,
                  info->imageExtent.height, chain->images.size(), int(info->imageFormat));
     return VK_SUCCESS;
 }
@@ -421,8 +512,7 @@ VKAPI_ATTR void VKAPI_CALL destroySwapchain(VkDevice device, VkSwapchainKHR swap
         std::lock_guard lock(queueMutex);
         f.deviceWaitIdle(device);
     }
-    destroyImages(f, device, *chain);
-    if (chain->fence) f.destroyFence(device, chain->fence, nullptr);
+    destroyChain(f, device, *chain);
     delete chain;
 }
 
@@ -444,6 +534,7 @@ VKAPI_ATTR VkResult VKAPI_CALL acquireNextImage(VkDevice device, VkSwapchainKHR 
                                                 VkSemaphore semaphore, VkFence fence, uint32_t* index) {
     auto* chain = reinterpret_cast<Swapchain*>(swapchain);
     DeviceFunctions& f = functionsOf(device);
+    if (windowLost(chain->surface)) return VK_ERROR_SURFACE_LOST_KHR;
     const int width = ANativeWindow_getWidth(chain->surface->window),
               height = ANativeWindow_getHeight(chain->surface->window);
     *index = chain->next;
@@ -466,20 +557,66 @@ VKAPI_ATTR VkResult VKAPI_CALL acquireNextImage2(VkDevice device, const VkAcquir
     return acquireNextImage(device, info->swapchain, info->timeout, info->semaphore, info->fence, index);
 }
 
-void copyToWindow(Swapchain& chain, const SwapImage& image) {
+// Records image -> chain.buffer for the present's submit. DXVK leaves presented images in
+// PRESENT_SRC_KHR; they go back to it after the copy.
+bool recordCopy(DeviceFunctions& f, Swapchain& chain, VkImage image) {
+    f.resetCommandBuffer(chain.commands, 0);
+    VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (f.beginCommandBuffer(chain.commands, &begin) != VK_SUCCESS) return false;
+    VkImageMemoryBarrier toCopy{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    toCopy.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+    toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    toCopy.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    toCopy.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    toCopy.srcQueueFamilyIndex = toCopy.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toCopy.image = image;
+    toCopy.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    f.cmdPipelineBarrier(chain.commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0,
+                         nullptr, 0, nullptr, 1, &toCopy);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {chain.extent.width, chain.extent.height, 1};
+    f.cmdCopyImageToBuffer(chain.commands, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, chain.buffer, 1, &region);
+    VkBufferMemoryBarrier toHost{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+    toHost.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    toHost.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    toHost.srcQueueFamilyIndex = toHost.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    toHost.buffer = chain.buffer;
+    toHost.size = VK_WHOLE_SIZE;
+    VkImageMemoryBarrier back = toCopy;
+    back.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    back.dstAccessMask = 0;
+    back.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    back.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    f.cmdPipelineBarrier(chain.commands, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 1, &toHost,
+                         1, &back);
+    return f.endCommandBuffer(chain.commands) == VK_SUCCESS;
+}
+
+// False when the window is gone (the app went to the background: its BufferQueue is abandoned).
+bool copyToWindow(DeviceFunctions& f, VkDevice device, Swapchain& chain) {
+    if (!chain.coherent) {
+        VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+        range.memory = chain.bufferMemory;
+        range.size = VK_WHOLE_SIZE;
+        f.invalidateRanges(device, 1, &range);
+    }
     ANativeWindow* window = chain.surface->window;
     const int width = int(chain.extent.width), height = int(chain.extent.height);
     if (chain.windowWidth != width || chain.windowHeight != height) {
-        ANativeWindow_setBuffersGeometry(window, width, height, AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM);
+        // RGBX: the compositor ignores alpha, so a picture with alpha 0 cannot vanish.
+        ANativeWindow_setBuffersGeometry(window, width, height, AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM);
         chain.windowWidth = width;
         chain.windowHeight = height;
     }
     ANativeWindow_Buffer buffer{};
-    if (ANativeWindow_lock(window, &buffer, nullptr) != 0) return;
+    if (ANativeWindow_lock(window, &buffer, nullptr) != 0) return false;
     const bool bgra = chain.format == VK_FORMAT_B8G8R8A8_UNORM || chain.format == VK_FORMAT_B8G8R8A8_SRGB;
     const int rows = std::min(height, buffer.height), columns = std::min(width, buffer.width);
     for (int y = 0; y < rows; ++y) {
-        const uint8_t* source = image.pixels + image.offset + VkDeviceSize(y) * image.rowPitch;
+        const uint8_t* source = chain.pixels + size_t(y) * size_t(width) * 4;
         auto* target = static_cast<uint8_t*>(buffer.bits) + size_t(y) * size_t(buffer.stride) * 4;
         if (!bgra) {
             std::memcpy(target, source, size_t(columns) * 4);
@@ -493,6 +630,7 @@ void copyToWindow(Swapchain& chain, const SwapImage& image) {
         }
     }
     ANativeWindow_unlockAndPost(window);
+    return true;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL queuePresent(VkQueue queue, const VkPresentInfoKHR* info) {
@@ -505,7 +643,7 @@ VKAPI_ATTR VkResult VKAPI_CALL queuePresent(VkQueue queue, const VkPresentInfoKH
     VkResult overall = VK_SUCCESS;
     for (uint32_t i = 0; i < info->swapchainCount; ++i) {
         auto* chain = reinterpret_cast<Swapchain*>(info->pSwapchains[i]);
-        // Wait for the rendering: an empty submit waiting on the present's semaphores, with a fence.
+        // The copy waits for the rendering (the present's semaphores); a fence tells the CPU it is done.
         std::vector<VkPipelineStageFlags> stages(info->waitSemaphoreCount, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
         VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         if (i == 0) {
@@ -513,14 +651,19 @@ VKAPI_ATTR VkResult VKAPI_CALL queuePresent(VkQueue queue, const VkPresentInfoKH
             submit.pWaitSemaphores = info->pWaitSemaphores;
             submit.pWaitDstStageMask = stages.data();
         }
-        VkResult result;
-        {
+        VkResult result = recordCopy(f, *chain, chain->images[info->pImageIndices[i]].image)
+                              ? VK_SUCCESS : VK_ERROR_OUT_OF_HOST_MEMORY;
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &chain->commands;
+        if (result == VK_SUCCESS) {
             std::lock_guard lock(queueMutex);
             result = f.queueSubmit(queue, 1, &submit, chain->fence);
         }
         if (result == VK_SUCCESS) result = f.waitForFences(device, 1, &chain->fence, VK_TRUE, UINT64_MAX);
         f.resetFences(device, 1, &chain->fence);
-        if (result == VK_SUCCESS) copyToWindow(*chain, chain->images[info->pImageIndices[i]]);
+        // A lost window is reported as such: DXVK then makes a new surface from SDL's current window
+        // (none while in the background, the new one after resume), as with Android's own swapchain.
+        if (result == VK_SUCCESS && !copyToWindow(f, device, *chain)) result = VK_ERROR_SURFACE_LOST_KHR;
         if (info->pResults) info->pResults[i] = result;
         if (result != VK_SUCCESS) overall = result;
     }
@@ -573,12 +716,10 @@ PFN_vkVoidFunction wrapped(const char* name) {
 
 }  // namespace
 
-// Loads lavapipe (libvulkan_lvp.so in the APK's library folder) and returns the wrapper's
-// vkGetInstanceProcAddr, or nullptr when the APK has no lavapipe.
-void* openSoftwareVulkan(const std::string& libraryDirectory) {
-    void* handle = dlopen((libraryDirectory + "libvulkan_lvp.so").c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!handle) return nullptr;
-    driverGipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(handle, "vk_icdGetInstanceProcAddr"));
+// Our presentation over a driver's vkGetInstanceProcAddr (a loader's or a bare ICD's): returns the
+// wrapper's vkGetInstanceProcAddr. One driver per process.
+void* wrapWithCopyPresent(void* gipa) {
+    driverGipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(gipa);
     if (!driverGipa) return nullptr;
     // vkGetDeviceProcAddr is an instance-level lookup in ICDs: fetched once an instance exists.
     driverGdpa = [](VkDevice device, const char* name) -> PFN_vkVoidFunction {
@@ -587,6 +728,14 @@ void* openSoftwareVulkan(const std::string& libraryDirectory) {
         return real ? real(device, name) : nullptr;
     };
     return reinterpret_cast<void*>(&getInstanceProcAddr);
+}
+
+// Loads lavapipe (libvulkan_lvp.so in the APK's library folder) and returns the wrapper's
+// vkGetInstanceProcAddr, or nullptr when the APK has no lavapipe.
+void* openSoftwareVulkan(const std::string& libraryDirectory) {
+    void* handle = dlopen((libraryDirectory + "libvulkan_lvp.so").c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!handle) return nullptr;
+    return wrapWithCopyPresent(dlsym(handle, "vk_icdGetInstanceProcAddr"));
 }
 
 }  // namespace tz::android

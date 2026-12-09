@@ -16,6 +16,7 @@ import java.io.File;
 //   TENCHU_MODULE          the imported tenchu_game.so (in app storage: code cannot run from shared storage)
 //   TENCHU_VULKAN_DRIVER   auto | system | turnip | lavapipe
 //   TENCHU_TURNIP_LIBRARY  an imported Vulkan driver (.so) to load instead of the bundled Turnip
+//   TENCHU_PRESENT         copy: the game's own swapchain copied into the window (Drivers page), else Android's
 //   TENCHU_SCREENSHOTS     test pictures (More page): user/test_pictures/latest.bmp every 600 frames
 // Files in the app's files folder (Android/data/io.github.tenchuzpc/files) keep working as before.
 final class Launch {
@@ -25,6 +26,7 @@ final class Launch {
     static final String DISC_NAME = "disc_name";
     static final String DRIVER = "driver";          // auto, system, turnip, lavapipe, or an installed driver's folder name
     static final String TEST_PICTURES = "test_pictures";  // save what the game draws, for graphics reports
+    static final String COPY_PRESENT = "copy_present";    // for a black screen: bypass Android's swapchain (#13, #20)
 
     // Drivers in the APK itself (not imported ones). Turnip ships in the arm64 APK, lavapipe in the x86_64 one.
     static boolean builtInDriver(String key) {
@@ -167,6 +169,7 @@ final class Launch {
             if (old != null) for (File file : old) file.delete();
             setenv("TENCHU_SCREENSHOTS", dir.getAbsolutePath() + ",600,latest");
         }
+        setenv("TENCHU_PRESENT", prefs.getBoolean(COPY_PRESENT, false) ? "copy" : "system");
         String driver = prefs.getString(DRIVER, "auto");
         if (builtInDriver(driver)) {
             setenv("TENCHU_VULKAN_DRIVER", driver);

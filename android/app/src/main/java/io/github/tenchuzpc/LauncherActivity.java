@@ -762,6 +762,17 @@ public class LauncherActivity extends Activity {
         addButton(choice, button("Import driver (.zip / .so)", 0xFF1F3340, TEXT, v -> pick(PICK_DRIVER, "*/*")));
         note(choice, "AdrenoTools driver packages (.zip) as published for emulators, or a driver .so. "
                 + "Custom drivers only work on Adreno GPUs.", DIM);
+
+        LinearLayout present = card();
+        heading(present, "Presentation", null);
+        boolean copy = Launch.prefs(this).getBoolean(Launch.COPY_PRESENT, false);
+        toggle(present, "Copy frames to the screen", "Try this if the game plays (you hear it) but the screen stays "
+                + "black. The game shows its pictures through its own copy instead of Android's Vulkan "
+                + "presentation. Costs some speed; please tell us on GitHub whether it helped.", copy,
+                i -> {
+                    Launch.prefs(this).edit().putBoolean(Launch.COPY_PRESENT, i == 1).apply();
+                    show(tab);
+                });
     }
 
     private void driverOption(LinearLayout parent, String key, String title, String detail, String current) {

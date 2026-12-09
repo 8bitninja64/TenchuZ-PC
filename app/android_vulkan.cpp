@@ -145,8 +145,19 @@ PFN_vkGetInstanceProcAddr openSoftwareVulkanDriver() {
     return libraries.empty() ? nullptr : reinterpret_cast<PFN_vkGetInstanceProcAddr>(openSoftwareVulkan(libraries));
 }
 
+// TENCHU_PRESENT=copy (launcher: Drivers > Presentation): our own swapchain, copied into the window
+// (app/android_soft_present.cpp), instead of Android's (#13, #20: black screen on Adreno 7xx + Turnip).
+bool copyPresent() {
+    const char* setting = std::getenv("TENCHU_PRESENT");
+    return setting && std::string(setting) == "copy";
+}
+
 // Hands a driver's vkGetInstanceProcAddr to DXVK (tools/patches/dxvk-android.patch).
-void useDriver(PFN_vkGetInstanceProcAddr gipa) {
+void useDriver(PFN_vkGetInstanceProcAddr gipa, bool wrapped = false) {
+    if (copyPresent() && !wrapped) {
+        gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(wrapWithCopyPresent(reinterpret_cast<void*>(gipa)));
+        std::fprintf(stderr, "[vulkan] presentation: copy (our own swapchain, copied into the window)\n");
+    }
     char address[32];
     std::snprintf(address, sizeof(address), "%llx", static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(gipa)));
     setenv("DXVK_ANDROID_VK_GET_INSTANCE_PROC_ADDR", address, 1);
@@ -163,7 +174,7 @@ bool trySoftware(bool forced) {
     std::fprintf(stderr, "[vulkan] lavapipe: %s%s%s\n", result.device.empty() ? "?" : result.device.c_str(),
                  result.ok ? "" : "; missing: ", result.ok ? "" : result.missing.c_str());
     if (!result.ok && !forced) return false;
-    useDriver(software);
+    useDriver(software, true);
     std::fprintf(stderr, "[vulkan] using lavapipe (software rendering, slow: for testing)\n");
     if (!result.ok) problem = "lavapipe (" + result.device + ") lacks " + result.missing + ".";
     else problem.clear();
@@ -208,16 +219,18 @@ void selectVulkanDriver() {
         return;
     }
     Probe system;
+    PFN_vkGetInstanceProcAddr systemGipa = nullptr;
     if (mode != "turnip") {
         if (void* loader = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL)) {
-            if (auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(loader, "vkGetInstanceProcAddr")))
-                system = probe(gipa);
+            systemGipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(loader, "vkGetInstanceProcAddr"));
+            if (systemGipa) system = probe(systemGipa);
         } else {
             system.missing = "no libvulkan.so";
         }
         std::fprintf(stderr, "[vulkan] system driver: %s%s%s\n", system.device.empty() ? "?" : system.device.c_str(),
                      system.ok ? "" : "; missing: ", system.ok ? "" : system.missing.c_str());
         if (system.ok || mode == "system") {
+            if (copyPresent() && systemGipa) useDriver(systemGipa);  // otherwise DXVK opens libvulkan.so itself
             if (!system.ok)
                 problem = "The phone's Vulkan driver (" + system.device + ") lacks " + system.missing + ".";
             return;
