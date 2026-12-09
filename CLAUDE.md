@@ -740,6 +740,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   TENCHU_PS_OVERRIDE=85EE37AF86486514=float4(8,8,8,1) flags 13 HOT draws with details. Shader bytecode is
   the same on every PC (FXC on the CPU, same d3dcompiler_47): an AMD-only difference is the driver's
   DXBC compile or the hardware; translated HLSL for a hash can be rebuilt here.
+- Cause found (2026-12-10, a player's RX 6600 lava_Floor_Log): only ps E8B2CB66BE163B18 (lit floors/walls:
+  diffuse + specular power c5.x + shadow taps + a reflection cube on fetch constant 6, DXT5 128-256 cube) turned
+  black scene pixels near-white. The texture cache uploads 2D only, and bindTextures put the 1x1 white 2D
+  fallback into the shader's TextureCube slot: undefined in D3D11; NVIDIA and DXVK read 0, AMD's Windows driver
+  read white, added as the reflection. Fallbacks now follow the declared type (black 1D/3D/cube,
+  fallbackView), and non-2D slots never get resolves or cache views. NVIDIA mission 1 frame unchanged
+  (differences = animation only); mission 1 has 18 such cube slots per frame too. Cube maps are still not
+  uploaded (no reflections on any GPU): a fidelity item for later.
 - TENCHU_TRACE=warp: Microsoft's WARP software device (Windows). Too slow for timed navigation scripts
   (the training route landed in Character Settings).
 
