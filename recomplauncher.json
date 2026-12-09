@@ -10,10 +10,17 @@
       "label": "Your copy of Tenchu Z for Xbox 360 (USA or Europe): its disc image (.iso), or its folder with default.xex.",
       "help": "The first start turns the game's code into PC code (a few minutes, once). Nothing of the game is downloaded.",
       "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
-      "check": { "file": "default.xex", "xdvdfs": "default.xex" }
+      "check": { "ids": ["465307D7"] },
+      "dumps": [{ "name": "USA, Europe", "size": 7835492352, "crc32": "b26af6db" }]
     }
   ],
   "start": { "program": ["TenchuZ.exe", "TenchuZ"], "args": ["{input:game}"] },
+  "prepare": {
+    "program": ["TenchuZ.exe", "TenchuZ"],
+    "args": ["--prepare", "--disc={input:game}"],
+    "label": "Compiling the game code from your disc (once, a few minutes)",
+    "done": ["{data}/game_code.ready"]
+  },
   "config": [
     {
       "id": "main",
@@ -121,10 +128,12 @@
   "folders": {
     "saves": [{ "path": "{data}/content" }],
     "logs": [{ "path": "{data}" }],
-    "data": [{ "path": "{data}" }]
+    "data": [{ "path": "{data}" }],
+    "mods": [{ "path": "{install}/mods" }]
   },
   "actions": [
     { "id": "saves", "label": "Saves", "help": "Your save game.", "open": "saves" },
+    { "id": "mods", "label": "Open Mods Folder", "help": "Texture packs go in mods/textures, file mods in mods/files.", "open": "mods" },
     {
       "id": "shaders", "label": "Shader cache",
       "help": "Shaders the game has built, so later scenes don't stutter. Clearing only helps if graphics look wrong after an update.",

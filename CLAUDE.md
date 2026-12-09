@@ -532,6 +532,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   portable mode), and RECOMPLAUNCHER=1 turns the updater off (update::launcherManaged; the Update
   page says the launcher updates the game). Started normally nothing changes.
 - Validate after edits: pip install jsonschema, then Draft7Validator against the schema.
+- 2026-12-09 audit against docs/ADD-SUPPORT.md: check.ids ["465307D7"] (the xex title ID) and
+  dumps from Redump disc 11829 (USA, Europe: 7835492352 bytes, CRC32 b26af6db) for Verified Copies;
+  "prepare" = `TenchuZ --prepare --disc=<disc>` (boot.cpp prepareForLauncher): no window, no question,
+  make_module output turned into "progress <0-1> <text>" lines, "progress 1 Already built" when the
+  module stamp matches, wrong-input game <reason> for a bad disc (exit 2). done = {data}/game_code.ready
+  (same name on every system, written with the stamp by markBuilt, removed by unmarkBuilt).
+  folders.mods = {install}/mods (next to TenchuZ.ini) with an Open Mods Folder action. README badge
+  links recomplauncher.com/game/tenchuz-pc.
 
 ## Android (2026-12-02, issue #13)
 - docs/ANDROID_PORT.md has the plan and evidence. tools/setup_android_deps.sh <abi> and
