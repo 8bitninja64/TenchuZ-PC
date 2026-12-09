@@ -213,12 +213,14 @@ void message(Window* w, const std::string& text) {
 
 }  // namespace
 
-bool build(const std::string& script, const std::string& xexPath, const std::string& outPath, bool ask) {
+bool build(const std::string& script, const std::string& xexPath, const std::string& outPath, bool ask,
+           const std::function<void(const std::string&)>& onLine) {
   namespace fs = std::filesystem;
   const std::string work = fs::path(xexPath).parent_path().string();
   const std::string logPath = work + "/build.log";
   Window win;
-  Window* ui = win.open() ? &win : nullptr;
+  Window* ui = !onLine && win.open() ? &win : nullptr;
+  if (onLine) ask = false;
 
   // One build at a time: a second start during the build would delete the first one's compiler.
   int lock = open((work + "/lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0644);
@@ -299,8 +301,12 @@ bool build(const std::string& script, const std::string& xexPath, const std::str
     char buf[4096];
     auto take = [&](const std::string& l) {
       if (log) fprintf(log, "%s\n", l.c_str()), fflush(log);
-      fprintf(stdout, "%s\n", l.c_str());
-      fflush(stdout);
+      if (onLine) {
+        onLine(l);
+      } else {
+        fprintf(stdout, "%s\n", l.c_str());
+        fflush(stdout);
+      }
       std::lock_guard lk(prog.m);
       if (l.rfind("# ", 0) == 0) {
         prog.step = l.substr(2);

@@ -25,4 +25,8 @@ bool prepareGame(int argc, wchar_t** argv, GameSource& source);
 // disc on this PC. Returns the process exit code.
 int buildAndroidModule(int argc, wchar_t** argv);
 
+// TenchuZ --prepare <disc>: RecompLauncher's setup step (recomplauncher.json). Builds the game code
+// without a window or questions and prints "progress <0-1> <text>" lines. Returns the exit code.
+int prepareForLauncher(int argc, wchar_t** argv);
+
 }  // namespace tz

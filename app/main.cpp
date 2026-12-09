@@ -376,6 +376,8 @@ int run(int argc, wchar_t** argv) {
 #ifndef __ANDROID__
     // The Android APK's game code, built here from the disc ("Android module.cmd").
     if (argc >= 2 && std::wcscmp(argv[1], L"--android-module") == 0) return tz::buildAndroidModule(argc, argv);
+    // RecompLauncher's setup step: builds the game code, no window (recomplauncher.json "prepare").
+    if (argc >= 2 && std::wcscmp(argv[1], L"--prepare") == 0) return tz::prepareForLauncher(argc, argv);
 #endif
     namespace update = tz::host::update;
     update::cleanup();  // the files the last update replaced
