@@ -26,6 +26,8 @@ final class Launch {
     static final String DISC_NAME = "disc_name";
     static final String DRIVER = "driver";          // auto, system, turnip, lavapipe, or an installed driver's folder name
     static final String TEST_PICTURES = "test_pictures";  // save what the game draws, for graphics reports
+    static final String TOUCH_CONTROLS = "touch_controls";  // auto (until a controller is used), on, off
+    static final String TOUCH_OPACITY = "touch_opacity";    // percent
     static final String COPY_PRESENT = "copy_present";    // for a black screen: bypass Android's swapchain (#13, #20)
 
     // Drivers in the APK itself (not imported ones). Turnip ships in the arm64 APK, lavapipe in the x86_64 one.

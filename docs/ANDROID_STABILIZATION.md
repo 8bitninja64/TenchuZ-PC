@@ -71,9 +71,12 @@ are covered by the Turnip work and by blocker 3. Nothing is closed without the r
    Which of the two it is decides the next step: a DXVK/Turnip rendering investigation, or keeping copy
    presentation (and making it faster).
 2. **No touch controls (#21, #13).** Most phone players have no controller, so even a working picture
-   would leave them unable to play. Plan: an on-screen Xbox-style pad drawn over the game (ngbrecomp's
-   `src/touch_pad.c` is the reference), feeding the same input path as a controller; off when a
-   controller is connected.
+   would leave them unable to play. **Done on android-dev (2026-12-09, emulator-verified):** an on-screen
+   Xbox-style pad (TouchControls.java over SDL's surface) whose state joins controller 1 through
+   app/android_touch.cpp and host/touch_pad.cpp. Launcher Controls > Touch controls: Auto (hidden once a
+   controller is used, back on the next touch), On, Off; Visibility Faint/Normal/Strong. In the emulator a
+   tap on Start passed the title, B and a held left-stick push worked in the main menu and Menu (Back +
+   Start) opened the recomp settings. Needs a phone for feel, layout on real screen sizes and multi-touch.
 3. **Adreno 6xx cannot run the game (#17).** Turnip sets `storageBuffer8BitAccess` only on Adreno 7xx,
    and DXVK 3.1 requires it. Options: a DXVK patch making 8-bit storage optional (the dxbc-spirv push-data
    lowering in `dxvk_shader_ir.cpp` emits u8), or an older DXVK for those GPUs. Until then the app says

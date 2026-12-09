@@ -1,6 +1,7 @@
 #include "host/gamepad.h"
 #include "host/overlay.h"
 #include "host/settings.h"
+#include "host/touch_pad.h"
 #include "kernel/kernel.h"
 
 #include <SDL3/SDL.h>
@@ -246,23 +247,42 @@ void start() {
 
 }  // namespace
 
+namespace {
+// The on-screen touch controls join pad 1 (host/touch_pad.h).
+bool withTouch(uint32_t user, bool connected, VirtualPad& out) {
+    VirtualPad touch;
+    if (user != 0 || !touchPadState(touch)) return connected;
+    if (!connected) out = {};
+    mergePad(out, touch);
+    return true;
+}
+
+}  // namespace
+
 bool gamepadState(uint32_t user, VirtualPad& out) {
     start();
     auto& g = gamepads();
-    std::lock_guard lock(g.mutex);
-    if (user >= kPads || !g.published[user].connected) return false;
-    out = g.published[user].state;
-    return true;
+    bool connected;
+    {
+        std::lock_guard lock(g.mutex);
+        connected = user < kPads && g.published[user].connected;
+        if (connected) out = g.published[user].state;
+    }
+    return withTouch(user, connected, out);
 }
 
 bool gamepadRawState(uint32_t user, VirtualPad& out) {
     start();
     auto& g = gamepads();
-    std::lock_guard lock(g.mutex);
-    if (user >= kPads || !g.published[user].connected) return false;
-    out = g.published[user].raw;
-    return true;
+    bool connected;
+    {
+        std::lock_guard lock(g.mutex);
+        connected = user < kPads && g.published[user].connected;
+        if (connected) out = g.published[user].raw;
+    }
+    return withTouch(user, connected, out);
 }
+
 
 const char* const* controllerControls(int& count) {
     static const auto names = [] {

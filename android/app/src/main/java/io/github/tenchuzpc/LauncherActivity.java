@@ -692,8 +692,29 @@ public class LauncherActivity extends Activity {
         }
         if (names.isEmpty()) note(pads, "No controller connected right now.", WARN);
         for (String name : names) note(pads, "● " + name, GOOD);
-        note(pads, "Back + Start opens the game's menu: Controls there remaps every button. There are no "
-                + "on-screen touch controls yet.", DIM);
+        note(pads, "Back + Start opens the game's menu: Controls there remaps every button.", DIM);
+
+        LinearLayout touchCard = card();
+        heading(touchCard, "Touch controls", "An on-screen pad over the game: left stick (it starts where your thumb "
+                + "lands), drag on the right half to move the camera, A/B/X/Y, d-pad, LT/LB/RB/RT, LS/RS, Back, "
+                + "Start, and Menu (Back + Start: the recomp's settings).");
+        String[] touchNames = {"Auto", "On", "Off"};
+        String[] touchValues = {"auto", "on", "off"};
+        choices(touchCard, null, touchNames,
+                indexOf(touchValues, Launch.prefs(this).getString(Launch.TOUCH_CONTROLS, "auto"), 0),
+                i -> {
+                    Launch.prefs(this).edit().putString(Launch.TOUCH_CONTROLS, touchValues[i]).apply();
+                    show(tab);
+                });
+        note(touchCard, "Auto: shown until you use a controller, back when you touch the screen.", DIM);
+        String[] opacityNames = {"Faint", "Normal", "Strong"};
+        String[] opacityValues = {"35", "55", "80"};
+        choices(touchCard, "Visibility", opacityNames,
+                indexOf(opacityValues, String.valueOf(Launch.prefs(this).getInt(Launch.TOUCH_OPACITY, 55)), 1),
+                i -> {
+                    Launch.prefs(this).edit().putInt(Launch.TOUCH_OPACITY, Integer.parseInt(opacityValues[i])).apply();
+                    show(tab);
+                });
 
         IniFile ini = Launch.ini(this);
         LinearLayout feel = card();

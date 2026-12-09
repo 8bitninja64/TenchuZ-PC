@@ -827,7 +827,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Disc folder outside Android/data was always refused: Launch.pathOf called
   DocumentsContract.isDocumentUri(null, treeUri), which needs a Context and threw. Now decided from the path
   segments (tree/<id> vs tree/<id>/document/<id>); "home:" maps to Documents.
-- No on-screen touch controls yet (reported). ngbrecomp draws an Xbox pad in its presenter (src/touch_pad.c).
+- Touch controls (2026-12-09, android-dev): TouchControls.java (a View added to SDLActivity.mLayout by
+  TenchuActivity) draws an Xbox pad: floating left stick, right-half drag = right stick, A/B/X/Y, d-pad,
+  LT/LB/RB/RT, LS/RS, Back, Start, Menu (Back + Start). nativeState -> app/android_touch.cpp ->
+  host/touch_pad.cpp; gamepad.cpp merges it into gamepadState/gamepadRawState for user 0 (game, combo gate and
+  F1 menu all see it). A new press stays reported for 3 reads and 60 ms (adb taps were shorter than a frame).
+  Prefs touch_controls (auto/on/off) and touch_opacity; auto hides on controller key/motion events and comes
+  back on the next touch (that touch only shows the pad). Emulator: Start at 1420,80, B at 2265,755,
+  stick 280,800 (landscape 2400x1080).
 - ngbrecomp extras worth copying later: performance hints (APerformanceHint, API 33+) keep CPU clocks up
   (50 ms -> 16 ms frames on a Pixel 9a); a Turnip start marker file that falls back to the phone's driver
   after a crash; an .iso picked once is installed into the app's folder.
