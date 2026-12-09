@@ -1533,6 +1533,10 @@ void finishCapture(int virtualKey) {
 }  // namespace
 
 bool isOpen() { return g_open; }
+// Options > Recomp Settings > Display > Fullscreen: the same switch as the Display page's.
+void requestFullscreen(bool on) {
+    if (g_window) PostMessageW(g_window, kMessageFullscreen, on, 0);
+}
 // Options > Recomp Settings > Missions (host/recomp_options.cpp): the same unlock as the Missions page.
 bool unlockAllMissions() {
     unlockMissions();

@@ -54,6 +54,8 @@ Check-Exit 'Play as meshes (.X split)'
 Check-Exit 'Achievement unlock file'
 & "$scratch/test_native_text.exe"
 Check-Exit 'Options menu words (text atlas)'
+Invoke-Python tools/check_options_menu.py
+Check-Exit 'Every setting in Options > Recomp Settings (or F1-only with a reason)'
 & "$scratch/test_shader_control.exe"
 Check-Exit 'Shader control flow'
 & "$scratch/test_resolve_watch.exe"

@@ -20,6 +20,7 @@ void setOutputVolume(float volume);
 }
 namespace tz::host::overlay {
 bool unlockAllMissions();  // F1 > Missions' button (overlay.cpp): false without a save
+void requestFullscreen(bool on);  // F1 > Display's Fullscreen switch
 }
 
 namespace tz::host::recomp_options {
@@ -121,6 +122,11 @@ std::vector<Category> build() {
         rate.disabledText = "30 (multiplayer)";
         display.items.push_back(rate);
     }
+    {
+        Item fullscreen = toggle("Fullscreen", "Borderless fullscreen (Alt+Enter or F11).", &Settings::fullscreen);
+        fullscreen.applied = [] { overlay::requestFullscreen(settings().fullscreen); };
+        display.items.push_back(fullscreen);
+    }
     display.items.push_back(toggle("VSync", "Wait for the display's refresh (no tearing).", &Settings::vsync));
     display.items.push_back(toggle("Show FPS Counter", "Frame rate counter in the top left corner.", &Settings::showFps));
     {
@@ -133,6 +139,21 @@ std::vector<Category> build() {
         display.items.push_back(filter);
     }
     display.items.push_back(toggle("HDR", "HDR10 output. Needs \"Use HDR\" turned on\nin the Windows display settings.", &Settings::hdr));
+    {
+        auto nits = [](int v) { return v ? std::to_string(v) + " nits" : std::string("Auto"); };
+        Item peak = list<int>("HDR Peak Brightness", "The brightest the display shows.\nAuto: what the display reports.",
+                              &Settings::hdrPeakNits, {0, 400, 600, 800, 1000, 1500, 2000, 3000, 4000}, nits);
+        peak.enabled = [] { return settings().hdr; };
+        display.items.push_back(peak);
+        Item paper = list<int>("HDR Paper White", "Brightness of the HUD, menus and movies.\nAuto: Windows' SDR brightness.",
+                               &Settings::hdrPaperWhiteNits, {0, 80, 100, 150, 200, 250, 300, 400}, nits);
+        paper.enabled = [] { return settings().hdr; };
+        display.items.push_back(paper);
+        Item highlights = list<int>("HDR Highlights", "How bright highlights of the 3D scene get.",
+                                    &Settings::hdrHighlights, range(0, 200, 10), percent);
+        highlights.enabled = [] { return settings().hdr; };
+        display.items.push_back(highlights);
+    }
     display.items.push_back(list<float>("Internal Resolution", "Rendering resolution. Higher needs much\nmore video memory.",
                                         &Settings::resolutionScale, {0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f},
                                         [](float v) {
@@ -185,6 +206,8 @@ std::vector<Category> build() {
         packs.applied = [] { gpu::texture_replace::reload(); };
         graphics.items.push_back(packs);
     }
+    graphics.items.push_back(toggle("Dump Textures", "Saves each new game texture to\nmods/dump/textures, to make packs from.",
+                                    &Settings::dumpTextures));
     graphics.items.push_back(list<int>("Anti-Aliasing", "Multisample anti-aliasing of the 3D scene.", &Settings::msaa,
                                        {1, 2, 4, 8},
                                        [](int v) { return v <= 1 ? std::string("Off") : std::to_string(v) + "x"; }, true));
@@ -198,12 +221,31 @@ std::vector<Category> build() {
                                           snprintf(text, sizeof(text), "%+.2f", v);
                                           return v == 0.0f ? std::string("0") : std::string(text);
                                       }));
+    {
+        auto signedText = [](const char* below, const char* above) {
+            return std::function<std::string(int)>([below, above](int v) {
+                if (v == 0) return std::string("0");
+                return v > 0 ? "+" + std::to_string(v) + " " + above : std::to_string(v) + " " + below;
+            });
+        };
+        color.items.push_back(list<int>("Temperature", "White balance: cooler or warmer light.", &Settings::temperature,
+                                        range(-100, 100, 10), signedText("cool", "warm")));
+        color.items.push_back(list<int>("Tint", "White balance: greener or more magenta.", &Settings::tint,
+                                        range(-100, 100, 10), signedText("green", "magenta")));
+    }
     color.items.push_back(list<int>("Contrast", "Contrast around mid grey.", &Settings::contrast, range(50, 150, 5), percent));
     color.items.push_back(list<int>("Saturation", "Color strength.", &Settings::saturation, range(0, 200, 10), percent));
     color.items.push_back(list<int>("Vibrance", "Saturates muted colors more than vivid ones.", &Settings::vibrance,
                                     range(0, 100, 10), percent));
-    color.items.push_back(list<int>("Atmospheric Haze", "Distant scenery fades into the haze color.", &Settings::haze,
-                                    range(0, 100, 10), percentOrOff));
+    color.items.push_back(list<int>("Atmospheric Haze", "Distant scenery fades into the haze color.\nHaze color: F1/Esc > Color.",
+                                    &Settings::haze, range(0, 100, 10), percentOrOff));
+    {
+        Item distance = list<int>("Haze Distance", "Where the haze is complete, in game units.", &Settings::hazeDistance,
+                                  {1000, 2000, 3000, 4000, 6000, 8000, 10000, 15000, 20000, 30000},
+                                  [](int v) { return std::to_string(v); });
+        distance.enabled = [] { return settings().haze > 0; };
+        color.items.push_back(distance);
+    }
     out.push_back(color);
 
     Category audio{"Audio", "Master volume of the recomp.", {}};

@@ -869,3 +869,6 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   the frame rate to/from 30 or mods differ from the start (restartPending against a settings snapshot);
   A twice -> saveSettings + update::restart(). Verified: Use Mods On -> Restart Now -> confirm -> new
   process at the title; Play As prepares the character; Unlock All Missions on a save copy.
+- Coverage check: tools/check_options_menu.py (in test_regressions.ps1) maps every key of the default
+  TenchuZ.ini to its Settings member (settings.cpp apply()) and fails unless recomp_options.cpp uses it or
+  F1_ONLY lists it with a reason. A new setting means a new row (or an F1_ONLY entry) in the same change.
