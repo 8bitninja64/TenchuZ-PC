@@ -23,6 +23,7 @@
 #include "guest/host.h"
 #include "host/native_text.h"
 #include "host/recomp_options.h"
+#include "kernel/mod_manager.h"
 
 #include <algorithm>
 #include <cstring>
@@ -99,7 +100,11 @@ uint32_t recordAt(uint32_t object, int index) { return object + 84 + 52 * uint32
 const text::Atlas* atlas() {
     static const std::unique_ptr<text::Atlas> instance = [] {
         auto result = std::make_unique<text::Atlas>();
-        if (!result->loadFont()) {
+        // The game's own lettering (its name-entry alphabet); the system font fills in the few
+        // characters that alphabet lacks, or everything when the disc's letters cannot be read.
+        const bool font = result->loadFont();
+        const bool letters = result->loadGameLetters(mods::gameAccess().read);
+        if (!font && !letters) {
             logf("[options] no font found: Options > Recomp Settings is not offered (F1/Esc has every setting)");
             return std::unique_ptr<text::Atlas>();
         }
@@ -107,10 +112,18 @@ const text::Atlas* atlas() {
         for (const std::string& row : options::rowTexts()) fits &= result->add(text::Style::Row, row, 300);
         for (const std::string& line : options::helpLines()) fits &= result->add(text::Style::Help, line, 500);
         for (char direction : {'<', '>', '^', 'v'}) fits &= result->addArrow(direction, 22);
-        logf("[options] menu words from %s%s", result->fontPath().c_str(), fits ? "" : " (atlas full: words missing)");
+        logf("[options] menu words from %s%s", letters ? "the game's alphabet (pausemenu_lobby.xpr save3)" : result->fontPath().c_str(),
+             fits ? "" : " (atlas full: words missing)");
         return result;
     }();
     return instance.get();
+}
+
+// Words are drawn twice, `step` apart, with a system font (thinner than the game's lettering);
+// once with the game's own letters.
+std::vector<float> boldSteps(float step) {
+    if (atlas() && atlas()->gameLetters()) return {0.0f};
+    return {0.0f, step};
 }
 
 // Our texture set: found by name, or registered once through the game's own XPR2 loader.
@@ -249,7 +262,7 @@ void drawHelp(uint32_t object, const std::string& help) {
     }
     float y = lines.size() > 1 ? 558.0f : 574.0f;
     for (const std::string& line : lines) {
-        for (float bold : {0.0f, 1.0f}) word(object, text::Style::Help, line, 640 + bold, y, kBlack, 0xF5, true);
+        for (float bold : boldSteps(1.0f)) word(object, text::Style::Help, line, 640 + bold, y, kBlack, 0xF5, true);
         y += 33;
     }
 }
@@ -272,7 +285,7 @@ void drawRows(uint32_t object) {
         case RowKind::Restart: label = options::restartLabel(); break;
         case RowKind::Reset: label = "Reset to Defaults"; break;
         }
-        for (float bold : {0.0f, 1.0f}) {  // twice, 1 apart: the system font is thin
+        for (float bold : boldSteps(1.0f)) {
             if (here) word(object, text::Style::Row, label, kRowLabelX + 2 + bold, y + 2, kBlack, 0x10E);
             word(object, text::Style::Row, label, kRowLabelX + bold, y, here ? kWhite : kBlack, 0x118);
         }
@@ -292,7 +305,7 @@ void drawRows(uint32_t object) {
         const std::string value =
             enabled || item->disabledText.empty() ? item->choices[size_t(current)] : item->disabledText;
         float width = 0;
-        for (float bold : {0.0f, 1.0f})
+        for (float bold : boldSteps(1.0f))
             width = word(object, text::Style::Row, value, kValueCenter + bold, y, enabled ? kWhite : kBlack, 0x172, true);
         if (enabled) check(object, kValueCenter - 38, y - 36, 0x14A);
         if (here && enabled) {
@@ -554,8 +567,7 @@ TZ_OVERRIDE(82400888) {
     // The left entry, always (black unless selected; selected: white over a drop shadow).
     const text::Glyphs* entry = atlas()->find(text::Style::Heading, options::entryLabel());
     const float x = kEntryX + (256 - (entry ? entry->w : 0)) * 0.5f;
-    // Drawn twice, 1.5 apart: the system font is thinner than the game's brush lettering.
-    for (float bold : {0.0f, 1.5f}) {
+    for (float bold : boldSteps(1.5f)) {
         if (ours) word(object, text::Style::Heading, options::entryLabel(), x + 3 + bold, entryY + 3, kBlack, 0xE7);
         word(object, text::Style::Heading, options::entryLabel(), x + bold, entryY, ours ? kWhite : kBlack, 0xE8);
     }

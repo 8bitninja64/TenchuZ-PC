@@ -986,6 +986,13 @@ struct XenosBackend::Impl {
     lavalog::Recorder lavaLog{device, context};  // lava_Floor_Log.txt (issue #3)
     ID3D11Texture2D* whiteTexture = nullptr;
     ID3D11ShaderResourceView* whiteView = nullptr;
+    // Fallbacks of the type a shader declares (translator: Texture1D/3D/Cube) for textures we do not
+    // upload (cube maps, volumes, 1D). A 2D view in another slot type is undefined in D3D11: NVIDIA and
+    // DXVK read zero, AMD's Windows driver read the white texel (issue #3: the training floor's
+    // reflection cube turned white). Black matches what the other GPUs always showed.
+    ID3D11ShaderResourceView* blackView1D = nullptr;
+    ID3D11ShaderResourceView* blackView3D = nullptr;
+    ID3D11ShaderResourceView* blackViewCube = nullptr;
 
     ID3D11BlendState* blendState(const uint32_t control[4], uint32_t colorMask) {
         const std::array<uint32_t, 5> key{control[0], control[1], control[2], control[3], colorMask};
@@ -1142,6 +1149,33 @@ struct XenosBackend::Impl {
         D3D11_SUBRESOURCE_DATA data{&white, 4, 4};
         device->CreateTexture2D(&texture, &data, &whiteTexture);
         device->CreateShaderResourceView(whiteTexture, nullptr, &whiteView);
+        {
+            const uint32_t black[6] = {};
+            D3D11_SUBRESOURCE_DATA faces[6];
+            for (auto& face : faces) face = {black, 4, 4};
+            D3D11_TEXTURE1D_DESC line{1, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_USAGE_IMMUTABLE,
+                                      D3D11_BIND_SHADER_RESOURCE, 0, 0};
+            ID3D11Texture1D* lineTexture = nullptr;
+            if (SUCCEEDED(device->CreateTexture1D(&line, faces, &lineTexture))) {
+                device->CreateShaderResourceView(lineTexture, nullptr, &blackView1D);
+                lineTexture->Release();
+            }
+            D3D11_TEXTURE3D_DESC volume{1, 1, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_USAGE_IMMUTABLE,
+                                        D3D11_BIND_SHADER_RESOURCE, 0, 0};
+            ID3D11Texture3D* volumeTexture = nullptr;
+            if (SUCCEEDED(device->CreateTexture3D(&volume, faces, &volumeTexture))) {
+                device->CreateShaderResourceView(volumeTexture, nullptr, &blackView3D);
+                volumeTexture->Release();
+            }
+            D3D11_TEXTURE2D_DESC cube = texture;
+            cube.ArraySize = 6;
+            cube.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
+            ID3D11Texture2D* cubeTexture = nullptr;
+            if (SUCCEEDED(device->CreateTexture2D(&cube, faces, &cubeTexture))) {
+                device->CreateShaderResourceView(cubeTexture, nullptr, &blackViewCube);
+                cubeTexture->Release();
+            }
+        }
         textures.initialize(device, context);
         postEffects.initialize(device, context);
     }
@@ -1220,13 +1254,19 @@ struct XenosBackend::Impl {
         return true;
     }
 
+    ID3D11ShaderResourceView* fallbackView(uint32_t dimension) const {
+        ID3D11ShaderResourceView* view = dimension == 1 ? blackView1D : dimension == 3 ? blackView3D
+                                       : dimension == 4 ? blackViewCube : whiteView;
+        return view ? view : whiteView;
+    }
+
     // Views, samplers, sizes and swizzles for a shader's texture bindings.
     // Returns the number of bindings written to views/states (at most 16).
     UINT bindTextures(const xenos::ShaderInfo& info, SharedConstants& shared, ID3D11ShaderResourceView** views,
                       ID3D11SamplerState** states) {
         const UINT count = UINT((std::min)(info.textures.size(), size_t(16)));
         for (UINT slot = 0; slot < count; ++slot) {
-            views[slot] = whiteView;
+            views[slot] = fallbackView(info.textures[slot].dimension);
             states[slot] = defaultSampler();
         }
         for (size_t slot = 0; slot < count; ++slot) {
@@ -1237,6 +1277,22 @@ struct XenosBackend::Impl {
             shared.textureSize[slot][0] = float(fetch.width());
             shared.textureSize[slot][1] = float(fetch.height());
             states[slot] = textures.sampler(fetch, info.textures[slot].filters);
+            // A view must match the slot's declared type (Texture2D: 2D views; TextureCube: the cache's
+            // cube maps). Anything else keeps the typed fallback.
+            const uint32_t shaderDimension = info.textures[slot].dimension;
+            if (shaderDimension == 4 && fetch.dimension() == 3 && !traceEnabled("nocube")) {  // nocube: black
+                if (auto* view = textures.view(fetch)) views[slot] = view;
+                else if (traceFrame())
+                    logf("[draw]   texture %u cube map UNSUPPORTED: format %u %ux%u", uint32_t(slot), fetch.format(),
+                         fetch.width(), fetch.height());
+                continue;
+            }
+            if (shaderDimension != 2 || fetch.dimension() == 3) {
+                if (traceFrame())
+                    logf("[draw]   texture %u UNSUPPORTED: shader dimension %u (fetch dimension %u format %u %ux%u)",
+                         uint32_t(slot), shaderDimension, fetch.dimension(), fetch.format(), fetch.width(), fetch.height());
+                continue;
+            }
             auto it = resolved.find(fetch.baseAddress() & 0x1FFFFFFF);
             if (validResolved(it)) {
                 if (traceFrame())
