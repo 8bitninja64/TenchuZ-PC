@@ -14,9 +14,9 @@
       "dumps": [{ "name": "USA, Europe", "size": 7835492352, "crc32": "b26af6db" }]
     }
   ],
-  "start": { "program": ["TenchuZ.exe", "TenchuZ"], "args": ["{input:game}"] },
+  "start": { "program": ["TenchuZ.exe", "TenchuZ-linux-x64.AppImage", "TenchuZ"], "args": ["{input:game}"] },
   "prepare": {
-    "program": ["TenchuZ.exe", "TenchuZ"],
+    "program": ["TenchuZ.exe", "TenchuZ-linux-x64.AppImage", "TenchuZ"],
     "args": ["--prepare", "--disc={input:game}"],
     "label": "Compiling the game code from your disc (once, a few minutes)",
     "done": ["{data}/game_code.ready"]
@@ -25,7 +25,7 @@
     {
       "id": "main",
       "format": "ini",
-      "file": [{ "path": "{install}/TenchuZ.ini" }]
+      "file": [{ "path": "{data}/TenchuZ.ini" }]
     }
   ],
   "settings": [
@@ -124,12 +124,13 @@
       "defaults": { "game/language": "en" }
     }
   ],
-  "saves": ["{data}/content", "{data}/friends.txt", "{install}/TenchuZ.ini"],
+  "saves": ["{data}/content", "{data}/friends.txt", "{data}/TenchuZ.ini"],
   "folders": {
     "saves": [{ "path": "{data}/content" }],
     "logs": [{ "path": "{data}" }],
     "data": [{ "path": "{data}" }],
-    "mods": [{ "path": "{install}/mods" }]
+    "mods": [{ "path": "{data}/mods" }],
+    "cache": [{ "path": "{data}/cache" }]
   },
   "actions": [
     { "id": "saves", "label": "Saves", "help": "Your save game.", "open": "saves" },
@@ -137,7 +138,7 @@
     {
       "id": "shaders", "label": "Shader cache",
       "help": "Shaders the game has built, so later scenes don't stutter. Clearing only helps if graphics look wrong after an update.",
-      "clear": "data/shadercache"
+      "clear": "cache/shaders"
     }
   ],
   "system": {

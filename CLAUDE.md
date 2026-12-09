@@ -540,6 +540,25 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   (same name on every system, written with the stamp by markBuilt, removed by unmarkBuilt).
   folders.mods = {install}/mods (next to TenchuZ.ini) with an Open Mods Folder action. README badge
   links recomplauncher.com/game/tenchuz-pc.
+- Recomp Standards follow-ups (2026-12-09):
+  - TenchuZ.ini (and mods/, lava_Floor_Log.txt beside it) live in RECOMPLAUNCHER_DATA under the
+    launcher, and in the user folder when APPIMAGE is set (a mounted, read-only AppImage); otherwise
+    next to the executable as before (host/settings.cpp settingsPath). recomplauncher.json lists
+    {data}/TenchuZ.ini in place of {install}/TenchuZ.ini (same position in saves), and {data}/mods.
+    THE NEXT RELEASE NOTES must tell RecompLauncher players: settings start from defaults once (or
+    restore a backup on the Saves tab), and texture packs/file mods move to recompdata/mods.
+  - Shader cache: <user>/cache/shaders (cache/ is skipped by launcher backups; it is also the
+    guest's cache: device). The old <user>/shadercache is deleted at start.
+  - Releases carry each package twice: TenchuZ-<tag>-<platform> and the fixed name the in-game updater
+    of older releases downloads (update_check.cpp kPackage). Linux also ships TenchuZ-linux-x64.AppImage
+    (tools/make_appimage.sh: the tarball folder + AppRun/.desktop/assets/TenchuZ.png; CI pins
+    appimagetool 1.9.1 and type2-runtime 20251108 by SHA-256). The updater refuses to update when
+    APPIMAGE is set. Local runs of appimagetool were refused by the session's safety check (downloaded
+    binary): the AppImage itself is only built and checked in CI.
+  - Android: RecompSaveDoor.java (unchanged copy from elripalda/RecompLauncher docs/android, GPL-3.0)
+    with recomplauncher.saves = {external}/user/content, for RecompLauncher cloud saves.
+  - make_module: python -B (no __pycache__ in the release's tools/); compile_module.py deletes the
+    import library Zig's Windows link leaves beside tenchu_game.dll.
 
 ## Android (2026-12-02, issue #13)
 - docs/ANDROID_PORT.md has the plan and evidence. tools/setup_android_deps.sh <abi> and
