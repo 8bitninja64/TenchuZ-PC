@@ -677,36 +677,7 @@ uint32_t staticTlsSize() { return tlsSize; }
 void installDataImports(const XexImage& xex);
 void startTimeStampBundle(uint32_t bundle);
 
-std::filesystem::path userDataDirectory() {
-    // RecompLauncher (recomplauncher.json) passes the folder for everything the game writes:
-    // saves, the player identity, built game code, caches, the log. It wins over
-    // portable mode, as the launcher asks.
-#ifdef _WIN32
-    if (const wchar_t* data = _wgetenv(L"RECOMPLAUNCHER_DATA"); data && *data) return std::filesystem::path(data);
-#else
-    if (const char* data = getenv("RECOMPLAUNCHER_DATA"); data && *data) return std::filesystem::path(data);
-    // Android: the app's own storage, set by app/main.cpp before anything runs.
-    if (const char* data = getenv("TENCHU_USER_DIR"); data && *data) return std::filesystem::path(data);
-#endif
-    wchar_t executable[MAX_PATH]{};
-    GetModuleFileNameW(nullptr, executable, MAX_PATH);
-    const auto directory = std::filesystem::path(executable).parent_path();
-    if (host::portableMode(directory)) return directory / "user";
-#ifdef _WIN32
-    wchar_t* appData = nullptr;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &appData))) {
-        std::filesystem::path result = std::filesystem::path(appData) / L"TenchuZRecomp";
-        CoTaskMemFree(appData);
-        return result;
-    }
-#else
-    if (const char* data = getenv("XDG_DATA_HOME"); data && *data)
-        return std::filesystem::path(data) / "TenchuZRecomp";
-    if (const char* home = getenv("HOME"); home && *home)
-        return std::filesystem::path(home) / ".local" / "share" / "TenchuZRecomp";
-#endif
-    return directory / "user";
-}
+// userDataDirectory() is in host/settings.cpp (TenchuZ.ini follows it, without the kernel).
 
 void initializeKernel(const std::vector<uint8_t>& xexData) {
     userDir = userDataDirectory();

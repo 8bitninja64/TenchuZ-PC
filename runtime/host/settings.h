@@ -7,6 +7,12 @@
 #include <string>
 #include "host/language.h"
 
+namespace tz {
+// The data folder (also declared in kernel/kernel.h): RECOMPLAUNCHER_DATA, portable user/, or the
+// per-user folder. Defined in host/settings.cpp.
+std::filesystem::path userDataDirectory();
+}  // namespace tz
+
 namespace tz::host {
 
 struct Settings {
