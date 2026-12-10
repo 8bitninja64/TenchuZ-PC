@@ -1,26 +1,18 @@
-v0.5.0: Recomp Settings in the game's own Options menu, achievements, a self-updating Linux AppImage and RecompLauncher support.
+v0.5.1: a fix for white floors on AMD graphics, cube-map reflections, Recomp Settings in the game's own lettering, and on-screen touch controls for Android.
+
+Graphics
+- AMD Radeon on Windows (#3): the floors and walls of the training stage (and other lit floors) no longer glow white or orange. Thanks to the players who sent lava_Floor_Log.txt: it showed the one shader involved. The game's reflection map was missing, and AMD's Windows driver filled the gap with white. Please confirm on your Radeon and close the loop in #3.
+- Reflection maps (cube maps) are now loaded on every GPU, so polished floors and walls show their reflection again, as on the Xbox 360. The training stage's wooden floors are the clearest example.
 
 Recomp Settings
-- Main menu > Options has a new Recomp Settings entry, drawn in the game's own style and driven with the controller or keyboard. Its categories follow the F1 menu: Display, Graphics, Color & Lighting, Audio, Controls, Multiplayer, Missions, Cheats, Mods, Extras and Game. When a change needs a restart, a Restart Now row appears; Reset to Defaults asks before it resets.
-- Text fields, the address list, button remapping and updates stay in the F1 / Esc menu, which is unchanged and is still the way in during a mission or in the hideout. Both menus change the same settings.
-- Experimental: tested on Windows so far. Please report how it looks on Linux and Android.
+- The words in Options > Recomp Settings now use the game's own brush lettering, read from your disc, instead of a system font. A few characters the game's alphabet lacks (such as & and /) still come from the system font at the same size.
 
-Achievements
-- The game's own achievement unlocks are now kept, in achievements/465307D7.toml in the same folder as your saves. RecompLauncher shows them as Recomp Achievements.
+Android (#13)
+- On-screen touch controls (#21): an Xbox-style pad over the game with a floating left stick, camera drag on the right half, A/B/X/Y, d-pad, triggers, bumpers, stick clicks, Back, Start and Menu. Auto (the default) hides it once you use a controller.
+- Touch controls and their opacity can be changed in the app's Controls page, in Options > Recomp Settings > Controls and in the F1 menu. All three change the same setting, and a change in game shows at once.
+- Adreno 6xx phones (#17): DXVK no longer refuses these GPUs with the bundled Turnip driver. Not yet confirmed on a real Adreno 6xx phone: reports welcome.
+- Drivers > Presentation > "Copy frames to the screen" (#20): an alternative way to show frames for phones whose screen stays black while sound plays. It also returns the picture correctly after the app was in the background.
 
-Linux AppImage
-- TenchuZ-linux-x64.AppImage: one file, no unpacking. Make it executable and start it. It keeps TenchuZ.ini and the game code in ~/.local/share/TenchuZRecomp, and the in-game updater updates the AppImage file itself. The .tar.xz package is still available.
-
-RecompLauncher
-- Tenchu Z can be installed and started from RecompLauncher (https://recomplauncher.com): it prepares the game code from your disc, and keeps settings, saves, mods and achievements in its own data folder for the game. The launcher updates the game, so the in-game updater is off there.
-- Already playing through RecompLauncher? TenchuZ.ini and the mods folder now live in the launcher's data folder for the game instead of next to the program. Copy your TenchuZ.ini and mods there once to keep your settings and mods.
-- Android: the app lets RecompLauncher back up and restore your saves.
-
-Other changes
-- Release files are also published with the version in their names (for example TenchuZ-v0.5.0-windows-x64.zip). The unversioned names stay for the updater and existing links.
-- The shader cache moved to cache/shaders. The old shadercache folder is removed, and shaders are compiled again once.
-- Android (#13): More > "Save test pictures" keeps a picture of the screen to help with black-screen reports.
-
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. On Windows and Linux the game code is prepared again once on the first start after updating (about two minutes), because Recomp Settings changes it. On Android, a tenchu_game.so from v0.4.2 or later still works; build it again with this release's "Android module" to get Recomp Settings in the Options menu. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS. Install the Android APK over the previous one: your files folder is kept.
+Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not change in this release, so nothing is prepared again on the first start. On Android, install the APK over the previous one (your files folder is kept); the tenchu_game.so you already have keeps working. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
 
 No game data is included.
