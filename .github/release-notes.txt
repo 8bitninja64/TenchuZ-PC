@@ -1,17 +1,15 @@
-v0.5.1: a fix for white floors on AMD graphics, cube-map reflections, Recomp Settings in the game's own lettering, and on-screen touch controls for Android.
+v0.5.2: a speakers setting with 5.1 surround, and on Android the missing narrator and sound effects, a touch layout editor and something new to try for black screens.
 
-Graphics
-- AMD Radeon on Windows (#3): the floors and walls of the training stage (and other lit floors) no longer glow white or orange. Thanks to the players who sent lava_Floor_Log.txt: it showed the one shader involved. The game's reflection map was missing, and AMD's Windows driver filled the gap with white. Please confirm on your Radeon and close the loop in #3.
-- Reflection maps (cube maps) are now loaded on every GPU, so polished floors and walls show their reflection again, as on the Xbox 360. The training stage's wooden floors are the clearest example.
-
-Recomp Settings
-- The words in Options > Recomp Settings now use the game's own brush lettering, read from your disc, instead of a system font. A few characters the game's alphabet lacks (such as & and /) still come from the system font at the same size.
+Sound
+- New Speakers setting (Options > Recomp Settings > Audio, or the F1 menu's Audio page): Auto, Stereo or 5.1. It applies at once. The game always mixed its sound in 5.1, and Auto still plays it on whatever your sound device is set to. 5.1 always sends six channels, for virtual surround on headphones. The F1 page shows how many channels are playing.
+- The game leaves the subwoofer channel silent, so a subwoofer only plays if your receiver sends it bass from the other speakers.
+- Not yet listened to on real 5.1 speakers: reports welcome.
 
 Android (#13)
-- On-screen touch controls (#21): an Xbox-style pad over the game with a floating left stick, camera drag on the right half, A/B/X/Y, d-pad, triggers, bumpers, stick clicks, Back, Start and Menu. Auto (the default) hides it once you use a controller.
-- Touch controls and their opacity can be changed in the app's Controls page, in Options > Recomp Settings > Controls and in the F1 menu. All three change the same setting, and a change in game shows at once.
-- Adreno 6xx phones (#17): DXVK no longer refuses these GPUs with the bundled Turnip driver. Not yet confirmed on a real Adreno 6xx phone: reports welcome.
-- Drivers > Presentation > "Copy frames to the screen" (#20): an alternative way to show frames for phones whose screen stays black while sound plays. It also returns the picture correctly after the app was in the background.
+- Missing narrator and sound effects (#22): the game's surround mix is now folded to stereo before it reaches the phone, so you should no longer need to set the game's Sound Output to Stereo. Not yet confirmed on a real phone.
+- Touch layout editor (#21): Controls > Edit touch layout in the app moves, resizes or hides each button.
+- Tap to hold: RB (crouch), RT (lock on) and any other button except Menu can stay held until you tap it again.
+- Black or flickering screen on Adreno 7xx phones (#20, #23): Drivers > Turnip compatibility mode makes the Turnip driver draw in a simpler, slower way. This is an experiment, not a confirmed fix: please tell us whether it helps. If the screen stays black, turn on More > Save test pictures, play for a minute and use Share TenchuZ.log.
 
 Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not change in this release, so nothing is prepared again on the first start. On Android, install the APK over the previous one (your files folder is kept); the tenchu_game.so you already have keeps working. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
 
