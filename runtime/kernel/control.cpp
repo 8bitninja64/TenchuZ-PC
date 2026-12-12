@@ -25,6 +25,10 @@
 
 #include "kernel.h"
 
+namespace tz::audio {
+void applySpeakers();
+}
+
 namespace tz::control {
 namespace {
 
@@ -227,6 +231,7 @@ void execute(Controller& c, Clock::time_point now) {
             std::string section, key, value;
             stream >> section >> key >> value;
             host::applySetting(section, key, value);
+            if (section == "audio" && key == "speakers") audio::applySpeakers();
             logf("[control] set [%s] %s = %s", section.c_str(), key.c_str(), value.c_str());
         } else if (command == "menu") {
             // menu <section index>: opens Esc > that page (-1 closes the menu).

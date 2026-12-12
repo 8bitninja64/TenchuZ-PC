@@ -59,6 +59,7 @@ struct Settings {
     // Audio
     int volume = 100;             // master volume, percent
     bool mute = false;
+    int speakers = 0;             // 0 auto (the device's own layout), 1 stereo, 2 5.1
     // Input
     float mouseSensitivity = 1.0f;
     bool invertMouseY = false;

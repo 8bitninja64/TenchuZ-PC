@@ -923,3 +923,16 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   always goes through it. Lost window (getWidth <= 0) -> SURFACE_LOST from caps/create/acquire/present,
   or DXVK rebuilds a 1x1 swapchain on the dead window forever (seen in the emulator). Verified only in the
   emulator; the phone test is the point of it (#13/#20 black screen on Adreno 7xx + Turnip).
+
+## 5.1 sound (2026-12-12)
+- The title always mixes 5.1 (6 channels FL FR FC LFE BL BR) and the runtime always passed all six on; nothing
+  asks the console for its speaker setup. Measured with TENCHU_AUDIO_DUMP in mission 1 (101 s): FC has its own
+  content (RMS to 0.048), the rears are positioned (camera turned: BR 0.038 against FR 0.020), LFE is exactly 0.
+- [audio] speakers = auto | stereo | 5.1 (F1 > Audio, Options > Recomp Settings > Audio) applies at once: the audio
+  thread closes and reopens the device (applySpeakers). auto = the device's layout; 5.1 = a 6-channel XAudio2
+  mastering voice whatever the device says (Windows folds it down or virtualizes it); refused = device layout.
+  Linux: auto and 5.1 both send six channels (the sound server folds them), stereo is folded here.
+- XAudio2 matrices (TENCHU_TRACE=audioq logs them): 5.1 and a 7.1 device get each channel 1:1 (7.1 side speakers
+  silent); stereo = front + 0.708 center + 0.708 rear, LFE dropped. Linux's stereo uses the same, scaled by 0.41
+  so it cannot clip, so it is quieter than auto.
+- Verified by logs and menus only (Windows on a 7.1 device, WSL PulseAudio): not heard on 5.1 speakers.

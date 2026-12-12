@@ -50,6 +50,8 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND window, UINT m
 
 namespace tz::audio {
 void setOutputVolume(float volume);
+void applySpeakers();
+uint32_t outputChannels();
 }
 
 namespace tz::host::overlay {
@@ -615,6 +617,17 @@ bool drawAudio(Settings& st) {
     if (ImGui::SliderInt("Volume", &st.volume, 0, 100, "%d%%")) changed = true;
     if (ImGui::Checkbox("Mute", &st.mute)) changed = true;
     if (changed) audio::setOutputVolume(st.mute ? 0.0f : st.volume / 100.0f);
+    static const char* const kSpeakers[] = {"Auto (the sound device's layout)", "Stereo", "5.1 surround"};
+    if (ImGui::Combo("Speakers", &st.speakers, kSpeakers, 3)) {
+        audio::applySpeakers();
+        changed = true;
+    }
+    if (const uint32_t channels = audio::outputChannels())
+        ImGui::TextDisabled(channels >= 6   ? "Playing the game's 5.1 mix on %u channels."
+                            : channels == 1 ? "Playing in mono (%u channel)."
+                                            : "Playing on %u channels, the 5.1 mix folded down.",
+                            channels);
+    ImGui::TextDisabled("For 5.1 speakers, set them up as 5.1 in your system's sound settings.");
     return changed;
 }
 

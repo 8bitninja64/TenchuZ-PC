@@ -18,6 +18,7 @@
 
 namespace tz::audio {
 void setOutputVolume(float volume);
+void applySpeakers();
 }
 namespace tz::host::overlay {
 bool unlockAllMissions();  // F1 > Missions' button (overlay.cpp): false without a save
@@ -249,7 +250,7 @@ std::vector<Category> build() {
     }
     out.push_back(color);
 
-    Category audio{"Audio", "Master volume of the recomp.", {}};
+    Category audio{"Audio", "Master volume and speakers.", {}};
     {
         Item volume = list<int>("Master Volume", "Volume of everything the game plays.\nThe game's own Sound Settings still apply.",
                                 &Settings::volume, range(0, 100, 5), percent);
@@ -258,6 +259,14 @@ std::vector<Category> build() {
         Item mute = toggle("Mute", "Silences the game.", &Settings::mute);
         mute.applied = applyVolume;
         audio.items.push_back(mute);
+        Item speakers;
+        speakers.label = "Speakers";
+        speakers.help = "Auto: what your sound device is set to.\n5.1: also for virtual surround on headphones.";
+        speakers.choices = {"Auto", "Stereo", "5.1"};
+        speakers.current = [](const Settings& st) { return std::clamp(st.speakers, 0, 2); };
+        speakers.set = [](Settings& st, int index) { st.speakers = index; };
+        speakers.applied = [] { audio::applySpeakers(); };
+        audio.items.push_back(speakers);
     }
     out.push_back(audio);
 

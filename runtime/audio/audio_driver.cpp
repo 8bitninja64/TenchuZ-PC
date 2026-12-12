@@ -44,6 +44,9 @@ struct Client {
     std::atomic<bool> active{false};
 };
 Client clients[8];
+// What the device plays (0: no device), and a new [audio] speakers choice to apply on the audio thread.
+std::atomic<uint32_t> deviceChannels{0};
+std::atomic<bool> reopen{false};
 std::atomic<bool> started{false};
 
 // Underruns: the device asked for sound that was not queued (it plays silence there).
@@ -81,6 +84,7 @@ struct Output {
     VoiceCallback callback;
     std::array<std::array<float, kFrameSamples * kChannels>, kBufferCount> buffers{};
     uint32_t nextBuffer = 0;
+    static constexpr uint32_t streamChannels = kChannels;
     std::mutex mutex;
 
     bool open() {
@@ -88,7 +92,15 @@ struct Output {
         if (GetEnvironmentVariableA("TENCHU_NOAUDIO", value, sizeof(value)) && value[0] == '1') return false;
         if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return false;
         if (FAILED(XAudio2Create(&engine, 0, XAUDIO2_DEFAULT_PROCESSOR))) return false;
-        if (FAILED(engine->CreateMasteringVoice(&master))) return fail("mastering voice");
+        // The game's mix is 5.1. By default the mastering voice has the device's channels and XAudio2
+        // folds the mix down to them; [audio] speakers asks for a layout whatever the device says.
+        const int speakers = host::settings().speakers;
+        const UINT32 wanted = speakers == 1 ? 2 : speakers == 2 ? 6 : XAUDIO2_DEFAULT_CHANNELS;
+        if (FAILED(engine->CreateMasteringVoice(&master, wanted))) {
+            if (wanted == XAUDIO2_DEFAULT_CHANNELS) return fail("mastering voice");
+            logf("[audio] the sound device refused %u channels; using its own layout", wanted);
+            if (FAILED(engine->CreateMasteringVoice(&master))) return fail("mastering voice");
+        }
         master->SetVolume(host::settings().mute ? 0.0f : host::settings().volume / 100.0f);
         WAVEFORMATEXTENSIBLE format{};
         format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
@@ -105,13 +117,35 @@ struct Output {
         if (FAILED(engine->CreateSourceVoice(&voice, &format.Format, 0, XAUDIO2_DEFAULT_FREQ_RATIO, &callback)))
             return fail("source voice");
         voice->Start();
-        logf("[audio] XAudio2 output ready");
+        XAUDIO2_VOICE_DETAILS details{};
+        master->GetVoiceDetails(&details);
+        DWORD mask = 0;
+        master->GetChannelMask(&mask);
+        deviceChannels = details.InputChannels;
+        logf("[audio] XAudio2 output ready: 5.1 mix to %u channels (speaker mask %X)", details.InputChannels,
+             uint32_t(mask));
+        if (traceEnabled("audioq") && details.InputChannels <= 8) {
+            float matrix[8 * kChannels]{};
+            voice->GetOutputMatrix(master, kChannels, details.InputChannels, matrix);
+            for (UINT32 to = 0; to < details.InputChannels; ++to) {
+                const float* m = matrix + to * kChannels;
+                logf("[audio]   out %u = FL %.3f FR %.3f FC %.3f LFE %.3f BL %.3f BR %.3f", to, m[0], m[1], m[2], m[3],
+                     m[4], m[5]);
+            }
+        }
         return true;
+    }
+    void close() {
+        callback.armed = false;
+        if (voice) voice->DestroyVoice();
+        if (master) master->DestroyVoice();
+        if (engine) engine->Release();
+        voice = nullptr, master = nullptr, engine = nullptr;
+        deviceChannels = 0;
     }
     bool fail(const char* what) {
         logf("[audio] cannot create %s; audio disabled", what);
-        if (engine) engine->Release();
-        engine = nullptr;
+        close();
         return false;
     }
 #else
@@ -120,6 +154,7 @@ struct Output {
     SDL_AudioStream* stream = nullptr;
     std::atomic<bool> armed{false};  // after the first submission (the start is empty)
     std::array<float, kFrameSamples * kChannels> buffer{};
+    uint32_t streamChannels = kChannels;  // 2 when [audio] speakers = stereo
     std::atomic<uint32_t> queuedTarget{kQueuedTarget};
     std::mutex mutex;
 
@@ -130,7 +165,15 @@ struct Output {
             logf("[audio] SDL audio unavailable (%s); audio disabled", SDL_GetError());
             return false;
         }
-        const SDL_AudioSpec spec{SDL_AUDIO_F32, int(kChannels), int(kRate)};
+        // Six channels: the sound server plays them as they are or folds them down to the device.
+        streamChannels = host::settings().speakers == 1 ? 2 : kChannels;
+        const SDL_AudioSpec spec{SDL_AUDIO_F32, int(streamChannels), int(kRate)};
+        // The sound server opens whatever is asked for and folds it down itself: the device's own
+        // format says how many speakers there are, and only while it is not open.
+        SDL_AudioSpec device{};
+        int sampleFrames = 0;
+        if (!SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &device, &sampleFrames))
+            device.channels = int(streamChannels);
         stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
         if (!stream) {
             logf("[audio] cannot open an audio device (%s); audio disabled", SDL_GetError());
@@ -145,9 +188,17 @@ struct Output {
             },
             this);
         SDL_ResumeAudioStreamDevice(stream);
-        logf("[audio] SDL audio output ready (%s)", SDL_GetCurrentAudioDriver());
+        deviceChannels = streamChannels < kChannels ? streamChannels : uint32_t(device.channels);
+        logf("[audio] SDL audio output ready (%s): sending %u channels, the device has %d",
+             SDL_GetCurrentAudioDriver(), streamChannels, device.channels);
         refreshTarget();
         return true;
+    }
+    void close() {
+        armed = false;
+        if (stream) SDL_DestroyAudioStream(stream);  // closes its device too
+        stream = nullptr;
+        deviceChannels = 0;
     }
     // Queue the device's buffer plus headroom: with exactly one buffer queued, each pull
     // depends on the tick landing before it, and the two clocks drift (Steam Deck: a 3 s
@@ -175,7 +226,7 @@ struct Output {
     uint32_t target() const { return queuedTarget; }
     uint32_t queued() {
         const int bytes = SDL_GetAudioStreamQueued(stream);
-        return bytes > 0 ? uint32_t(bytes) / uint32_t(sizeof(buffer)) : 0;
+        return bytes > 0 ? uint32_t(bytes) / (kFrameSamples * streamChannels * 4) : 0;
     }
     void pause(bool paused) {
         std::lock_guard lock(mutex);
@@ -187,6 +238,7 @@ struct Output {
     }
     void submit(uint32_t samples) {
         std::lock_guard lock(mutex);
+        if (!stream) return;  // reopening failed
         if (queued() >= kBufferCount - 1) return;  // device stalled: drop rather than queue forever
         for (uint32_t channel = 0; channel < kChannels; ++channel)
             for (uint32_t i = 0; i < kFrameSamples; ++i) {
@@ -194,7 +246,19 @@ struct Output {
                 std::memcpy(&buffer[i * kChannels + channel], &bits, 4);
             }
         record(buffer.data());
-        SDL_PutAudioStreamData(stream, buffer.data(), int(sizeof(buffer)));
+        if (streamChannels == kChannels) {
+            SDL_PutAudioStreamData(stream, buffer.data(), int(sizeof(buffer)));
+        } else {
+            // ITU fold-down (center and rears at -3 dB), scaled so that full scale cannot clip.
+            constexpr float kSide = 0.7071f, kScale = 1.0f / (1.0f + 2 * kSide);
+            std::array<float, kFrameSamples * 2> stereo;
+            for (uint32_t i = 0; i < kFrameSamples; ++i) {
+                const float* s = &buffer[i * kChannels];
+                stereo[i * 2] = (s[0] + kSide * (s[2] + s[4])) * kScale;
+                stereo[i * 2 + 1] = (s[1] + kSide * (s[2] + s[5])) * kScale;
+            }
+            SDL_PutAudioStreamData(stream, stereo.data(), int(sizeof(stereo)));
+        }
         armed = true;
     }
 #endif
@@ -250,6 +314,7 @@ struct Output {
     }
     void submit(uint32_t samples) {
         std::lock_guard lock(mutex);
+        if (!voice) return;  // reopening failed
         if (queued() >= kBufferCount - 1) return;  // device stalled: drop rather than overwrite
         auto& buffer = buffers[nextBuffer++ % kBufferCount];
         // Planar big-endian channels to interleaved host floats.
@@ -268,7 +333,7 @@ struct Output {
 #endif
 };
 Output output;
-bool outputReady = false;
+std::atomic<bool> outputReady{false};
 
 void runClients() {
     for (auto& client : clients)
@@ -295,9 +360,18 @@ void audioMain() {
             summaryAt += std::chrono::seconds(10);
             if (outputReady) output.refreshTarget();
             if (const uint32_t count = underruns.exchange(0)) {
-                const double ms = double(missingBytes.exchange(0)) / (kRate * kChannels * 4) * 1000.0;
+                const double ms = double(missingBytes.exchange(0)) / (kRate * output.streamChannels * 4) * 1000.0;
                 logf("[audio] %u underruns in the last 10 s (%.0f ms of sound missing)", count, ms);
             }
+        }
+        // A new speaker layout needs a new device stream.
+        if (reopen.exchange(false)) {
+            {
+                std::lock_guard lock(output.mutex);
+                output.close();
+                outputReady = output.open();
+            }
+            if (outputReady && paused) output.pause(true);
         }
         // The menu pauses the game: no mixing and no sound until it closes.
         if (host::overlay::pausesGame() != paused) {
@@ -329,6 +403,10 @@ void setOutputVolume(float volume) {
     std::lock_guard lock(output.mutex);
     output.setVolume(volume);
 }
+// [audio] speakers changed (F1 menu, Options > Recomp Settings): the audio thread reopens the device.
+void applySpeakers() { reopen = true; }
+// Channels the sound plays on (0 without a device).
+uint32_t outputChannels() { return deviceChannels; }
 }  // namespace tz::audio
 
 TZ_IMPORT(XAudioRegisterRenderDriverClient) {

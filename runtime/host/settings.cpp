@@ -151,6 +151,9 @@ haze_color = #4A5C80
 ; Master volume in percent, and mute.
 volume = 100
 mute = false
+; The game mixes its sound in 5.1. speakers: auto (what the sound device is set to), stereo, or 5.1
+; (always six channels: for virtual surround on headphones).
+speakers = auto
 
 [multiplayer]
 ; System Link play with other PCs (Esc > Multiplayer). Changes apply at the next start.
@@ -342,6 +345,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
         } else if (section == "audio") {
             if (key == "volume") settings.volume = std::clamp(std::stoi(value), 0, 100);
             else if (key == "mute") settings.mute = parseBool(value);
+            else if (key == "speakers") settings.speakers = value == "stereo" ? 1 : value == "5.1" ? 2 : 0;
         } else if (section == "input") {
             if (key == "mouse_sensitivity") settings.mouseSensitivity = std::stof(value);
             else if (key == "invert_mouse_y") settings.invertMouseY = parseBool(value);
@@ -604,6 +608,7 @@ void saveSettings() {
         {"color", "haze_color", hazeColorText},
         {"audio", "volume", std::to_string(s.volume)},
         {"audio", "mute", text(s.mute)},
+        {"audio", "speakers", s.speakers == 1 ? "stereo" : s.speakers == 2 ? "5.1" : "auto"},
         {"multiplayer", "enabled", text(s.multiplayer)},
         {"multiplayer", "network", s.multiplayerSteam ? "steam" : "lan"},
         {"multiplayer", "address", s.multiplayerAddress},

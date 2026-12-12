@@ -209,7 +209,7 @@ RTX 3070 laptop; menus and the hideout run far higher.
   display (frame rate limit, resolution, FPS counter, HDR), graphics (ambient occlusion,
   sharpening, anti-aliasing, depth of field), color (presets, exposure, white balance,
   contrast, saturation, vibrance, atmospheric haze; the 3D scene only, previewed live),
-  audio volume, controls (controller and keyboard remapping,
+  audio (volume, speakers: auto, stereo or 5.1), controls (controller and keyboard remapping,
   mouse), unlocking all missions in your save, cheats, mods, extras and updates. A controller
   works it too: LB/RB switch sections, A selects, B goes back.
 - **Main menu > Options > Recomp Settings**: the same settings inside the game's own Options
