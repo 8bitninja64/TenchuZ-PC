@@ -713,6 +713,14 @@ public class LauncherActivity extends Activity {
         int opacity = Launch.touchOpacity(this);
         choices(touchCard, "Visibility", opacityNames, opacity < 45 ? 0 : opacity < 68 ? 1 : 2,
                 i -> setIni("input", "touch_opacity", opacityValues[i]));
+        TouchLayout layout = TouchLayout.load(this);
+        holdToggle(touchCard, layout, "Tap to hold: RB", "Tap RB once to stay crouched and again to stand up.",
+                TouchControls.RB);
+        holdToggle(touchCard, layout, "Tap to hold: RT", "Tap RT once to stay locked on and again to let go.",
+                TouchControls.RT);
+        addButton(touchCard, button("Edit touch layout", 0xFF1F3340, TEXT,
+                v -> startActivity(new Intent(this, TouchLayoutActivity.class))));
+        note(touchCard, "Move, resize or hide each button, and choose which ones stay held after a tap.", DIM);
 
         IniFile ini = Launch.ini(this);
         LinearLayout feel = card();
@@ -721,6 +729,14 @@ public class LauncherActivity extends Activity {
         String[] rumbleValues = {"0", "50", "100"};
         choices(feel, null, rumbleNames, indexOf(rumbleValues, ini.get("input", "rumble", "100"), 2),
                 i -> setIni("input", "rumble", rumbleValues[i]));
+    }
+
+    private void holdToggle(LinearLayout parent, TouchLayout layout, String title, String detail, int bits) {
+        toggle(parent, title, detail, layout.get(bits).hold, i -> {
+            layout.get(bits).hold = i == 1;
+            layout.save(this);
+            show(tab);
+        });
     }
 
     // ---- Drivers ---------------------------------------------------------------------------
@@ -781,6 +797,16 @@ public class LauncherActivity extends Activity {
         addButton(choice, button("Import driver (.zip / .so)", 0xFF1F3340, TEXT, v -> pick(PICK_DRIVER, "*/*")));
         note(choice, "AdrenoTools driver packages (.zip) as published for emulators, or a driver .so. "
                 + "Custom drivers only work on Adreno GPUs.", DIM);
+
+        LinearLayout safe = card();
+        heading(safe, "Black or flickering picture", null);
+        toggle(safe, "Turnip compatibility mode", "For Adreno phones where the game plays but the screen is black or "
+                + "flickers. Turnip (bundled or imported) then draws the simplest way, without its speed tricks. Slower; "
+                + "please tell us on GitHub whether it helped.",
+                Launch.prefs(this).getBoolean(Launch.TURNIP_SAFE, false), i -> {
+                    Launch.prefs(this).edit().putBoolean(Launch.TURNIP_SAFE, i == 1).apply();
+                    show(tab);
+                });
 
         LinearLayout present = card();
         heading(present, "Presentation", null);

@@ -933,6 +933,21 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   mastering voice whatever the device says (Windows folds it down or virtualizes it); refused = device layout.
   Linux: auto and 5.1 both send six channels (the sound server folds them), stereo is folded here.
 - XAudio2 matrices (TENCHU_TRACE=audioq logs them): 5.1 and a 7.1 device get each channel 1:1 (7.1 side speakers
-  silent); stereo = front + 0.708 center + 0.708 rear, LFE dropped. Linux's stereo uses the same, scaled by 0.41
-  so it cannot clip, so it is quieter than auto.
+  silent); stereo = front + 0.708 center + 0.708 rear, LFE dropped. Linux's and Android's own fold is the same.
+- Android (#22): SDL's AAudio opens the stream with the channels asked for and phones then play only part of six
+  (narrator = center and positioned effects = rear were gone; the game's own Sound Output = Stereo hid it).
+  auto now folds to stereo there; only speakers = 5.1 sends six.
 - Verified by logs and menus only (Windows on a 7.1 device, WSL PulseAudio): not heard on 5.1 speakers.
+
+## Issues round (2026-12-12)
+- Touch layout (#13, #21): TouchLayout.java (launcher pref touch_layout: per button centre fraction, scale 0.6-2,
+  hold, hidden; not in TenchuZ.ini), TouchLayoutActivity (launcher Controls > Edit touch layout; TouchControls in its
+  editing mode), tap-to-hold = TouchControls.latched (cleared when the pad hides). Verified in the emulator: move,
+  resize, hide, RB held until the second tap (TENCHU_TRACE=inputstate line counts; it logs only while pressed).
+- Adreno 7xx black screen (#17/#20/#23): testers saw it with "Copy frames" on too, and Adreno 650 plays with the same
+  Turnip v27, so Turnip probably draws black on a7xx rather than presentation failing. Launcher Drivers > Turnip
+  compatibility mode (pref turnip_safe) sets TU_DEBUG=sysmem,nolrz,noubwc,nocb,noconcurrentresolves,
+  noconcurrentunresolves; logged "[vulkan] Turnip compatibility mode". Untested on a phone; still needed from a
+  tester: "Save test pictures" (N% black).
+- #24 asks for a built-in tenchu_game.so: it is the game's own code translated, never shipped.
+- #25 (white training floor) = #3's picture; fixed in v0.5.1 on paper, version of that report unknown.

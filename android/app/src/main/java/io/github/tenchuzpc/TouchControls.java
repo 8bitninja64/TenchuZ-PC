@@ -19,6 +19,7 @@ import java.util.List;
 // (it centres where the thumb lands), camera = right stick by dragging anywhere free on the right half,
 // A/B/X/Y lower right, d-pad left middle, LT/LB and RB/RT along the top corners, Back / Menu
 // (Back + Start: the recomp's settings menu) / Start top centre, LS/RS stick clicks beside the sticks.
+// The player can move, resize and hide buttons and make them tap-to-hold (TouchLayout, TouchLayoutActivity).
 // A finger may slide from button to button (face buttons, d-pad); sticks keep the finger that grabbed them.
 public final class TouchControls extends View {
     static volatile TenchuActivity owner;
@@ -45,6 +46,8 @@ public final class TouchControls extends View {
         final boolean round;
         final boolean slide;  // a finger sliding onto it presses it
         final RectF box = new RectF();
+        final RectF home = new RectF();  // the standard place
+        TouchLayout.Entry custom = new TouchLayout.Entry();
 
         Button(String label, int bits, int color, boolean round, boolean slide) {
             this.label = label;
@@ -71,10 +74,23 @@ public final class TouchControls extends View {
     private float unit = 1, stickRadius = 1;
     private int opacity = 140;  // 0-255
     private boolean shown = true;
+    private int latched;  // tap-to-hold buttons currently held
+    private TouchLayout layout;
+    // Layout editor: touches select and move buttons, nothing reaches the game.
+    private final boolean editing;
+    private Button selected;
+    private float grabX, grabY;
+    private Runnable selectionListener;
     private int lastButtons = -1, lastLx, lastLy, lastRx, lastRy;
 
     public TouchControls(Context context) {
+        this(context, false);
+    }
+
+    TouchControls(Context context, boolean editing) {
         super(context);
+        this.editing = editing;
+        layout = TouchLayout.load(context);
         buttons.add(new Button("A", A, 0xFF3FA34D, true, true));
         buttons.add(new Button("B", B, 0xFFD23B3B, true, true));
         buttons.add(new Button("X", X, 0xFF3B6FD2, true, true));
@@ -152,10 +168,85 @@ public final class TouchControls extends View {
         find("Start").box.set(cx + 11 * u, 3 * u, cx + 30 * u, 12 * u);
         circle(find("LS").box, 50 * u, h - 12 * u, 5.5f * u);
         circle(find("RS").box, w - 50 * u, h - 12 * u, 5.5f * u);
+        for (Button b : buttons) b.home.set(b.box);
+        applyLayout();
         resetStick(move);
         resetStick(look);
         text.setTextSize(4.2f * u);
         line.setStrokeWidth(0.6f * u);
+    }
+
+    private void applyLayout() {
+        for (Button b : buttons) {
+            b.custom = layout.get(b.bits);
+            float halfW = b.home.width() / 2 * b.custom.scale, halfH = b.home.height() / 2 * b.custom.scale;
+            float x = b.custom.x < 0 ? b.home.centerX() : b.custom.x * getWidth();
+            float y = b.custom.y < 0 ? b.home.centerY() : b.custom.y * getHeight();
+            x = Math.max(halfW, Math.min(getWidth() - halfW, x));
+            y = Math.max(halfH, Math.min(getHeight() - halfH, y));
+            b.box.set(x - halfW, y - halfH, x + halfW, y + halfH);
+        }
+        invalidate();
+    }
+
+    // ---- Layout editor (TouchLayoutActivity) ----
+    void setSelectionListener(Runnable listener) {
+        selectionListener = listener;
+    }
+
+    String selectedLabel() {
+        return selected == null ? null : selected.label;
+    }
+
+    TouchLayout.Entry selectedEntry() {
+        return selected == null ? null : selected.custom;
+    }
+
+    // The menu button always stays: without a controller it is the only way to the recomp's settings.
+    boolean selectedIsMenu() {
+        return selected != null && selected.bits == (BACK | START);
+    }
+
+    void layoutChanged() {
+        layout.save(getContext());
+        applyLayout();
+    }
+
+    void resetLayout() {
+        layout.clear();
+        selected = null;
+        layoutChanged();
+        if (selectionListener != null) selectionListener.run();
+    }
+
+    private boolean editTouch(MotionEvent event) {
+        float x = event.getX(), y = event.getY();
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                selected = hit(x, y, false);
+                if (selected != null) {
+                    grabX = x - selected.box.centerX();
+                    grabY = y - selected.box.centerY();
+                }
+                if (selectionListener != null) selectionListener.run();
+                break;
+            case MotionEvent.ACTION_MOVE:
+                // A tap that trembles a little only selects.
+                if (selected == null || Math.hypot(x - grabX - selected.box.centerX(), y - grabY - selected.box.centerY()) < unit)
+                    break;
+                selected.custom.x = Math.max(0, Math.min(1, (x - grabX) / getWidth()));
+                selected.custom.y = Math.max(0, Math.min(1, (y - grabY) / getHeight()));
+                applyLayout();
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                layoutChanged();
+                break;
+            default:
+                break;
+        }
+        invalidate();
+        return true;
     }
 
     private void resetStick(Stick s) {
@@ -169,6 +260,7 @@ public final class TouchControls extends View {
         float slop = 1.5f * unit;
         for (Button b : buttons) {
             if (slideOnly && !b.slide) continue;
+            if (b.custom.hidden && !editing) continue;
             if (x >= b.box.left - slop && x <= b.box.right + slop && y >= b.box.top - slop && y <= b.box.bottom + slop)
                 return b;
         }
@@ -187,6 +279,7 @@ public final class TouchControls extends View {
 
     private void release() {
         java.util.Arrays.fill(pointerBits, 0);
+        latched = 0;
         resetStick(move);
         resetStick(look);
     }
@@ -194,6 +287,7 @@ public final class TouchControls extends View {
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         if (!shown) return false;
+        if (editing) return editTouch(event);
         int action = event.getActionMasked();
         int index = event.getActionIndex();
         int before = pressedBits();
@@ -227,7 +321,8 @@ public final class TouchControls extends View {
         if (pointer < 0 || pointer >= pointerBits.length) return;
         Button b = hit(x, y, false);
         if (b != null) {
-            pointerBits[pointer] = b.bits;
+            if (b.custom.hold) latched ^= b.bits;  // held until the next tap
+            else pointerBits[pointer] = b.bits;
             return;
         }
         Stick s = x < getWidth() / 2f ? move : look;
@@ -258,12 +353,13 @@ public final class TouchControls extends View {
     }
 
     private int pressedBits() {
-        int bits = 0;
+        int bits = latched;
         for (int b : pointerBits) bits |= b;
         return bits;
     }
 
     private void send() {
+        if (editing) return;
         int bits = shown ? pressedBits() : 0;
         int lx = shown ? move.x : 0, ly = shown ? move.y : 0, rx = shown ? look.x : 0, ry = shown ? look.y : 0;
         if (bits == lastButtons && lx == lastLx && ly == lastLy && rx == lastRx && ry == lastRy) return;
@@ -295,9 +391,11 @@ public final class TouchControls extends View {
         if (!shown) return;
         int pressed = pressedBits();
         for (Button b : buttons) {
-            boolean on = (pressed & b.bits) == b.bits;
-            fill.setColor(alpha(b.color, on ? Math.min(255, opacity + 90) : opacity / 2));
-            line.setColor(alpha(0xFFFFFF, on ? 230 : opacity));
+            if (b.custom.hidden && !editing) continue;
+            boolean on = editing ? b == selected : (pressed & b.bits) == b.bits;
+            int strength = b.custom.hidden ? opacity / 3 : opacity;
+            fill.setColor(alpha(b.color, on ? Math.min(255, strength + 90) : strength / 2));
+            line.setColor(alpha(0xFFFFFF, on ? 230 : strength));
             if (b.round) {
                 canvas.drawCircle(b.box.centerX(), b.box.centerY(), b.box.width() / 2, fill);
                 canvas.drawCircle(b.box.centerX(), b.box.centerY(), b.box.width() / 2, line);
@@ -306,8 +404,14 @@ public final class TouchControls extends View {
                 canvas.drawRoundRect(b.box, r, r, fill);
                 canvas.drawRoundRect(b.box, r, r, line);
             }
-            text.setColor(alpha(0xFFFFFF, on ? 255 : Math.min(255, opacity + 60)));
+            text.setColor(alpha(0xFFFFFF, on ? 255 : Math.min(255, strength + 60)));
+            text.setTextSize(4.2f * unit * b.custom.scale);
             canvas.drawText(b.label, b.box.centerX(), b.box.centerY() - (text.descent() + text.ascent()) / 2, text);
+            // A bar under the letters marks tap-to-hold.
+            if (b.custom.hold) {
+                float bar = 2.5f * unit * b.custom.scale, y = b.box.centerY() + 3.2f * unit * b.custom.scale;
+                canvas.drawLine(b.box.centerX() - bar, y, b.box.centerX() + bar, y, line);
+            }
         }
         drawStick(canvas, move, true);
         drawStick(canvas, look, false);

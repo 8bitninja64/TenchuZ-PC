@@ -167,6 +167,11 @@ struct Output {
         }
         // Six channels: the sound server plays them as they are or folds them down to the device.
         streamChannels = host::settings().speakers == 1 ? 2 : kChannels;
+#ifdef __ANDROID__
+        // Phones take a six-channel stream but play only part of it: the narrator (center) and the
+        // positioned effects (rear) were missing (#22). Fold it here unless 5.1 is chosen.
+        if (host::settings().speakers != 2) streamChannels = 2;
+#endif
         const SDL_AudioSpec spec{SDL_AUDIO_F32, int(streamChannels), int(kRate)};
         // The sound server opens whatever is asked for and folds it down itself: the device's own
         // format says how many speakers there are, and only while it is not open.
@@ -249,13 +254,13 @@ struct Output {
         if (streamChannels == kChannels) {
             SDL_PutAudioStreamData(stream, buffer.data(), int(sizeof(buffer)));
         } else {
-            // ITU fold-down (center and rears at -3 dB), scaled so that full scale cannot clip.
-            constexpr float kSide = 0.7071f, kScale = 1.0f / (1.0f + 2 * kSide);
+            // ITU fold-down, as XAudio2 does it: center and rears at -3 dB, no subwoofer.
+            constexpr float kSide = 0.7071f;
             std::array<float, kFrameSamples * 2> stereo;
             for (uint32_t i = 0; i < kFrameSamples; ++i) {
                 const float* s = &buffer[i * kChannels];
-                stereo[i * 2] = (s[0] + kSide * (s[2] + s[4])) * kScale;
-                stereo[i * 2 + 1] = (s[1] + kSide * (s[2] + s[5])) * kScale;
+                stereo[i * 2] = std::clamp(s[0] + kSide * (s[2] + s[4]), -1.0f, 1.0f);
+                stereo[i * 2 + 1] = std::clamp(s[1] + kSide * (s[2] + s[5]), -1.0f, 1.0f);
             }
             SDL_PutAudioStreamData(stream, stereo.data(), int(sizeof(stereo)));
         }

@@ -32,6 +32,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".TouchLayoutActivity"
+            android:label="Touch layout"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+            android:screenOrientation="sensorLandscape"
+            android:exported="false" />
         <activity android:name=".TenchuActivity"
             android:label="Tenchu Z Recomp"
             android:alwaysRetainTaskState="true"
