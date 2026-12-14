@@ -951,3 +951,18 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   tester: "Save test pictures" (N% black).
 - #24 asks for a built-in tenchu_game.so: it is the game's own code translated, never shipped.
 - #25 (white training floor) = #3's picture; fixed in v0.5.1 on paper, version of that report unknown.
+
+## Adreno 7xx black screen: 128 MB buffer limit (2026-12-14, #13/#17/#20/#23/#24)
+- Tester pictures (Adreno 725 and 740, v0.5.2) were 100% black with Turnip compatibility mode and Copy frames on:
+  the frame itself is drawn black, with no errors logged. Not presentation, not the TU_DEBUG switches.
+- Likely cause: the guest memory mirror was one 512 MB raw buffer (vertex data, VS t1), but Turnip's
+  maxStorageBufferRange is 128 MB ("also a hw limit on later gens", tu_common.h). a650 also gets a 32-bit descriptor
+  (2^27 elements, just fits), a7xx only a 16-bit one (has_isam_v; 2^28), so its reads return 0. Never bind more than
+  128 MB through one view on Android.
+- Fix: mirrorWindowed (Android; TENCHU_MIRROR_WINDOWS=1|0 elsewhere): two 256 MB buffers, 128 MB views 64 MB apart,
+  one window per draw (MirrorSpan); what does not fit goes through the ring. Shaders unchanged. Windows' D3D11
+  refuses (E_INVALIDARG) partial raw views of a 512 MB buffer, hence the split.
+- TENCHU_TRACE=deadmirror makes mirror reads return 0: title and menus 100% black, missions only the fog color, as
+  the testers describe. Window mode on Windows matches the normal picture (animation only differs, same fps); the
+  emulator draws title, menus and hideout with it. NOT yet confirmed on an Adreno 7xx phone.
+- TENCHU_TRACE=d3ddebug needs Windows' Graphics Tools; without them it shows the "no graphics driver" box.

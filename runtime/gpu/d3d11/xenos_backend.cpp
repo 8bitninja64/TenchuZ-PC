@@ -269,7 +269,39 @@ struct XenosBackend::Impl {
     // are marked hot for a while and their streams are copied into the ring per draw
     // instead. TENCHU_TRACE=nomirror uses the ring for everything.
     ID3D11Buffer* mirror = nullptr;
-    ID3D11ShaderResourceView* mirrorView = nullptr;
+    // Adreno 7xx reads at most 128 MB through one storage buffer (Turnip's maxStorageBufferRange,
+    // a hardware limit there): a view of all 512 MB returned nothing and every picture stayed
+    // black (issues #13, #20, #23). With mirrorWindowed the mirror is two 256 MB buffers (Windows'
+    // D3D11 refuses partial views of a 512 MB one) and each draw binds one of six 128 MB windows,
+    // 64 MB apart within a buffer; streams outside the draw's window go through the ring.
+    // Used on Android; TENCHU_MIRROR_WINDOWS=1|0 overrides.
+    static constexpr uint32_t kMirrorWindowSize = 128u << 20, kMirrorWindowStep = 64u << 20;
+    static constexpr uint32_t kMirrorSplitSize = 256u << 20;
+    static constexpr uint32_t kMirrorWindows = Memory::kPhysicalSize / kMirrorWindowStep;
+    ID3D11Buffer* mirrorUpper = nullptr;  // windowed: physical memory from 256 MB; `mirror` holds the rest
+    ID3D11ShaderResourceView* mirrorViews[kMirrorWindows] = {};  // by window start / step (3 and 7 unused)
+    bool mirrorWindowed = false;
+    uint32_t windowMisses = 0;  // streams and direct draws that did not fit one window
+    void noteWindowMiss() {
+        if (++windowMisses == 1 || windowMisses % 100000 == 0)
+            logf("[d3d11] guest memory mirror: %u draws or streams outside one window, copied instead", windowMisses);
+    }
+
+    // The physical ranges one draw reads from the mirror, and the window that holds them.
+    struct MirrorSpan {
+        uint32_t low = ~0u, high = 0;
+        uint32_t window() const {
+            if (low == ~0u) return 0;
+            const uint32_t step = low / kMirrorWindowStep;
+            return step % 4 == 3 ? step - 1 : step;  // a buffer's last window starts 128 MB before its end
+        }
+        bool add(uint32_t physical, uint32_t size) {
+            MirrorSpan grown{(std::min)(low, physical), (std::max)(high, physical + size)};
+            if (grown.high - grown.window() * kMirrorWindowStep > kMirrorWindowSize) return false;
+            *this = grown;
+            return true;
+        }
+    };
     std::vector<uint8_t> pageUploads;      // re-uploads in the current window
     std::vector<uint8_t> pageSeen;         // uploaded at least once
     std::vector<uint64_t> pageHotUntil;    // frame number
@@ -280,23 +312,40 @@ struct XenosBackend::Impl {
     void createMirror() {
         if (traceEnabled("nomirror")) return;
         D3D11_BUFFER_DESC desc{};
-        desc.ByteWidth = Memory::kPhysicalSize;
+        char value[8]{};
+        if (GetEnvironmentVariableA("TENCHU_MIRROR_WINDOWS", value, sizeof(value))) mirrorWindowed = value[0] == '1';
+#ifdef __ANDROID__
+        else mirrorWindowed = true;
+#endif
+        desc.ByteWidth = mirrorWindowed ? kMirrorSplitSize : Memory::kPhysicalSize;
         desc.Usage = D3D11_USAGE_DEFAULT;
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
         desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
-        if (FAILED(device->CreateBuffer(&desc, nullptr, &mirror))) {
+        if (FAILED(device->CreateBuffer(&desc, nullptr, &mirror)) ||
+            (mirrorWindowed && FAILED(device->CreateBuffer(&desc, nullptr, &mirrorUpper)))) {
+            release(mirror);
             logf("[d3d11] no guest memory mirror (512 MB buffer refused); vertex data goes through the ring");
             return;
         }
         D3D11_SHADER_RESOURCE_VIEW_DESC view{};
         view.Format = DXGI_FORMAT_R32_TYPELESS;
         view.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
-        view.BufferEx.NumElements = Memory::kPhysicalSize / 4;
+        view.BufferEx.NumElements = (mirrorWindowed ? kMirrorWindowSize : Memory::kPhysicalSize) / 4;
         view.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
-        if (FAILED(device->CreateShaderResourceView(mirror, &view, &mirrorView))) {
-            release(mirror);
-            return;
+        for (uint32_t i = 0; i < (mirrorWindowed ? kMirrorWindows : 1u); ++i) {
+            if (i % 4 == 3) continue;
+            view.BufferEx.FirstElement = i % 4 * (kMirrorWindowStep / 4);
+            if (const HRESULT result = device->CreateShaderResourceView(i < 4 ? mirror : mirrorUpper, &view, &mirrorViews[i]);
+                FAILED(result)) {
+                logf("[d3d11] no view %u of the guest memory mirror (0x%08X); vertex data goes through the ring", i,
+                     unsigned(result));
+                for (auto*& created : mirrorViews) release(created);
+                release(mirrorUpper);
+                release(mirror);
+                return;
+            }
         }
+        if (mirrorWindowed) logf("[d3d11] guest memory mirror: 128 MB windows");
         pageUploads.assign(Memory::kPhysicalPages, 0);
         pageSeen.assign(Memory::kPhysicalPages, 0);
         pageHotUntil.assign(Memory::kPhysicalPages, 0);
@@ -329,8 +378,16 @@ struct XenosBackend::Impl {
             if (!run) continue;
             const uint32_t runFirst = page - run;
             memory->watchPages(Memory::kWatchMirror, runFirst, run);  // before copying: later writes fault
-            const D3D11_BOX box{runFirst * 0x1000u, 0, 0, page * 0x1000u, 1, 1};
-            context->UpdateSubresource(mirror, 0, &box, memory->host(Memory::fromPhysical(runFirst * 0x1000u)), 0, 0);
+            constexpr uint32_t kSplitPage = kMirrorSplitSize >> 12;
+            for (uint32_t from = runFirst; from < page;) {
+                const bool upper = mirrorWindowed && from >= kSplitPage;
+                const uint32_t to = mirrorWindowed && !upper ? (std::min)(page, kSplitPage) : page;
+                const uint32_t origin = upper ? kSplitPage : 0;
+                const D3D11_BOX box{(from - origin) * 0x1000u, 0, 0, (to - origin) * 0x1000u, 1, 1};
+                context->UpdateSubresource(upper ? mirrorUpper : mirror, 0, &box,
+                                           memory->host(Memory::fromPhysical(from * 0x1000u)), 0, 0);
+                from = to;
+            }
             mirroredBytes += uint64_t(run) * 0x1000;
             for (uint32_t p = runFirst; p < page; ++p) {
                 if (pageSeen[p] && pageUploads[p] < 255) ++pageUploads[p];
@@ -1433,6 +1490,7 @@ struct XenosBackend::Impl {
         ID3D11GeometryShader* geometry = nullptr;
         ID3D11PixelShader* pixel = nullptr;
         bool texturesValid = false;  // D3D unbinds views that alias new render targets
+        uint32_t mirrorWindow = 0;   // the mirror view in the vertex shader's t1
         ID3D11ShaderResourceView* vertexViews[16]{};
         ID3D11SamplerState* vertexSamplers[16]{};
         ID3D11ShaderResourceView* pixelViews[16]{};
@@ -1502,12 +1560,26 @@ struct XenosBackend::Impl {
         static const bool noDirect = traceEnabled("nodirect");
         bool direct = mirror && !noDirect && (primitive <= 4 || primitive == 8) && primitive >= 1 &&
                       (indexSource == 2 || (indexSource == 0 && !(request.indexBase & 3)));
+        MirrorSpan span;
+        if (direct && mirrorWindowed) {
+            bool fits = true;
+            for (size_t slot = 0; fits && slot < streamCount; ++slot) {
+                const uint32_t base = reg::SHADER_CONSTANT_FETCH_00_0 + bindings[slot] * 2;
+                fits = span.add(reg(base) & 0x1FFFFFFC, (std::max)(((reg(base + 1) >> 2) & 0xFFFFFF) * 4, 16u));
+            }
+            if (fits && indexSource == 0) fits = span.add(request.indexBase & 0x1FFFFFFF, count * (wideIndices ? 4 : 2));
+            if (!fits) {
+                direct = false;
+                noteWindowMiss();
+            }
+        }
         for (size_t slot = 0; direct && slot < streamCount; ++slot) {
             const uint32_t base = reg::SHADER_CONSTANT_FETCH_00_0 + bindings[slot] * 2;
             const uint32_t size = (std::max)(((reg(base + 1) >> 2) & 0xFFFFFF) * 4, 16u);
             direct = mirrorRange(reg(base) & 0x1FFFFFFC, size);
         }
         if (direct && indexSource == 0) direct = mirrorRange(request.indexBase & 0x1FFFFFFF, count * (wideIndices ? 4 : 2));
+        if (!direct) span = {};
         if (findWriter && vsHash == findWriter && !bindings.empty()) {
             const uint32_t base = reg::SHADER_CONSTANT_FETCH_00_0 + bindings[0] * 2;
             const uint32_t address = reg(base) & 0x1FFFFFFC, size = ((reg(base + 1) >> 2) & 0xFFFFFF) * 4;
@@ -1595,9 +1667,10 @@ struct XenosBackend::Impl {
             for (size_t slot = 0; slot < streamCount; ++slot) {
                 const uint32_t base = reg::SHADER_CONSTANT_FETCH_00_0 + bindings[slot] * 2;
                 shared.vertexEndian[slot] = (reg(base + 1) & 3) | 4;
-                shared.vertexBase[slot] = reg(base) & 0x1FFFFFFC;
+                shared.vertexBase[slot] = (reg(base) & 0x1FFFFFFC) - span.window() * kMirrorWindowStep;
             }
-            shared.draw[0] = indexSource == 2 ? ~0u : request.indexBase & 0x1FFFFFFF;
+            shared.draw[0] = indexSource == 2 ? ~0u
+                                              : (request.indexBase & 0x1FFFFFFF) - span.window() * kMirrorWindowStep;
             shared.draw[1] = reg(reg::VGT_INDX_OFFSET);
             shared.draw[2] = indexSource == 2 ? 0 : 1 | (wideIndices ? 2 : 0) | (request.indexEndian & 3) << 2;
         } else {
@@ -1633,7 +1706,12 @@ struct XenosBackend::Impl {
                 if (start >= end) start = end = 0;  // out of range: the draw reads nothing valid
             }
             streams[slot] = {address, uint32_t(start), (std::max)(uint32_t(end - start), 16u), false};
-            streams[slot].mirrored = mirrorRange((address & 0x1FFFFFFF) + uint32_t(start), streams[slot].length);
+            const uint32_t physical = (address & 0x1FFFFFFF) + uint32_t(start);
+            streams[slot].mirrored = mirrorRange(physical, streams[slot].length);
+            if (streams[slot].mirrored && mirrorWindowed && !span.add(physical, streams[slot].length)) {
+                streams[slot].mirrored = false;
+                noteWindowMiss();
+            }
             if (streams[slot].mirrored) shared.vertexEndian[slot] |= 4;  // read from the mirror
             else total += (uint64_t(streams[slot].length) + 15) & ~15ull;
         }
@@ -1642,7 +1720,7 @@ struct XenosBackend::Impl {
         for (size_t slot = 0; slot < streamCount; ++slot) {
             const auto& stream = streams[slot];
             if (stream.mirrored) {
-                shared.vertexBase[slot] = stream.address & 0x1FFFFFFF;
+                shared.vertexBase[slot] = (stream.address & 0x1FFFFFFF) - span.window() * kMirrorWindowStep;
                 continue;
             }
             const uint32_t offset = upload(memory->host(Memory::fromPhysical(stream.address + stream.start)), stream.length);
@@ -1847,9 +1925,12 @@ struct XenosBackend::Impl {
             context->VSSetShader(vs->vertex, nullptr, 0);
             bound.vertex = vs->vertex;
         }
-        if (!bound.texturesValid) {
-            ID3D11ShaderResourceView* vertexData[2] = {ringView, mirrorView};
-            context->VSSetShaderResources(0, mirrorView ? 2 : 1, vertexData);
+        if (const uint32_t window = span.window(); !bound.texturesValid || window != bound.mirrorWindow) {
+            // TENCHU_TRACE=deadmirror: reads of the mirror return 0, as on Adreno 7xx without windows.
+            static const bool deadMirror = traceEnabled("deadmirror");
+            ID3D11ShaderResourceView* vertexData[2] = {ringView, deadMirror ? nullptr : mirrorViews[window]};
+            context->VSSetShaderResources(0, mirror ? 2 : 1, vertexData);
+            bound.mirrorWindow = window;
         }
         if (vertexViewCount &&
             (std::memcmp(vertexViews, bound.vertexViews, vertexViewCount * sizeof(vertexViews[0])) != 0 ||
