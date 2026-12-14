@@ -1,11 +1,14 @@
-v0.5.3-beta.1: a test build for the black screen on Adreno 7xx Android phones and handhelds. On Windows and Linux nothing changes since v0.5.2.
+v0.5.3: the black screen on Adreno 7xx Android phones is fixed.
 
 Android
-- Black or flickering screen on Adreno 7xx (#20, #23): the game handed its 3D data to the GPU as one 512 MB block, but the Turnip driver allows 128 MB, which it describes as a hardware limit on newer chips. The GPU most likely read nothing back, so every picture came out black. The game now reads that data in 128 MB pieces.
-- This is not yet confirmed on a real Adreno 7xx device: please tell us in #20 or #23 whether you get a picture, with your phone model.
-- Turn Drivers > Turnip compatibility mode off for this test: it did not help, and it slows the game down.
-- If the screen is still black, turn on More > Save test pictures, play for about a minute and post the result of Share TenchuZ.log.
+- Black or flickering screen on Adreno 7xx (#20, #23): fixed. Testers with Adreno 725 and 740 phones now get a picture. The game handed its 3D data to the GPU as one 512 MB block, more than these GPUs can read at once; it now uses smaller pieces. Thank you to everyone who sent logs and test pictures.
+- If you turned on Drivers > Copy frames to the screen while looking for a fix, turn it off again: it costs speed.
+- New: Controls > Fixed left stick keeps the on-screen left stick in one place instead of starting wherever your thumb lands (#23). Off by default.
+- Removed: Turnip compatibility mode. It did not help with the black screen and it slowed the game down. If you had it on, it no longer has any effect.
+- Known: some larger maps can still run below 60 fps on phones. A lower Resolution and Anti-aliasing Off on the app's Graphics page should help.
 
-Updating: install the APK over the previous one. Do not uninstall first: that can delete your saves and the files in the app's folder. The tenchu_game.so you already have keeps working.
+Windows and Linux: no changes since v0.5.2.
+
+Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not change in this release, so nothing is prepared again on the first start. On Android, install the APK over the previous one and do not uninstall first: that can delete your saves. The tenchu_game.so you already have keeps working. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
 
 No game data is included.

@@ -190,7 +190,7 @@ PFN_vkGetInstanceProcAddr openTurnip() {
     if (libraries.empty()) return nullptr;
     std::string driverDirectory = libraries, driverName = "libvulkan_freedreno.so";
     if (const char* debug = std::getenv("TU_DEBUG"); debug && *debug)
-        std::fprintf(stderr, "[vulkan] Turnip compatibility mode: %s\n", debug);
+        std::fprintf(stderr, "[vulkan] TU_DEBUG=%s\n", debug);
     if (const char* custom = std::getenv("TENCHU_TURNIP_LIBRARY"); custom && *custom) {
         const std::string path = custom;
         const size_t slash = path.rfind('/');

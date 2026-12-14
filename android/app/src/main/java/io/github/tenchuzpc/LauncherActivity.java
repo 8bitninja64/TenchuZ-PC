@@ -698,8 +698,8 @@ public class LauncherActivity extends Activity {
         note(pads, "Back + Start opens the game's menu: Controls there remaps every button.", DIM);
 
         LinearLayout touchCard = card();
-        heading(touchCard, "Touch controls", "An on-screen pad over the game: left stick (it starts where your thumb "
-                + "lands), drag on the right half to move the camera, A/B/X/Y, d-pad, LT/LB/RB/RT, LS/RS, Back, "
+        heading(touchCard, "Touch controls", "An on-screen pad over the game: left stick, drag on the right "
+                + "half to move the camera, A/B/X/Y, d-pad, LT/LB/RB/RT, LS/RS, Back, "
                 + "Start, and Menu (Back + Start: the recomp's settings).");
         String[] touchNames = {"Auto", "On", "Off"};
         String[] touchValues = {"auto", "on", "off"};
@@ -713,6 +713,11 @@ public class LauncherActivity extends Activity {
         int opacity = Launch.touchOpacity(this);
         choices(touchCard, "Visibility", opacityNames, opacity < 45 ? 0 : opacity < 68 ? 1 : 2,
                 i -> setIni("input", "touch_opacity", opacityValues[i]));
+        toggle(touchCard, "Fixed left stick", "The left stick stays in one place. Off: it starts wherever your thumb "
+                + "lands on the left side.", Launch.prefs(this).getBoolean(Launch.FIXED_STICK, false), i -> {
+                    Launch.prefs(this).edit().putBoolean(Launch.FIXED_STICK, i == 1).apply();
+                    show(tab);
+                });
         TouchLayout layout = TouchLayout.load(this);
         holdToggle(touchCard, layout, "Tap to hold: RB", "Tap RB once to stay crouched and again to stand up.",
                 TouchControls.RB);
@@ -797,16 +802,6 @@ public class LauncherActivity extends Activity {
         addButton(choice, button("Import driver (.zip / .so)", 0xFF1F3340, TEXT, v -> pick(PICK_DRIVER, "*/*")));
         note(choice, "AdrenoTools driver packages (.zip) as published for emulators, or a driver .so. "
                 + "Custom drivers only work on Adreno GPUs.", DIM);
-
-        LinearLayout safe = card();
-        heading(safe, "Black or flickering picture", null);
-        toggle(safe, "Turnip compatibility mode", "For Adreno phones where the game plays but the screen is black or "
-                + "flickers. Turnip (bundled or imported) then draws the simplest way, without its speed tricks. Slower; "
-                + "please tell us on GitHub whether it helped.",
-                Launch.prefs(this).getBoolean(Launch.TURNIP_SAFE, false), i -> {
-                    Launch.prefs(this).edit().putBoolean(Launch.TURNIP_SAFE, i == 1).apply();
-                    show(tab);
-                });
 
         LinearLayout present = card();
         heading(present, "Presentation", null);

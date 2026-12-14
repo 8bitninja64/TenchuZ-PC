@@ -36,6 +36,9 @@ Input / Save / Performance / Crashes. Y = seen, N = failed, ? = not tested, - = 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Adreno 740 | ? | Turnip 26.3.1 (bundled), Turnip v30 (imported) | v0.4.7 / 231b18f | Y | Y | Y | - | - | - | **N** (black) | Y | ? | ? | ? | none seen | #13 rdblac |
 | Poco F5 (Adreno 725) | 15 | Turnip 26.3.1 (bundled) | v0.4.8 | Y | Y | Y | - | - | - | **N** (black) | Y, underruns | ? | ? | ? | none seen | #20 |
+| Adreno 740 | ? | ? | v0.5.3-beta.1 | Y | Y | Y | Y | Y | Y | Y | ? | Y | ? | ? | none reported | #23 rdblac |
+| Poco F5 (Adreno 725) | ? | ? | v0.5.3-beta.1 | Y | Y | Y | Y | Y | Y | Y | ? | ? | ? | 60 fps on closed maps, heavy on some others | none reported | #20 |
+| Adreno 725 | ? | ? | v0.5.3-beta.1 | Y | Y | Y | Y | Y | Y | Y | ? | ? | ? | "running fine" | none reported | #20 Ammaralidj |
 | Poco F5 (Adreno 725) | 15 | Qualcomm 0.615.95 | v0.4.4 | Y | Y | **N** (no Vulkan 1.3) | - | - | - | - | - | - | - | - | - | #17 |
 | Adreno 650 | ? | Turnip 26.3.1 (bundled) | v0.4.7 | Y | Y | **N** (Turnip lacks 8-bit storage) | - | - | - | - | - | - | - | - | - | #13 |
 | Adreno, model not given | ? | Turnip (bundled), others | v0.4.6 to v0.4.7 | Y | ? | **N** (error screen) | - | - | - | - | - | - | - | - | - | #13 ShinyKick11 |
@@ -45,7 +48,7 @@ Input / Save / Performance / Crashes. Y = seen, N = failed, ? = not tested, - = 
 
 | GPU family | Status | Why |
 | --- | --- | --- |
-| Adreno 7xx (725, 730, 740, 750) | **Black screen** with Turnip: the game runs and plays sound. Copy presentation is the fix under test | #13, #20 |
+| Adreno 7xx (725, 730, 740, 750) | **Plays** since v0.5.3-beta.1 (725 and 740 confirmed by three testers; 730 and 750 not reported yet). Black before: one 512 MB buffer over the 128 MB limit | #13, #20, #23 |
 | Adreno 6xx (618 to 690) | **Untested after the fix**: Turnip on 6xx lacks 8-bit storage; android-dev builds no longer require it (only D3D9 uses it), verified in the emulator only | #13, #17 |
 | Adreno, Qualcomm's own driver | Not enough on the phones reported (Vulkan 1.1, or no shaderInt64): the app uses Turnip instead | #17 |
 | Mali (Arm), Xclipse (Samsung), PowerVR | **No reports yet** | — |

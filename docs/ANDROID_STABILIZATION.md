@@ -60,7 +60,8 @@ are covered by the Turnip work and by blocker 3. Nothing is closed without the r
 
 ## 3. The three highest-impact blockers
 
-1. **Black screen on Adreno 7xx with Turnip (#13, #20).** Every phone that gets past the driver check
+1. **Solved in v0.5.3 (2026-12-14): black screen on Adreno 7xx with Turnip (#13, #20, #23).** It was the first
+   hypothesis: one 512 MB buffer over the driver's 128 MB limit, read as zeros. History: every phone that gets past the driver check
    plays with sound but shows nothing, so no Android player can play. The earliest failing operation is
    not yet known: the logs show no error at all. Two hypotheses, each with a test:
    - *DXVK draws black on Turnip.* Test: "Save test pictures" (v0.5.0) reads back the back buffer DXVK

@@ -964,5 +964,10 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   refuses (E_INVALIDARG) partial raw views of a 512 MB buffer, hence the split.
 - TENCHU_TRACE=deadmirror makes mirror reads return 0: title and menus 100% black, missions only the fog color, as
   the testers describe. Window mode on Windows matches the normal picture (animation only differs, same fps); the
-  emulator draws title, menus and hideout with it. NOT yet confirmed on an Adreno 7xx phone.
+  emulator draws title, menus and hideout with it. CONFIRMED on phones with v0.5.3-beta.1 (2026-12-14): Adreno 725 (two
+  testers) and 740 (#20, #23). One reports slowdown on some open maps: not looked into yet.
+- v0.5.3 removed Turnip compatibility mode (pref turnip_safe, TU_DEBUG switches): it never helped and cost speed; an
+  old saved "on" is ignored. Launcher Controls > Fixed left stick (pref fixed_stick, not in TenchuZ.ini): the stick
+  stays at its rest place, takes touches within 1.6 radii and tilts at once. Emulator-checked with inputstate.
+- Testers need a tagged beta (vX.Y.Z-beta.N): CI "dev" APKs have versionCode 1 and cannot install over a release.
 - TENCHU_TRACE=d3ddebug needs Windows' Graphics Tools; without them it shows the "no graphics driver" box.

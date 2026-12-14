@@ -16,7 +16,7 @@ import java.util.List;
 // game through nativeState (app/android_touch.cpp -> host/touch_pad.cpp), where it joins controller 1.
 //
 // Layout (landscape; u = 1% of the screen's short side): a floating left stick in the lower left
-// (it centres where the thumb lands), camera = right stick by dragging anywhere free on the right half,
+// (it centres where the thumb lands, or stays put: Launch.FIXED_STICK), camera = right stick by dragging anywhere free on the right half,
 // A/B/X/Y lower right, d-pad left middle, LT/LB and RB/RT along the top corners, Back / Menu
 // (Back + Start: the recomp's settings menu) / Start top centre, LS/RS stick clicks beside the sticks.
 // The player can move, resize and hide buttons and make them tap-to-hold (TouchLayout, TouchLayoutActivity).
@@ -74,6 +74,7 @@ public final class TouchControls extends View {
     private float unit = 1, stickRadius = 1;
     private int opacity = 140;  // 0-255
     private boolean shown = true;
+    private final boolean fixedStick;  // the left stick stays in its place instead of jumping to the thumb (#23)
     private int latched;  // tap-to-hold buttons currently held
     private TouchLayout layout;
     // Layout editor: touches select and move buttons, nothing reaches the game.
@@ -91,6 +92,7 @@ public final class TouchControls extends View {
         super(context);
         this.editing = editing;
         layout = TouchLayout.load(context);
+        fixedStick = Launch.prefs(context).getBoolean(Launch.FIXED_STICK, false);
         buttons.add(new Button("A", A, 0xFF3FA34D, true, true));
         buttons.add(new Button("B", B, 0xFFD23B3B, true, true));
         buttons.add(new Button("X", X, 0xFF3B6FD2, true, true));
@@ -327,6 +329,13 @@ public final class TouchControls extends View {
         }
         Stick s = x < getWidth() / 2f ? move : look;
         if (s.pointer != -1) return;
+        if (s == move && fixedStick) {
+            // Only a touch on or just around the stick takes it, and it tilts towards the thumb at once.
+            if (Math.hypot(x - s.restX, y - s.restY) > 1.6f * stickRadius) return;
+            s.pointer = pointer;
+            moveStick(s, x, y);
+            return;
+        }
         s.pointer = pointer;
         s.baseX = s.knobX = x;
         s.baseY = s.knobY = y;

@@ -17,8 +17,6 @@ import java.io.File;
 //   TENCHU_VULKAN_DRIVER   auto | system | turnip | lavapipe
 //   TENCHU_TURNIP_LIBRARY  an imported Vulkan driver (.so) to load instead of the bundled Turnip
 //   TENCHU_PRESENT         copy: the game's own swapchain copied into the window (Drivers page), else Android's
-//   TU_DEBUG               Turnip's own switches (Drivers page, compatibility mode): no tiled rendering, no
-//                          early depth (LRZ), no framebuffer compression, no concurrent binning or resolves
 //   TENCHU_SCREENSHOTS     test pictures (More page): user/test_pictures/latest.bmp every 600 frames
 // Files in the app's files folder (Android/data/io.github.tenchuzpc/files) keep working as before.
 final class Launch {
@@ -54,7 +52,7 @@ final class Launch {
     }
     static final String COPY_PRESENT = "copy_present";    // for a black screen: bypass Android's swapchain (#13, #20)
 
-    static final String TURNIP_SAFE = "turnip_safe";      // black or flickering picture on Adreno 7xx (#20, #23)
+    static final String FIXED_STICK = "fixed_stick";      // the on-screen left stick stays in one place (#23)
 
     // Drivers in the APK itself (not imported ones). Turnip ships in the arm64 APK, lavapipe in the x86_64 one.
     static boolean builtInDriver(String key) {
@@ -198,8 +196,6 @@ final class Launch {
             setenv("TENCHU_SCREENSHOTS", dir.getAbsolutePath() + ",600,latest");
         }
         setenv("TENCHU_PRESENT", prefs.getBoolean(COPY_PRESENT, false) ? "copy" : "system");
-        if (prefs.getBoolean(TURNIP_SAFE, false))
-            setenv("TU_DEBUG", "sysmem,nolrz,noubwc,nocb,noconcurrentresolves,noconcurrentunresolves");
         String driver = prefs.getString(DRIVER, "auto");
         if (builtInDriver(driver)) {
             setenv("TENCHU_VULKAN_DRIVER", driver);
