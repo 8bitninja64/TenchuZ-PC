@@ -1,16 +1,11 @@
-v0.5.2: a speakers setting with 5.1 surround, and on Android the missing narrator and sound effects, a touch layout editor and something new to try for black screens.
+v0.5.3-beta.1: a test build for the black screen on Adreno 7xx Android phones and handhelds. On Windows and Linux nothing changes since v0.5.2.
 
-Sound
-- New Speakers setting (Options > Recomp Settings > Audio, or the F1 menu's Audio page): Auto, Stereo or 5.1. It applies at once. The game always mixed its sound in 5.1, and Auto still plays it on whatever your sound device is set to. 5.1 always sends six channels, for virtual surround on headphones. The F1 page shows how many channels are playing.
-- The game leaves the subwoofer channel silent, so a subwoofer only plays if your receiver sends it bass from the other speakers.
-- Not yet listened to on real 5.1 speakers: reports welcome.
+Android
+- Black or flickering screen on Adreno 7xx (#20, #23): the game handed its 3D data to the GPU as one 512 MB block, but the Turnip driver allows 128 MB, which it describes as a hardware limit on newer chips. The GPU most likely read nothing back, so every picture came out black. The game now reads that data in 128 MB pieces.
+- This is not yet confirmed on a real Adreno 7xx device: please tell us in #20 or #23 whether you get a picture, with your phone model.
+- Turn Drivers > Turnip compatibility mode off for this test: it did not help, and it slows the game down.
+- If the screen is still black, turn on More > Save test pictures, play for about a minute and post the result of Share TenchuZ.log.
 
-Android (#13)
-- Missing narrator and sound effects (#22): the game's surround mix is now folded to stereo before it reaches the phone, so you should no longer need to set the game's Sound Output to Stereo. Not yet confirmed on a real phone.
-- Touch layout editor (#21): Controls > Edit touch layout in the app moves, resizes or hides each button.
-- Tap to hold: RB (crouch), RT (lock on) and any other button except Menu can stay held until you tap it again.
-- Black or flickering screen on Adreno 7xx phones (#20, #23): Drivers > Turnip compatibility mode makes the Turnip driver draw in a simpler, slower way. This is an experiment, not a confirmed fix: please tell us whether it helps. If the screen stays black, turn on More > Save test pictures, play for a minute and use Share TenchuZ.log.
-
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not change in this release, so nothing is prepared again on the first start. On Android, install the APK over the previous one (your files folder is kept); the tenchu_game.so you already have keeps working. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
+Updating: install the APK over the previous one. Do not uninstall first: that can delete your saves and the files in the app's folder. The tenchu_game.so you already have keeps working.
 
 No game data is included.
