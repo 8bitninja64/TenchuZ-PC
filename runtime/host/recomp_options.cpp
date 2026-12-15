@@ -270,9 +270,19 @@ std::vector<Category> build() {
     }
     out.push_back(audio);
 
-    Category input{"Controls", "Vibration and mouse.\nButton mapping: F1/Esc > Controls.", {}};
+    Category input{"Controls", "Vibration, prompts, mouse.\nButton mapping: F1/Esc > Controls.", {}};
     input.items.push_back(list<int>("Vibration", "Controller vibration strength.", &Settings::rumble, range(0, 100, 10),
                                     percentOrOff));
+    {
+        // [input] button_prompts: the buttons drawn in the game's hints (gpu/d3d11/button_prompts.cpp).
+        Item prompts;
+        prompts.label = "Button Prompts";
+        prompts.help = "Buttons shown in hints and tutorials.\nAuto: the controller you use.";
+        prompts.choices = {"Auto", "Xbox", "PlayStation", "Nintendo"};
+        prompts.current = [](const Settings& st) { return std::clamp(st.buttonPrompts, 0, 3); };
+        prompts.set = [](Settings& st, int index) { st.buttonPrompts = index; };
+        input.items.push_back(prompts);
+    }
 #ifdef __ANDROID__
     {
         // [input] touch_controls / touch_opacity, shared with the Android launcher's Controls page.

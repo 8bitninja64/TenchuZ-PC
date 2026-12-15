@@ -64,6 +64,7 @@ struct Settings {
     float mouseSensitivity = 1.0f;
     bool invertMouseY = false;
     int rumble = 100;             // controller vibration strength, percent (0 = off)
+    int buttonPrompts = 0;        // 0 auto (the controller in use), 1 Xbox, 2 PlayStation, 3 Nintendo
     // Android's on-screen touch controls (android/.../TouchControls.java, host/touch_pad.h).
     int touchControls = 0;        // 0 auto (hidden once a controller is used), 1 on, 2 off
     int touchOpacity = 55;        // percent, 20-100

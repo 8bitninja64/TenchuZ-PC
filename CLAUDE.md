@@ -980,3 +980,22 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Windows RTX 3070, mission 1 unlimited: ~1040 draws, GPU 2.0 ms against ~5.8 ms frames (CPU-bound); no measurable cost.
 - The #20 tester's log: imported Turnip v27, msaa 2, scale 1, an older tenchu_game.so (4 overrides unused); training
   stage 59-60 fps (lava log frame numbers); only one mirror window miss in 4,200 frames.
+
+## Button prompts (2026-12-15)
+- [input] button_prompts = auto | xbox | playstation | nintendo (Options > Recomp Settings > Controls, F1 > Controls).
+  auto follows the pad last used (gamepad.cpp lastControllerFamily: SDL_GetGamepadType of the pad whose button or
+  stick moved; PS3/4/5 = PlayStation, Switch Pro/Joy-Cons = Nintendo, anything else Xbox; Xbox until a pad is used).
+- gpu/d3d11/button_prompts.*: the game draws its Xbox buttons from textures: an icon sheet (512x512 DXT5, A B Y X /
+  RS LS RT LT / Start Back d-pad guide LB RB; English 524cb490..., Japanese d9bb3025...) and icons baked into its
+  tutorial text pictures (f6c60615...). With another style, every non-cube DXT3/5 upload is decoded and searched:
+  opaque blobs on a transparent background, compared (24x24 RGBA features) with templates learned from the first
+  icon sheet seen (recognized by its green/red/yellow/blue row), face buttons also by hue, Start/Back by the arrow's
+  direction. Results are cached per content hash; found icons are redrawn from vector shapes (no game art stored):
+  face buttons grey with PlayStation symbols, or Nintendo letters by position (south B, east A, west Y, north X);
+  shoulder/trigger/Start/Back labels repainted (L1/R1/L2/R2/options/share, L/R/ZL/ZR/+/-). The texture is then
+  uploaded as RGBA8. Style changes and the first sight of the sheet bump generation(): the cache rebuilds uploads.
+- Xbox style costs nothing (no decode). TENCHU_TRACE=prompts logs every icon found. Checked: all 120 DXT textures of
+  title -> Ninja Training (no false hits), Mode Select hint and training tutorial in game, live switch with control
+  `set input button_prompts <style>`. build/live/prompts/harness (local) redraws dumped DDS files offline.
+  Sticks, d-pad and guide icons are left as they are. Other languages' tutorial pictures and the mission HUD were not
+  checked.

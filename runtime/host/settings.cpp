@@ -191,6 +191,9 @@ mouse_sensitivity = 1.0
 invert_mouse_y = false
 ; Controller vibration strength in percent (0 = off).
 rumble = 100
+; Buttons shown in the game's hints and tutorials: auto (the controller in use), xbox,
+; playstation or nintendo.
+button_prompts = auto
 ; Android only: on-screen touch controls. auto = shown until a controller is used (back on the
 ; next touch), on, off. touch_opacity = how visible they are, in percent (20-100).
 touch_controls = auto
@@ -350,6 +353,8 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             if (key == "mouse_sensitivity") settings.mouseSensitivity = std::stof(value);
             else if (key == "invert_mouse_y") settings.invertMouseY = parseBool(value);
             else if (key == "rumble") settings.rumble = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "button_prompts")
+                settings.buttonPrompts = value == "xbox" ? 1 : value == "playstation" ? 2 : value == "nintendo" ? 3 : 0;
             else if (key == "touch_controls") settings.touchControls = value == "on" ? 1 : value == "off" ? 2 : 0;
             else if (key == "touch_opacity") settings.touchOpacity = std::clamp(std::stoi(value), 20, 100);
         } else if (section == "multiplayer") {
@@ -567,6 +572,7 @@ std::string scaleText(float scale) {
 }
 
 void saveSettings() {
+    static const char* const kButtonPrompts[] = {"auto", "xbox", "playstation", "nintendo"};
     const Settings& s = instance();
     char exposureText[16], hazeColorText[16];
     snprintf(exposureText, sizeof(exposureText), "%.2f", s.exposure);
@@ -621,6 +627,7 @@ void saveSettings() {
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},
         {"input", "rumble", std::to_string(s.rumble)},
+        {"input", "button_prompts", kButtonPrompts[std::clamp(s.buttonPrompts, 0, 3)]},
         {"input", "touch_controls", s.touchControls == 1 ? "on" : s.touchControls == 2 ? "off" : "auto"},
         {"input", "touch_opacity", std::to_string(s.touchOpacity)},
     };

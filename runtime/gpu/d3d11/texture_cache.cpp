@@ -1,5 +1,6 @@
 #include "texture_cache.h"
 #include "texture_replace.h"
+#include "button_prompts.h"
 #include "host/settings.h"
 #include "kernel/kernel.h"
 #include <d3dcompiler.h>
@@ -258,8 +259,9 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     const uint32_t address = fetch.baseAddress() & 0x1FFFFFFF;
     if (!address || guestSize > (64u << 20)) return nullptr;
 
-    // Texture packs reloaded or switched: every upload is rebuilt (with or without replacements).
-    if (const uint32_t generation = texture_replace::generation(); generation != replaceGeneration_) {
+    // Texture packs reloaded or switched, or other button prompts: every upload is rebuilt.
+    if (const uint32_t generation = texture_replace::generation() * 65599u + button_prompts::generation();
+        generation != replaceGeneration_) {
         replaceGeneration_ = generation;
         for (auto& recent : recent_) recent = {};
         for (auto& [entryKey, cached] : entries_) {
@@ -389,6 +391,16 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     desc.MipLevels = 1;
     desc.ArraySize = faces;
     desc.Format = info.dxgi;
+    // PlayStation or Nintendo prompts: Xbox button icons in DXT3/5 pictures are redrawn (RGBA8).
+    std::vector<uint8_t> restyled;
+    if (!cube && !entry.volatileData && (fetch.format() == 19 || fetch.format() == 20) &&
+        button_prompts::style() != button_prompts::Style::Xbox &&
+        button_prompts::restyle(fetch.format(), desc.Width, desc.Height, blocks.data(), blocks.size(),
+                                contentHash(blocks.data(), blocks.size()), restyled)) {
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        upload = restyled.data();
+        rowPitch = desc.Width * 4;
+    }
     desc.SampleDesc.Count = 1;
     desc.Usage = D3D11_USAGE_IMMUTABLE;
     desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;

@@ -51,6 +51,20 @@ struct Gamepads {
     std::once_flag started;
 };
 
+std::atomic<int> g_family{-1};  // ControllerFamily of the pad last used, -1 none yet
+
+ControllerFamily familyOf(SDL_Gamepad* pad) {
+    switch (SDL_GetGamepadType(pad)) {
+    case SDL_GAMEPAD_TYPE_PS3: case SDL_GAMEPAD_TYPE_PS4: case SDL_GAMEPAD_TYPE_PS5:
+        return ControllerFamily::PlayStation;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        return ControllerFamily::Nintendo;
+    default:
+        return ControllerFamily::Xbox;
+    }
+}
+
 Gamepads& gamepads() {
     static Gamepads* instance = new Gamepads;
     return *instance;
@@ -202,6 +216,16 @@ void inputMain() {
                 snapshot[i].connected = true;
                 snapshot[i].raw = read(g.pads[i].handle);
                 snapshot[i].state = remap(snapshot[i].raw);
+                // The pad in use decides the button prompts: a button, or a stick well off centre.
+                const VirtualPad& raw = snapshot[i].raw;
+                bool used = raw.buttons != 0 || raw.leftTrigger > 64 || raw.rightTrigger > 64;
+                for (int16_t axis : raw.thumbs) used |= axis > 16000 || axis < -16000;
+                if (used || g_family.load(std::memory_order_relaxed) < 0) {
+                    const int family = int(familyOf(g.pads[i].handle));
+                    if (g_family.exchange(family) != family && used)
+                        logf("[input] controller %d in use: %s buttons", i + 1,
+                             family == 1 ? "PlayStation" : family == 2 ? "Nintendo" : "Xbox");
+                }
                 if (const char* name = SDL_GetGamepadName(g.pads[i].handle))
                     strncpy_s(snapshot[i].name, name, _TRUNCATE);
             }
@@ -312,6 +336,11 @@ void reloadControllerMapping() {
                 if (found->second == kInputs[i].name) input = i;
         source[control] = uint8_t(input);
     }
+}
+
+ControllerFamily lastControllerFamily() {
+    const int family = g_family.load(std::memory_order_relaxed);
+    return family < 0 ? ControllerFamily::Xbox : ControllerFamily(family);
 }
 
 std::string gamepadName(uint32_t user) {

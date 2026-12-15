@@ -23,6 +23,10 @@ uint32_t controllerInputs(const VirtualPad& raw);
 void reloadControllerMapping();
 // Name of pad `user` ("" when none), for the F1 menu.
 std::string gamepadName(uint32_t user);
+// The kind of controller last used (a button or a stick moved), for the button prompts
+// ([input] button_prompts = auto). Xbox until a pad is used; other makes count as Xbox.
+enum class ControllerFamily { Xbox, PlayStation, Nintendo };
+ControllerFamily lastControllerFamily();
 // Motor speeds 0-65535 (XINPUT_VIBRATION); false when no pad is there.
 bool gamepadRumble(uint32_t user, uint16_t left, uint16_t right);
 
