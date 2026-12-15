@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "perf_log.h"
 #include "host/overlay.h"
 #include "kernel/kernel.h"
 #include "kernel/control.h"
@@ -831,6 +832,7 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
     captureIfRequested(repeat, true);  // shotui (HDR: the SDR image, without the menu)
     // Vsync off: tearing, or a fullscreen window would still wait for the display's refresh.
     const UINT interval = syncInterval();
+    if (!repeat) gpu::perf::frameEnd(context_);
     const HRESULT presented =
         swapChain_->Present(interval, interval == 0 && swapChainFlags_ ? DXGI_PRESENT_ALLOW_TEARING : 0);
 #ifdef _WIN32

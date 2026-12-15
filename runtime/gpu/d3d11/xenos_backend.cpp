@@ -3,6 +3,7 @@
 #include "gpu/d3d11/texture_cache.h"
 #include "gpu/d3d11/post_effects.h"
 #include "gpu/d3d11/lava_floor_log.h"
+#include "gpu/d3d11/perf_log.h"
 #include "kernel/kernel.h"
 #include "kernel/control.h"
 #include "host/overlay.h"
@@ -1519,6 +1520,7 @@ struct XenosBackend::Impl {
     };
     void draw(const DrawRequest& request, uint64_t vsHash, uint64_t psHash) {
         ScopedTime timed{hostTime[1]};
+        gpu::perf::frameBegin(device, context);
         const uint32_t edramMode = reg(reg::RB_MODECONTROL) & 7;
         if (edramMode == 6) {
             resolve();
@@ -2533,6 +2535,7 @@ struct XenosBackend::Impl {
         const auto presentStart = stamp();
         renderer.present(it != resolved.end() ? it->second.view : nullptr,
                          it != resolved.end() && it->second.swapped, scene, depth.view ? &depth : nullptr);
+        gpu::perf::framePresented(context, draws);
         TZ_TRACE("swap", "[d3d11] swap %llu %08X (%s), tiles %u/%u, resolves %u, %llu draws, dropped %llu/%llu/%llu/%llu/%llu/%llu/%llu",
                  (unsigned long long)frames, frontBuffer, it != resolved.end() ? "resolved" : "missing", tileDraws[0],
                  tileDraws[1], resolves, (unsigned long long)draws,

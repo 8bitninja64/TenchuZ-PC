@@ -132,6 +132,7 @@ add_library(TenchuRuntime OBJECT
     runtime/gpu/d3d11/texture_replace.cpp
     runtime/gpu/d3d11/post_effects.cpp
     runtime/gpu/d3d11/lava_floor_log.cpp
+    runtime/gpu/d3d11/perf_log.cpp
     runtime/audio/audio_driver.cpp
     runtime/audio/xma.cpp
     runtime/movie/movie_player.cpp)

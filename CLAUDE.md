@@ -971,3 +971,12 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   stays at its rest place, takes touches within 1.6 radii and tilts at once. Emulator-checked with inputstate.
 - Testers need a tagged beta (vX.Y.Z-beta.N): CI "dev" APKs have versionCode 1 and cannot install over a release.
 - TENCHU_TRACE=d3ddebug needs Windows' Graphics Tools; without them it shows the "no graphics driver" box.
+
+## Speed line (2026-12-15, #20 slow larger maps)
+- gpu/d3d11/perf_log.*: every 10 s "[perf] fps (limit), slowest frame, GPU ms a frame (D3D11 timestamp queries from
+  the frame's first draw to Present), draws a frame, CPU %: the five busiest threads (/proc/self/task, Linux and
+  Android)". Always on under Android, TENCHU_TRACE=perf elsewhere. A tester's log then shows whether the CPU (one thread
+  near 100%) or the GPU (GPU ms near the frame time) is the limit; their v0.5.3-beta.1 log could not tell.
+- Windows RTX 3070, mission 1 unlimited: ~1040 draws, GPU 2.0 ms against ~5.8 ms frames (CPU-bound); no measurable cost.
+- The #20 tester's log: imported Turnip v27, msaa 2, scale 1, an older tenchu_game.so (4 overrides unused); training
+  stage 59-60 fps (lava log frame numbers); only one mirror window miss in 4,200 frames.
