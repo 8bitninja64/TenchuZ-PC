@@ -329,6 +329,10 @@ enemy grab, and the kill grading `sub_822D5D90` lists exactly the victim ids of 
 - **Kind 8, wall hug** (mirror of the confirmed kind 7): slide the other way (loop motion 121, = 118 + 3);
   guard near player + 80 * dir(yaw) + 100 * dir(yaw - pi/2); no door may be found beside the wall; state
   79, 344 / 345 (clips 135 / 136).
+  **Confirmed in game twice (training stage, 2026-12-16):** wall hug (state 31) sliding in the loop 121, X:
+  player state 79 344 and the guard 345 in the same frame (the training guards keep their own patrol state
+  172 while the kill takes their motion), no further guard requests (dead), the player back on the wall
+  (state 31, 114) 6.4 s later. Every kill kind the finder can return (0-19) has now been seen in game.
 
 **Perfect kills.** `+0x1530` bit 0x4, passed to the victim (`sub_822F1F88` 4th argument): set by every
 chain, and by the timing meter `+0x1518` (phase +0x1520 random per target, amplitude by difficulty
