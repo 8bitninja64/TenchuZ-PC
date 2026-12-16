@@ -323,7 +323,9 @@ enemy grab, and the kill grading `sub_822D5D90` lists exactly the victim ids of 
   away, 339 (clip 161), falls, dead. An open or moving door gives the ordinary kinds instead.
   **Kind 19 confirmed in game (training stage, 2026-12-16, guards free):** sword drawn, at a closed sliding
   door with the guard behind it: player state 73 340 and guard state 74 339 in the same frame, the player back
-  in idle 3.6 s later, no further guard requests (dead). Kind 18 (same animations, other leaf) not seen yet.
+  in idle 3.6 s later, no further guard requests (dead). Kind 18 confirmed the same way at the other half of
+  the same doorway (player z -2223 against -2359 for kind 19): identical 340/339, only the leaf differs.
+  The ceiling kill (kind 17) was repeated in that session with the same result.
 - **Kind 8, wall hug** (mirror of the confirmed kind 7): slide the other way (loop motion 121, = 118 + 3);
   guard near player + 80 * dir(yaw) + 100 * dir(yaw - pi/2); no door may be found beside the wall; state
   79, 344 / 345 (clips 135 / 136).

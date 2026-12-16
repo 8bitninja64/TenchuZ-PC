@@ -1041,4 +1041,4 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   (RB held, any angle, 336/337), 16 hanging from a ledge with the guard above (346/347), 7/8 wall hug (LS click, slide,
   guard around the corner; 342/344), 9-12 chain (X in the clip's .squ window, 2nd guard within 400; 348-355), 4 standing
   10-150 above/below (332/333). 17 ceiling hang (skill 15 byte +0x14F7, RB + jump into a ceiling, guard 200-500 below; 388/389). Seen in
-  game: 5, 6, 7, 16, 17, 19 (through a closed sliding door: 340/339), chain x2. record_spot.py RS_CEILING=<1-3> pokes the skill byte at spawn. The training stage is the easiest place to test.
+  game: 5, 6, 7, 16, 17, 18/19 (through a closed sliding door, one per leaf: 340/339), chain x2. record_spot.py RS_CEILING=<1-3> pokes the skill byte at spawn. The training stage is the easiest place to test.
