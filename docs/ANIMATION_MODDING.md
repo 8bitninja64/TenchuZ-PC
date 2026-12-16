@@ -237,7 +237,12 @@ the launcher finds nothing, crouch + X is a plain crouched attack (state 18, log
 
 **Kind 4, from a ledge.** The player stands (not airborne: an airborne player gets kind 6) 10-150
 units above or below the guard within 200 units, clear bone-24 ray, any facing. State 75: the player
-snaps to the guard's position, plays 332 (victim 333), falls under gravity, lands with 54.
+snaps to the guard's position, plays 332 (victim 333), falls under gravity, lands with 54. Confirmed by
+the harness (`KT_GUARDLIFT=60` / `-60`: the pinned guard 60 units above or below the player on flat
+ground, sword drawn, X from 80 units behind): kind 4 both times, guard 333 then player state 75 / 332
+(clip 147), landing 54 about 5.1 s later, guard dead, control back after 5.4 s. In normal play this is
+a guard on a step, porch, slope or wall top 10-150 units higher or lower; the game has no separate name
+for it.
 
 **Kinds 7/8, wall hug.** LS click (`+0x10F8` bit 0x40) next to a vertical wall enters state 31 (wall
 hug, `sub_8234FF08`), which writes mode 0x20000; RB in the hug crouches (start motions 129/131). While
