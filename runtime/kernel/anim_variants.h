@@ -35,7 +35,7 @@ struct Rule {
 class Rules {
 public:
     // "360=330@1,361=331@1" or "360=330@1|328@1" (alternatives, chosen in turn or at random).
-    // Pairs: ids 356..387 (the rear kill family) pair even/odd automatically when both have rules.
+    // Pairs: kill ids 324..387 (every stealth-kill family) pair even/odd automatically when both have rules.
     // Returns false and fills error on malformed text (no rule is kept then).
     bool parse(const std::string& text, std::string* error);
     void add(Rule rule);
@@ -44,19 +44,26 @@ public:
     const Rule* find(uint16_t logical) const;
 
     // Chooses a clip for a request. `pick` selects among alternatives for unpaired rules and for the
-    // first id of a pair; the partner reuses that choice. Returns nothing when no rule applies.
+    // side of a pair that asks first (the victim does in grabs and crouched kills, the attacker in the
+    // standing finisher); the partner's next request takes that choice and ends the pairing. A side
+    // asking again before its partner did starts a new pairing. Returns nothing when no rule applies.
     std::optional<Clip> choose(uint16_t logical, uint32_t pick);
 
     const std::vector<Rule>& rules() const { return rules_; }
 
 private:
     std::vector<Rule> rules_;
-    // Last choice per pair base (attacker id), so the victim's request plays the matching clip.
-    std::vector<std::pair<uint16_t, uint32_t>> pairChoice_;
+    // Open pairings: the first side's choice, waiting for its partner (one per pair base).
+    struct PairChoice {
+        uint16_t base;      // attacker id
+        uint16_t chooser;   // the id that chose (base or base + 1)
+        uint32_t choice;
+    };
+    std::vector<PairChoice> pairChoice_;
 };
 
 // Synchronized pairs the game uses for stealth kills (attacker id, victim id = attacker + 1).
-// Verified 2026-12-16 by runtime trace (docs/ANIMATION_MODDING.md): rear kill.
+// Verified 2026-12-16 by runtime trace (docs/ANIMATION_MODDING.md): standing and crouched kills.
 bool isKillPairId(uint16_t logical);
 
 // Runtime state (guest side): loads rules from TENCHU_ANIM_SWAP / [animation] at the first request.

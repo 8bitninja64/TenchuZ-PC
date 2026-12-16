@@ -49,6 +49,27 @@ int main() {
         expect(r.parse("361=331", nullptr) && r.find(361)->pairBase == -1, "lone victim id unpaired");
         expect(r.parse("40=1,41=2", nullptr) && r.find(41)->pairBase == -1, "non-kill ids never pair");
     }
+    {  // crouched/front/side kills (324..355) pair like the standing kill; the range ends at 324 and 387
+        Rules r;
+        expect(r.parse("326=149|145,327=150|146", nullptr), "crouched rules parse");
+        expect(r.find(326)->pairBase == 326 && r.find(327)->pairBase == 326, "crouched rear kill pairs");
+        for (uint32_t pick = 0; pick < 4; ++pick) {
+            auto a = r.choose(326, pick);
+            auto v = r.choose(327, pick + 3);
+            expect(a && v && v->index == a->index + 1, "crouched victim matches attacker");
+        }
+        expect(tz::anim::isKillPairId(324) && tz::anim::isKillPairId(387), "kill range ends");
+        // The victim asks first in crouched kills: the attacker must follow it (found in game).
+        for (uint32_t pick = 0; pick < 4; ++pick) {
+            auto v = r.choose(327, pick);
+            auto a = r.choose(326, pick + 1);
+            expect(a && v && v->index == a->index + 1, "victim first: attacker follows");
+        }
+        // A side asking twice (its partner never did) starts over; the partner then follows the latest.
+        auto first = r.choose(327, 0), again = r.choose(327, 1), a = r.choose(326, 0);
+        expect(first && again && a && again->index == a->index + 1 && *first != *again, "repeat restarts pairing");
+        expect(!tz::anim::isKillPairId(323) && !tz::anim::isKillPairId(388), "outside the kill range");
+    }
     {  // malformed text is rejected whole, nothing kept
         const char* bad[] = {"360", "=5", "360=", "360=abc", "360=5@", "360=5@x", "360=70000", "x=5", "360=5|"};
         for (const char* text : bad) {

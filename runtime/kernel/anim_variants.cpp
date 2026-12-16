@@ -18,9 +18,10 @@
 namespace tz::anim {
 
 bool isKillPairId(uint16_t logical) {
-    // Rear stealth kill family (attacker sub_823564F0 / victim sub_823023F0): grab 358/359 or 360/361,
-    // finish 356/357, outcome pairs 364..387.
-    return logical >= 356 && logical <= 387;
+    // Stealth kills: attacker = even id, victim = the next odd id (the game's own kind table at
+    // 0x82A15008 pairs them that way). 324..355: crouched/front/side/drop/wall kills (launcher
+    // sub_8233F730, kinds 0-12); 356..387: the standing kill (sub_823564F0 / victim sub_823023F0).
+    return logical >= 324 && logical <= 387;
 }
 
 namespace {
@@ -114,13 +115,15 @@ std::optional<Clip> Rules::choose(uint16_t logical, uint32_t pick) {
     uint32_t choice = pick;
     if (rule->pairBase >= 0) {
         const uint16_t base = uint16_t(rule->pairBase);
-        auto it = std::find_if(pairChoice_.begin(), pairChoice_.end(), [&](const auto& p) { return p.first == base; });
-        if (logical == base || it == pairChoice_.end()) {
-            // The attacker picks (or a victim request came first: it picks for the pair).
-            if (it == pairChoice_.end()) pairChoice_.push_back({base, pick});
-            else it->second = pick;
+        auto it = std::find_if(pairChoice_.begin(), pairChoice_.end(), [&](const PairChoice& p) { return p.base == base; });
+        if (it != pairChoice_.end() && it->chooser != logical) {
+            // The partner already chose for this kill: follow it, and close the pairing.
+            choice = it->choice;
+            pairChoice_.erase(it);
+        } else if (it != pairChoice_.end()) {
+            it->choice = pick;  // the same side again (its partner never asked): a new kill
         } else {
-            choice = it->second;
+            pairChoice_.push_back({base, logical, pick});
         }
     }
     return rule->choices[choice % rule->choices.size()];

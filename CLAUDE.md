@@ -1022,3 +1022,13 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   resolve before file mods (built on a file mod's player.m/.squ when one is active). TENCHU_ANIM_EXTRA=player:<file.m>
   (developer switch); tz_motion.py derive makes test extensions locally (build/anim_test, game data, never commit).
   Verified: 1.5x finisher as ids 441/442 played, 6.12 s vs 4.13 s, 441/441 original ids byte-identical.
+- Kill contexts (docs/ANIMATION_MODDING.md "Kill contexts"): B toggles crouch. Attack decision 0x82360780: standing ->
+  sub_822E2450 (sliding DOORS, states 43/44: test kills away from doors) then sub_82355FA0 (state 121; +0x152C =
+  heading test only: 1 behind -> grab 360, 0 front/side -> 358); crouched -> sub_8233F730 (kind in +0x152C from the
+  finder sub_82290C30: rear 25 (326/327), front 63 (324/325), sides 65/67 (328-331), height 75 (332/333); state
+  table 0x82A16F90[kind], victim motions 0x82A15008[kind]) then sub_82345780 (stab a lying enemy, state 21).
+  Standing hold buttons (+0x10F8 = pad bits): X 384, Y 364 (release), B 386, RB 376 -> 378 -> X 380, A 374 (needs
+  clearance rays). Characters FACE yaw + pi (+0x80 guard, +0xDA4 player). Kill ids 324-387 all pair even/odd;
+  the victim asks first in crouched kills (pairing fixed for that). Cross-family swaps can STALL the handler (362 in
+  state 25 never ended); swaps inside the crouched family work. Harness: killtrace.py KT_PLACE=1 KT_WAITIDLE=1
+  KT_APPROACH=rear|front|left|right KT_STANCE=crouch (cheats invisible/silent/health); killmatrix.sh = full matrix.

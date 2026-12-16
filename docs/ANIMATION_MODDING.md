@@ -1,7 +1,8 @@
 # Animation modding and stealth-kill variants
 
 Status (2026-12-16, branch `anim/stealth-kill-expansion`): the motion formats are parsed and written
-byte-exact, the rear stealth kill is traced end to end, and a runtime hook can send any motion request to
+byte-exact, the standing kill (rear, front, side, hold outcomes) and the crouched kills (rear, front, both
+sides) are traced end to end, and a runtime hook can send any motion request to
 another clip without touching the disc. Verified in Mission 1: the rear kill's grab and finisher swapped
 for other clips of the same family; several finishers offered as alternatives (attacker and victim stay
 paired); and **new clips** (not on the disc) added to the player's motion set and played as the finisher,
@@ -115,6 +116,90 @@ Standing and crouched entries are the same for this family. Other families that 
 requested by one handler in pairs or triples, e.g. 452/453, 472/473, 586-588) are candidates for the other
 kill contexts; they need the same trace before they are used.
 
+## Kill contexts: crouched, front, side (2026-12-16)
+
+Read from the code by four readers, each checked by an independent second reader, then confirmed in game
+(table below). Buttons: X attack, B crouch (toggle).
+
+**Where the attack goes.** The attack decision `sub_8235ECD8` (at `0x82360780`) ORs `+0x1530` bit `0x10`
+(crouched) or `0x80` (standing) and runs the per-frame target finder `sub_82341970`, then on attack
+(`+0x10FC` bit `0x4000`):
+
+- standing: `sub_822E2450` first (**sliding doors**, not a kill: states 43/44; test kills away from
+  doors), then the standing kill `sub_82355FA0` (state 121, above);
+- crouched: the crouched kill launcher `sub_8233F730`, then `sub_82345780` (a stab on an enemy already
+  lying down: state 21, logical 190, no victim motion), else a plain crouched attack (states 16/18/20).
+
+**Standing kill direction.** `sub_82355FA0` compares headings only: `+0x152C = |wrap(victim yaw -
+player yaw)| <= 90 deg ? 1 : 0`. 1 (behind) grabs with 360/361, 0 (front or side) with 358/359; the rest
+of the kill (hold, finisher, outcomes) is the same state 121. The finder `sub_823560B0` wants the guard
+in the player's front half, within 200 units, a clear line at the guard's height + 120.
+
+**Crouched kill kinds.** The finder `sub_82290C30` keeps the nearest valid guard (standing, AI state
+>= 3, so even an alerted guard qualifies) within 200 units with a clear ray, and stores a **kind** in
+`+0x152C` from the angle of the player around the guard (`a = guard +0x148C[player index] - (guard yaw
++ pi)`): rear within 60 deg, front beyond 120 deg, sides between. The launcher sets the attacker's state
+from `0x82A16F90[kind]` and hands the guard over with `sub_822F1F88(victim, player, kind, perfect)`;
+the guard's update (`sub_822F2988` -> `sub_822EEA08`) then plays `0x82A15008[kind]` (victim motion =
+attacker motion + 1), sets life 0 and goes to state 169.
+
+| Kind | When | Attacker state / handler | Logical (attacker / victim) | Clips | Frames |
+|---|---|---|---|---|---|
+| 0 | in front of the guard (> 120 deg) | 63 / `sub_82346C10` (faces the guard) | 324 / 325 | 149 / 150 | 156 / 151 |
+| 1 | behind (< 60 deg) | 25 / `sub_82346A80` (guard's heading) | 326 / 327 | 145 / 146 | 127 / 145 |
+| 2 | side, angle >= 0 | 65 / `sub_82346E08` | 328 / 329 | 153 / 154 | 139 / 134 |
+| 3 | side, angle < 0 | 67 / `sub_82346FF8` | 330 / 331 | 155 / 156 | 105 / 85 |
+| 4 | 10-150 units above or below, clear ray | 75 / `sub_82344EB8` | 332 (then 54) / 333 | 147 / 148 | 148 / 164 |
+| 5 | player `+0x1230` bit 0x10000 | 71 / `sub_82347380` | 336 / 337 | 157 / 158 | 159 / 139 |
+| 6 | player `+0x1230` bit 0x2000000 | 69 | 334 / 335 | 151 / 152 | 172 / 172 |
+| 7, 8 | player `+0x1230` bit 0x20000 (`+0xE34` 118 / 121) | 78, 79 | 342 / 343, 344 / 345 | | |
+| 9-12 | player `+0x1230` bit 0x40 (chained, cycles) | 77 | 348-355 | | |
+| 13-15 | the standing kill's hand-overs | 121 | 372/373, 380/381, 384/385 | | |
+
+Kinds 5-12 depend on player mode bits that were not reached in these tests (wall hugging, hanging and
+similar situations are likely, not verified). The crouched clips are the same for both stance columns.
+Every kill id from 324 to 387 is an attacker/victim pair (even/odd), which the substitution hook now uses
+for pairing.
+
+**Standing hold outcomes.** During the standing kill's hold (substate 2), `sub_823564F0` reads the
+pressed-buttons word `+0x10F8` (same bits as the pad): X `0x4000` finisher 384/385; Y `0x8000` 364; B
+`0x2000` 386 (release); A `0x1000` 374 (needs two clearance rays) -> 368 -> a second hold with its own
+outcomes (366, 370, 372/373); RB `0x200` 376 -> 378 -> a third hold (382, 380/381). Moving the stick
+drags the victim (362/363). See the in-game results below.
+
+### In-game results (Mission 1, 2026-12-16)
+
+`build/live/killtrace.py` with `KT_PLACE=1`: cheats invisible + silent + infinite health, wait until the
+first guard stops at a patrol point (state 0), teleport the player 70 units from it in a direction taken
+from the guard's heading (characters face **yaw + pi**: guard yaw -3.138 walked toward +z), turn the
+player toward it, press X. `build/live/killmatrix.sh` runs the matrix; three runs per cell.
+
+| Approach | Crouched (B) | Standing |
+|---|---|---|
+| Behind | state 25, 326 -> 145 / 327 -> 146, 4.24-4.49 s | grab 360 / 361, hold, X finisher 384 / 385 |
+| In front | state 63, 324 -> 149 / 325 -> 150, 5.18-5.27 s | grab **358 / 359**, then the same hold and finisher |
+| Left side | state 67, 330 -> 155 / 331 -> 156, 3.50-3.71 s | grab 358 / 359 |
+| Right side | state 65, 328 -> 153 / 329 -> 154 | grab 360 (2 runs), the 90 deg boundary of the heading test |
+
+Every one of the 24 runs killed the guard (life 0; state 48/5, then 169/1) and gave control back
+(player state 0). The crouched kills play one clip per side and end when the attacker's clip ends
+(durations = clip frames at 30 fps). In the crouched kills the **victim's request comes first** (the
+guard's update plays it), unlike the standing finisher.
+
+Standing hold, buttons pressed 2 s into the hold (two runs each, same results both times):
+
+| Button | Outcome (attacker / victim, clips) | Guard |
+|---|---|---|
+| X | finisher 384 / 385 (362 / 363) | dies |
+| Y | 364 / 365 (304 / 305, 20 frames), then free | lives, walks on |
+| B | 386 / 387 (281 / 282) | lives (left in victim substate 51) |
+| RB, then X | 376 / 377 (300 / 301) -> second hold 378 / 379 (401 / 402) -> X: 380 / 381 (360 / 361) | dies (kill 10.2 s) |
+| A | in open ground only a drag (362 / 363) and back to the hold: 374 needs its two clearance rays (likely a wall) | lives |
+
+Not reached yet: the kill from above/below (kind 4, needs 10-150 units of height, e.g. a roof edge), the
+player-mode kinds 5-12, the chained crouched kill (`sub_82344C70`: attack again while the clip's event
+flag `+0x10C4` bit 0 is set), the "perfect" variant (`+0x1530` bit 0x04 from the meter `+0x1518`).
+
 ## Proof of concept: substitution
 
 `TENCHU_ANIM_SWAP` (developer switch, read at the first motion request) holds rules
@@ -127,8 +212,11 @@ TENCHU_ANIM_SWAP=384=364@1,385=365@1     finisher: the 372/373 kill instead of t
 
 - A rule whose clip is not loaded (set not in memory, index past its count) is refused and the original
   clip plays (`[anim] ... is not loaded; original ... kept`).
-- Kill-family ids pair automatically: when both the attacker's and the victim's id have rules, the victim
-  plays the alternative its attacker chose, whichever asks first (the victim asks first in the trace).
+- Kill-family ids (324-387, every kill) pair automatically: when both the attacker's and the victim's id
+  have rules, whichever side asks first picks and its partner's next request takes the same choice (the
+  victim asks first in grabs and crouched kills, the attacker in the standing finisher). The first
+  version let the attacker overwrite a victim's choice: the crouched kill then split its pair (found in
+  game, fixed, covered by `tools/test_anim_variants.cpp`).
 - Every substitution is logged; `TENCHU_TRACE=anim` logs every request with a timestamp, state, stance,
   logical id, clip, blend and flag.
 
@@ -192,6 +280,15 @@ data: keep them local.
 | Events come with the clip | `.squ` is looked up by the clip played | `sub_82367AE8` |
 | Damage and death unchanged | decided by the state machine, not the clip | victim state 48 in all runs |
 
+**Stay within the handler family.** Swaps between crouched kills work (the crouched rear kill playing the
+side kill's clips 153 / 154: three runs, 4.63 s = 139 frames, guard dead, play resumes). The standing
+finisher (362 / 363) played inside the crouched rear kill (state 25) **stalled**: the guard died but the
+player stayed in state 25 for good (two of two runs, correctly paired). That handler (`sub_82346A80`)
+exits only when the end-of-motion flag (`+0x1238` bit 0x10000000, checked by vtable +1420 =
+`sub_8233F9C0`) is raised, which did not happen with the standing clip. A validator for packs must
+therefore keep alternatives inside one family (the crouched launcher's kinds, or the standing kill's
+outcomes) unless a cross-family pair is verified in game.
+
 A clip from another family (say a normal sword attack in place of a finisher) has not been tried: its root
 motion and the victim's would no longer line up.
 
@@ -210,9 +307,9 @@ not in the motions it re-animated (209-212); the game looks events up by runtime
 Gates: each step lands only after the one before it is verified in game.
 
 1. **Done:** formats, rear-kill trace, substitution hook, PoC (this document).
-2. **Kill contexts:** trace the other attack contexts the game supports (crouched, from above, from the
-   front or side, `sub_8233F730` / `sub_82345780` / `sub_822E2450` in the attack decision) and which input
-   picks each rear-kill outcome; extend the family table and the pairing rule per context.
+2. **Kill contexts:** done for crouched rear/front/sides, standing front/side, and the standing hold
+   buttons ([Kill contexts](#kill-contexts-crouched-front-side-2026-12-16)); pairing covers 324-387. Still
+   open: the kill from above (kind 4), player-mode kinds 5-12, chained and perfect kills.
 3. **Variants:** done in principle (`|` alternatives, pairing, original selectable). Still to do: a
    seeded random pick, per-kill pair memory, and limiting choices to the current context.
 4. **Packs:** done in principle for new clips (set extension, validated). Still to do: a pack in
@@ -235,6 +332,9 @@ Gates: each step lands only after the one before it is verified in game.
 - `tools/test_anim_variants.cpp`: rule parsing, alternatives, pairing, malformed rules.
 - `tools/test_anim_sets.cpp`: set merge keeps every original id, new ids follow, event tables rebased,
   malformed input refused (all in `tools/test_regressions.ps1`).
-- `build/live/killtrace.py` (local harness): Mission 1, invisible, teleport behind the nearest guard,
-  steer in, attack, optional finisher button (`KT_FINISH=x`), screenshots (`KT_SHOTS=1`), watchpoint
-  (`KT_WATCH=<offset>`, `KT_GUARD=1` for the victim).
+- `build/live/killtrace.py` (local harness): Mission 1, cheats invisible + silent + infinite health,
+  teleport behind the nearest guard, steer in, attack; `KT_PLACE=1 KT_WAITIDLE=1 KT_APPROACH=rear|front|
+  left|right|<deg>` places the player exactly beside a stopped guard instead; `KT_STANCE=crouch` (B),
+  buttons after the attack (`KT_FINISH=rb,w4500,x`), screenshots (`KT_SHOTS=1`), watchpoint
+  (`KT_WATCH=<offset>`, `KT_GUARD=1` for the victim), `KT_PROBE=b,ls,...` (which button changes the
+  stance). `build/live/killmatrix.sh` runs the direction x stance matrix and the hold buttons.
