@@ -1036,3 +1036,7 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   Drop kill (kind 6, state 69, 334/335): sword drawn, fall onto a guard, X in the air; harness KT_DRAW=b KT_HEIGHT=250
   KT_PIN=1. Control `pin <addr> <words>` rewrites guest words every poll (holds guards still), `unpin <addr>|all`;
   build/live/record_spot.py records a player's spot (F8 snapshot, pinned guards, trail).
+  Mode bits are the u64 at +0x1230: the bits live in the u32 at +0x1234. Kinds (all need the sword drawn): 5 crouched
+  (RB held, any angle, 336/337), 16 hanging from a ledge with the guard above (346/347), 7/8 wall hug (LS click, slide,
+  guard around the corner; 342/344), 9-12 chain (X in the clip's .squ window, 2nd guard within 400; 348-355), 4 standing
+  10-150 above/below (332/333). Seen in game: 5, 6, 7, 16, chain x2. The training stage is the easiest place to test.

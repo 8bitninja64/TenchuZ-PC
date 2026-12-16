@@ -154,17 +154,20 @@ attacker motion + 1), sets life 0 and goes to state 169.
 | 1 | behind (< 60 deg) | 25 / `sub_82346A80` (guard's heading) | 326 / 327 | 145 / 146 | 127 / 145 |
 | 2 | side, angle >= 0 | 65 / `sub_82346E08` | 328 / 329 | 153 / 154 | 139 / 134 |
 | 3 | side, angle < 0 | 67 / `sub_82346FF8` | 330 / 331 | 155 / 156 | 105 / 85 |
-| 4 | 10-150 units above or below, clear ray | 75 / `sub_82344EB8` | 332 (then 54) / 333 | 147 / 148 | 148 / 164 |
-| 5 | player `+0x1230` bit 0x10000 | 71 / `sub_82347380` | 336 / 337 | 157 / 158 | 159 / 139 |
-| 6 | player `+0x1230` bit 0x2000000 | 69 | 334 / 335 | 151 / 152 | 172 / 172 |
-| 7, 8 | player `+0x1230` bit 0x20000 (`+0xE34` 118 / 121) | 78, 79 | 342 / 343, 344 / 345 | | |
-| 9-12 | player `+0x1230` bit 0x40 (chained, cycles) | 77 | 348-355 | | |
+| 4 | standing (not airborne) 10-150 units above or below, clear ray, no facing test | 75 / `sub_82344EB8` | 332 (then 54) / 333 | 147 / 148 | 148 / 164 |
+| 5 | crouched with RB (mode bit 0x10000), any angle | 71 / `sub_82347380` | 336 / 337 | 157 / 158 | 159 / 139 |
+| 6 | falling onto the guard (mode bit 0x2000000) | 69 | 334 / 335 | 151 / 152 | 172 / 172 |
+| 7, 8 | wall hug sliding (mode bit 0x20000, `+0xE34` 118 / 121) | 78, 79 | 342 / 343, 344 / 345 | | |
+| 9-12 | chain during a kill (mode bit 0x40, cycles) | 77 | 348-355 | | |
 | 13-15 | the standing kill's hand-overs | 121 | 372/373, 380/381, 384/385 | | |
 
-Kinds 5-12 depend on player mode bits that were not reached in these tests (wall hugging, hanging and
-similar situations are likely, not verified). The crouched clips are the same for both stance columns.
-Every kill id from 324 to 387 is an attacker/victim pair (even/odd), which the substitution hook now uses
-for pairing.
+The **mode bits are a 64-bit word at `+0x1230`**: every test reads it with `ld` and masks the low half,
+so the bits above live in the big-endian u32 at **`+0x1234`** (peek two words, use the second). The
+finder tests them in this order and each set bit takes its own path: 0x20000 (kinds 7/8), 0x80000
+(kind 16), 0x4000 (kind 17), 0x40 (chain), 0x2000000 (kind 6), then the normal loop where 0x10000 turns
+every angle kind into kind 5. Kinds 16-19 (`sub_822F2118`, state 73 for 18/19) are not traced yet.
+See "Other kill kinds" below. Every kill id from 324 to 387 is an attacker/victim pair (even/odd),
+which the substitution hook uses for pairing.
 
 **Standing hold outcomes.** During the standing kill's hold (substate 2), `sub_823564F0` reads the
 pressed-buttons word `+0x10F8` (same bits as the pad): X `0x4000` finisher 384/385; Y `0x8000` 364; B
@@ -203,7 +206,7 @@ Standing hold, buttons pressed 2 s into the hold (two runs each, same results bo
 
 **Drop kill from above (kind 6, state 69).** Found by the player in Mission 1: sword drawn (B), jump
 off a roof edge above a guard, press X while falling. The game sets kind 6 when the player falls onto a
-guard (the `+0x1230` 0x2000000 bit is set only for an instant, so the finder's snapshot shows it rarely).
+guard (the `+0x1234` 0x2000000 bit is set only for an instant, so the finder's snapshot shows it rarely).
 Requests: guard 335 -> clip 152 first, then player state 69 / 334 -> clip 151 (172 frames, 5.7 s to
 control). Reproduced by the harness: `KT_DRAW=b KT_PIN=1 KT_PLACE=1 KT_HEIGHT=250|400 KT_BACK=30
 KT_APPROACH=rear KT_PRESSES=20` (draw the sword, pin the guard, teleport 250 or 400 units above and 30
@@ -211,6 +214,78 @@ behind it, press X every 80 ms): both heights gave state 69, 335/334, guard dead
 Without the sword drawn the same drop lands in a standing grab (state 121) instead. Recordings of the
 player's own drops (`build/live/record_spot.py`, F8 snapshots + a 1.5 s trail): the roof stood about
 500 units above the guard.
+
+### Other kill kinds (read from the code, 2026-12-16)
+
+Four readers, each checked by a second one against the disassembly (constants from the image, event
+windows decoded from PLAYER.squ). Only kinds 5 and 6 are confirmed in game so far.
+
+**Common gates.** The finder runs only with the sword drawn (`+0x1530` bit 0x10, set by the states
+when `+0xE1E` = 1). Valid guards (`sub_8228F300`): alive, `+0xD44` bit 0x200 clear (a victim gets
+0x280), guard `+0xE1E` = 0 (weapon not drawn), AI `+0x1420` >= 3, state < 70, not type 0x2103, mode
+bits 0x1010C0 (and high 0x2) clear. Distance = full 3D within 200 units; the nearest guard wins.
+If `|dy|` (on `+0x74`) < 10 the angle kinds apply, 10-150 gives kind 4, more gives nothing.
+
+**Kind 5, crouched (in game: four kills by the player, all from behind, 150-170 units).** RB held
+puts the player in state 6 (crouch idle, logical 37/38), 7/8 (crouch moving, logical 40/41); all
+three write mode 0x10000 and leave crouch as soon as RB is released. X then reaches the launcher and
+the finder returns kind 5 for any angle (the 0x10000 test comes before the angle math): state 71,
+336/337, clips 157/158. With the sword sheathed the same X goes to the standing kill. Inside
+forced-crouch volumes (mode high bit 0x10, `sub_82319BC0`: crawl spaces) the finder is skipped. If
+the launcher finds nothing, crouch + X is a plain crouched attack (state 18, logical 192). Holding
+`+0x10F4` bit 0x400 diverts X to other moves.
+
+**Kind 4, from a ledge.** The player stands (not airborne: an airborne player gets kind 6) 10-150
+units above or below the guard within 200 units, clear bone-24 ray, any facing. State 75: the player
+snaps to the guard's position, plays 332 (victim 333), falls under gravity, lands with 54.
+
+**Kinds 7/8, wall hug.** LS click (`+0x10F8` bit 0x40) next to a vertical wall enters state 31 (wall
+hug, `sub_8234FF08`), which writes mode 0x20000; RB in the hug crouches (start motions 129/131). While
+sliding (sub-mode `+0x1128` 10/11/29/30, loop motion `+0xE34` 118 or 121; the start motions do not
+count) with the sword drawn and LB released, X looks for a guard within 100 units of Q = player + 80 *
+dir(yaw) + 100 * dir(yaw + pi/2) for 118 (kind 7) or yaw - pi/2 for 121 (kind 8), dir(a) = (sin a, cos
+a), within 30 in height, clear ray from beside the player: the guard just around the corner ahead.
+States 78/79, attacker 342/344 (victims 343/345 by the pair rule). The kill does not depend on RB.
+
+**Kinds 9-12, chain.** Every kill handler writes mode 0xC0 (0x40 = in a kill) and runs the chain check
+`sub_82344C70` each frame. The clip's PLAYER.squ events set `+0x10C4` bits: 0x1 = chain window, 0x2 =
+lockout (X pressed then cancels the chain for this kill), 0x20 = cancel window (RB held ends the kill
+into crouch state 6, A jumps). In the window X launches on another valid guard within 400 units and
+100 in height (clear ray, any facing; the last one in the list wins): state 77, attacker
+348 -> 350 -> 352 -> 354 -> 348 (`+0x1508`, kept for the whole mission), victims 349-355, clips 137-144.
+Chains can continue from a chain.
+
+| Clip | Kill | Lockout 0x2 from | Chain window 0x1 | Cancel 0x20 from |
+|---|---|---|---|---|
+| 145 | kind 1 rear | none | f39-49 | f61 |
+| 149 | kind 0 front | f20 | f52-60 | f75 |
+| 153 | kind 2 side | f20 | f86-96 | f110 |
+| 155 | kind 3 side | f20 | f46-56 | f70 |
+| 147 | kind 4 | none | f45-55 | none |
+| 157 | kind 5 crouched | f20 | f53-63 | f85 |
+| 151 | kind 6 drop | none | f21-31 | f95 |
+| 137 / 139 / 141 / 143 | chain 348 / 350 / 352 / 354 | f10 / f8 / f4 / none | f20-31 / f18-29 / f18-28 / f14-24 | none |
+
+**In game, training stage (the player, 2026-12-16).** Recorded with `build/live/record_spot.py` (cheats,
+pinned guards, F8 snapshot before each kill); the training stage has a guard per exercise, which makes
+it the easiest place to test kills.
+
+| Kill | Situation at F8 | Requests (attacker / victim, clips) |
+|---|---|---|
+| Kind 5 crouched | RB held, sword drawn, state 6; guard 94-149 units away at 89, 123, 156 and 160 deg from its facing (side, rear-side, rear) | state 71, 336 / 337 (157 / 158), victim first |
+| Kind 16 hanging | hanging from a ledge (state 32/5, mode 0x2080000: 0x80000 = hanging), guard standing 221 units ABOVE on the ledge, 100-110 units away (two kills) | player state 32/60, 346 / 347 (131 / 132), victim state 80 |
+| Kind 7 wall corner | wall hug (state 31/2, mode 0x20000), sword drawn, guard 182 units away around the corner | state 78, 342 / 343 (133 / 134) |
+| Chain x2 | rear kill (kind 1), then X during the kill on two more guards | 326 / 327 (145 / 146) -> state 77 348 / 349 (137 / 138) -> 350 / 351 (139 / 140) |
+| Standing hold | sword sheathed, grab from behind then B; and grab from the front, drag, RB, X | 360 -> 356 -> 362 -> 386 / 387; 358 -> 356 -> 362 -> 376 -> 378 -> 380 / 381 |
+
+Kind 16 is the kill from a ledge hang: the guard above is pulled down (the finder's 0x80000 branch).
+Kind 17 (mode bit 0x4000), 18/19 (a type-0x10000000 object in the way) and 4 (standing on a ledge)
+were not reached yet.
+
+**Perfect kills.** `+0x1530` bit 0x4, passed to the victim (`sub_822F1F88` 4th argument): set by every
+chain, and by the timing meter `+0x1518` (phase +0x1520 random per target, amplitude by difficulty
+1.35 / 1.25 / 1.15) when it touches 0; sound 70 plays on that frame. Effect: victim mode 0xE0 instead
+of 0xC0 and the kill's grade in `sub_822D5D90` (perfect, chain, normal); the animation is the same.
 
 Not reached yet: the kill from above/below at 10-150 units (kind 4: a low ledge), the
 player-mode kinds 5-12, the chained crouched kill (`sub_82344C70`: attack again while the clip's event
