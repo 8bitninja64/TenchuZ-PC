@@ -10,7 +10,7 @@ function Check-Exit([string]$step) {
   if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)." }
 }
 foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language', 'release_layout', 'resolve_watch', 'network',
-                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh', 'achievements', 'native_text') {
+                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh', 'achievements', 'native_text', 'anim_variants') {
   $sources = @("tools/test_$test.cpp")
   $includes = @('/Iruntime')
   if ($test -in @('language', 'animation_timing')) { $sources += 'runtime/host/settings.cpp' }
@@ -54,6 +54,10 @@ Check-Exit 'Play as meshes (.X split)'
 Check-Exit 'Achievement unlock file'
 & "$scratch/test_native_text.exe"
 Check-Exit 'Options menu words (text atlas)'
+& "$scratch/test_anim_variants.exe"
+Check-Exit 'Motion substitution rules'
+Invoke-Python tools/test_tz_motion.py
+Check-Exit 'Motion file parser/writer (.m)'
 Invoke-Python tools/check_options_menu.py
 Check-Exit 'Every setting in Options > Recomp Settings (or F1-only with a reason)'
 & "$scratch/test_shader_control.exe"

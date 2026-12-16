@@ -696,7 +696,7 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   endian, no index (walk it). player.m = 441 motions; every human set (common.m 164, RK.m 129, NK, KN, ...)
   uses the same 28 bones as the player, animals (AC/AD/AH/AN/ab) not. PLAYER.squ: u32 offset table (one
   per motion, 0 = none) to per-motion event data.
-- The kunoichi V3 mod keeps player.m's layout byte-for-byte (same key counts) and rewrites key values of 29
+- (File positions; runtime ids = 440 - position, see the 2026-12-16 section.) The kunoichi V3 mod keeps player.m's layout byte-for-byte (same key counts) and rewrites key values of 29
   motions (7, 30, 31, 33, 42, 43, 85, 86, 94, 113, 142, 169, 196, 204, 206, 207, 216-219, 228-231, 234,
   318, 320, 321, 346; 23 of 28 bones each) + 17 bytes of PLAYER.squ events. No disc motion matches them
   (not copies): new animation work by the mod author. Which motions are stealth kills is not known yet:
@@ -704,6 +704,7 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - The mod can't name the kills (checked 2026-12-07): its instructions.txt only says where to copy files, and
   all 17 changed PLAYER.squ bytes sit in motions 228-231 (four 39-frame motions), moving event frames
   13/11/8 to 7 and 16/21/24 to 27, the pattern of footstep cues in a retimed walk cycle, not kills.
+  [Corrected 2026-12-16: PLAYER.squ has 441 entries + 0xFFFFFFFF, 320 with events, indexed by RUNTIME id.]
   PLAYER.squ table has 444 entries, 321 with events; an event block is a 32-byte header (bit masks, often
   ffffffff ffffdfff) then records starting u16 frame, u16 type, ... ending in ffffffff; record length
   varies by type (not decoded). Kill motions should carry a rare hit/blood event type once decoded.
@@ -999,3 +1000,20 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   `set input button_prompts <style>`. build/live/prompts/harness (local) redraws dumped DDS files offline.
   Sticks, d-pad and guide icons are left as they are. Other languages' tutorial pictures and the mission HUD were not
   checked.
+
+## Stealth-kill animations (2026-12-16, branch anim/stealth-kill-expansion)
+- docs/ANIMATION_MODDING.md has everything (formats, trace, tables, PoC, plan). tools/tz_motion.py reads/writes .m
+  byte-exact. The .m parser sub_823AB8F0 fills its array REVERSED: runtime id = count-1-file position; every motion
+  number the game uses is a runtime id. .squ is looked up by runtime id (sub_82367AE8(out, set, index)).
+- Requests: state handlers call sub_822CBAF8 / sub_822CBA98(chara, logical id, blend, flag) -> remap table
+  *(chara+0x1240) [(id*2 + stance +0xE1E)*4] = {u16 index, u16 set} -> sub_822CAA80(chara, index, set, logical,
+  blend, flag) stores +0xE24/+0xE28 (+0xE34 logical); sub_823425A8 applies (+0xE2C/+0xE30). TZ_OVERRIDE(822CAA80)
+  in kernel/anim_variants.cpp substitutes (TENCHU_ANIM_SWAP rules, developer switch); TENCHU_TRACE=anim logs every
+  request with a ms timestamp. Sets: 0x833A2900[slot] (+4 array of {frames, length, tracks*}, +22 count).
+- Rear kill: attack decision sub_8235ECD8 -> sub_82355FA0 (state 121, victim via sub_822F2038 -> state 122
+  handler sub_823023F0); attacker handler sub_823564F0. Grab 360/361 (or 358/359 by facing, +0x152C) -> hold
+  356/357 (loops; pressing attack) -> finisher 384/385 -> idle. +0x1220 keeps 121 after the kill (not a live
+  state). The kill ends with the attacker's clip (4.13 s; 4.77 s with the 138-frame swap).
+- Harness: build/live/killtrace.py (KT_FINISH=x, KT_SHOTS=1, KT_WATCH=<hex offset>, KT_GUARD=1, KT_TRACE=anim);
+  it walks first (the mission starts crouched: X does nothing then), teleports 220 units behind the guard along
+  its heading and steers in with a learned stick rotation. Peeks of 0x1600 bytes are slow: sample after acting.

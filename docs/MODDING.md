@@ -137,3 +137,10 @@ shaders (depth of field, bloom). Formats such as `.set` and `.k2es` are undocume
 
 For developers: `TENCHU_TRACE=mods` logs every redirected file, `TENCHU_TRACE=textures` every
 replaced texture.
+
+## Animations
+
+Animation mods made for ISO rebuilding (for example a replacement `MOTION/player.m`) work as file mods or
+zip mods, like any other file. Choosing between several animations for the same move, such as alternative
+stealth kills, is in development: see [ANIMATION_MODDING.md](ANIMATION_MODDING.md) for the motion formats,
+how the game picks a motion, and the current state.

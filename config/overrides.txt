@@ -60,3 +60,6 @@
 82378620
 823786A8
 82378758
+
+# runtime/kernel/anim_variants.cpp (motion substitution, docs/ANIMATION_MODDING.md)
+822CAA80  # request a clip (chara, index, set, logical id): rules may pick another clip
