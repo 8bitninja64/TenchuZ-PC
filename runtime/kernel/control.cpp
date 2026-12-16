@@ -50,6 +50,9 @@ struct Controller {
     std::set<std::string> flags;
     // pin: guest words written again on every poll (about once a frame), e.g. to hold NPCs in place.
     std::vector<std::pair<uint32_t, std::vector<uint32_t>>> pins;
+    // pinchar: characters whose position and heading pins drop when the game hands them over as a
+    // kill victim (+0xD44 bit 0x200), so the kill animation can move them.
+    std::vector<uint32_t> pinnedCharacters;
 };
 
 Controller& controller() {
@@ -310,12 +313,30 @@ void execute(Controller& c, Clock::time_point now) {
             for (std::string word; stream >> word;) words.push_back(uint32_t(strtoul(word.c_str(), nullptr, 16)));
             std::erase_if(c.pins, [&](const auto& pin) { return pin.first == address; });
             if (!words.empty() && c.pins.size() < 256) c.pins.emplace_back(address, std::move(words));
+        } else if (command == "pinchar") {
+            // pinchar <character>: pins its position (+0x70, +0xD80) and heading (+0x80, +0xDA4) as they
+            // are now; released by itself when the character becomes a kill victim (any kill kind).
+            std::string where;
+            stream >> where;
+            const uint32_t chara = guestAddress(where);
+            const auto words = [](uint32_t address, int count) {
+                std::vector<uint32_t> out;
+                for (int i = 0; i < count; ++i) out.push_back(tz::load32(address + uint32_t(i) * 4));
+                return out;
+            };
+            for (const auto& [offset, count] : {std::pair{0x70u, 3}, {0xD80u, 3}, {0x80u, 1}, {0xDA4u, 1}}) {
+                std::erase_if(c.pins, [&](const auto& pin) { return pin.first == chara + offset; });
+                if (c.pins.size() < 256) c.pins.emplace_back(chara + offset, words(chara + offset, count));
+            }
+            if (std::find(c.pinnedCharacters.begin(), c.pinnedCharacters.end(), chara) == c.pinnedCharacters.end())
+                c.pinnedCharacters.push_back(chara);
         } else if (command == "unpin") {
             // unpin <address> | unpin all
             std::string where;
             stream >> where;
             if (where == "all") {
                 c.pins.clear();
+                c.pinnedCharacters.clear();
             } else {
                 const uint32_t address = guestAddress(where);
                 std::erase_if(c.pins, [&](const auto& pin) { return pin.first == address; });
@@ -402,6 +423,12 @@ void poll() {
         }
     }
     execute(c, now);
+    std::erase_if(c.pinnedCharacters, [&](uint32_t chara) {
+        if (!(tz::load32(chara + 0xD44) & 0x200)) return false;  // not handed over as a victim yet
+        std::erase_if(c.pins, [&](const auto& pin) { return pin.first >= chara && pin.first < chara + 0x2000; });
+        logf("[control] pinchar %08X released (kill victim)", chara);
+        return true;
+    });
     for (const auto& [address, words] : c.pins) {
         for (size_t i = 0; i < words.size(); ++i) tz::store32(address + uint32_t(i) * 4, words[i]);
     }

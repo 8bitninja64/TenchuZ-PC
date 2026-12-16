@@ -1034,7 +1034,8 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   state 25 never ended); swaps inside the crouched family work. Harness: killtrace.py KT_PLACE=1 KT_WAITIDLE=1
   KT_APPROACH=rear|front|left|right KT_STANCE=crouch (cheats invisible/silent/health); killmatrix.sh = full matrix.
   Drop kill (kind 6, state 69, 334/335): sword drawn, fall onto a guard, X in the air; harness KT_DRAW=b KT_HEIGHT=250
-  KT_PIN=1. Control `pin <addr> <words>` rewrites guest words every poll (holds guards still), `unpin <addr>|all`;
+  KT_PIN=1. Control `pin <addr> <words>` rewrites guest words every poll, `unpin <addr>|all`; `pinchar <chara>` holds a
+  character (position + heading) and releases it itself when it becomes a kill victim (+0xD44 bit 0x200);
   build/live/record_spot.py records a player's spot (F8 snapshot, pinned guards, trail).
   Mode bits are the u64 at +0x1230: the bits live in the u32 at +0x1234. Kinds (all need the sword drawn): 5 crouched
   (RB held, any angle, 336/337), 16 hanging from a ledge with the guard above (346/347), 7/8 wall hug (LS click, slide,

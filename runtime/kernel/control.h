@@ -16,6 +16,7 @@
 //                          (or a pointer chain addr>off>off: each '>' loads, then adds off)
 //   poke <addr> <hex>...   write guest words at a peek-style address (testing aid)
 //   pin <addr> <hex>...    write them again on every poll (about once a frame); unpin <addr>|all
+//   pinchar <chara>        pin a character's position and heading; released when it becomes a kill victim
 //   list <head> <next> [n] walk a linked list from *head (next pointer at +next), n words each
 //   findf <f> [<f>...]     log guest addresses holding these consecutive floats
 //   countstart / countstop <file>  count guest function entries in between, write them (builds
