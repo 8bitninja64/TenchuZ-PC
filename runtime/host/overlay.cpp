@@ -1217,6 +1217,20 @@ bool drawMods(Settings& st) {
     }
     ImGui::Spacing();
     changed |= ImGui::Checkbox("Use mods", &st.fileMods);
+    {
+        // Animation packs (docs/ANIMATION_PACKS.md): applied at the next start, like the mods themselves.
+        static const int atStart = st.killAnimations;
+        static const char* const kKillModes[] = {"Original only", "Original and packs (random)", "Packs only"};
+        ImGui::BeginDisabled(!st.fileMods);
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16);
+        int mode = std::clamp(st.killAnimations, 0, 2);
+        if (ImGui::Combo("Stealth-kill animations", &mode, kKillModes, 3)) {
+            st.killAnimations = mode;
+            changed = true;
+        }
+        ImGui::EndDisabled();
+        if (st.killAnimations != atStart) wrappedText(kGold, "Restart the game to change the kill animations.");
+    }
     ImGui::Separator();
 
     const auto list = mods::list();

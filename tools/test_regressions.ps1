@@ -10,7 +10,7 @@ function Check-Exit([string]$step) {
   if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)." }
 }
 foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language', 'release_layout', 'resolve_watch', 'network',
-                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh', 'achievements', 'native_text', 'anim_variants', 'anim_sets') {
+                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh', 'achievements', 'native_text', 'anim_variants', 'anim_sets', 'anim_packs') {
   $sources = @("tools/test_$test.cpp")
   $includes = @('/Iruntime')
   if ($test -in @('language', 'animation_timing')) { $sources += 'runtime/host/settings.cpp' }
@@ -58,8 +58,12 @@ Check-Exit 'Options menu words (text atlas)'
 Check-Exit 'Motion substitution rules'
 & "$scratch/test_anim_sets.exe"
 Check-Exit 'Extra motion clips (set merge)'
+& "$scratch/test_anim_packs.exe"
+Check-Exit 'Animation packs (manifest, clips, build, pairing)'
 Invoke-Python tools/test_tz_motion.py
 Check-Exit 'Motion file parser/writer (.m)'
+Invoke-Python tools/test_tzanim.py
+Check-Exit 'Animation pack tool (tzanim.py)'
 Invoke-Python tools/check_options_menu.py
 Check-Exit 'Every setting in Options > Recomp Settings (or F1-only with a reason)'
 & "$scratch/test_shader_control.exe"

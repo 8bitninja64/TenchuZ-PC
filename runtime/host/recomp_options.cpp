@@ -375,6 +375,14 @@ std::vector<Category> build() {
 
     Category modList{"Mods", "Mods replace game files.\nAdd mods: F1/Esc > Mods.", {}};
     modList.items.push_back(toggle("Use Mods", "Mods load when the game starts.", &Settings::fileMods, true));
+    {
+        Item kills = list<int>("Kill Animations", "Stealth kills from animation packs:\nthe game's own, both at random, or the packs'.",
+                               &Settings::killAnimations, {0, 1, 2},
+                               [](int v) { return std::string(v == 0 ? "Original Only" : v == 1 ? "Original and Packs" : "Packs Only"); },
+                               true);
+        kills.enabled = [] { return settings().fileMods; };
+        modList.items.push_back(kills);
+    }
     for (const mods::Mod& mod : mods::list()) {
         if (!mod.error.empty()) continue;
         Item item;

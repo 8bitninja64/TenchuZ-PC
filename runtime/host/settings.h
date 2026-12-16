@@ -78,6 +78,7 @@ struct Settings {
     bool texturePacks = true;     // [mods] replacement textures from mods/textures
     bool dumpTextures = false;    // [mods] write every new game texture to mods/dump/textures
     bool fileMods = true;         // [mods] game files replaced from mods/files/<mod>/ (next start)
+    int killAnimations = 1;       // [mods] kill_animations: 0 original, 1 mixed (original + packs), 2 custom only (next start)
     std::string playAs;           // [extras] play_as: a CHAR.bin character for the player model (kernel/play_as.h)
     // Keyboard bindings: controller control -> key names ("w", "space", "mouse1", ...).
     std::map<std::string, std::string> keys;

@@ -17,6 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "kernel/anim_packs.h"
+
 namespace tz::animsets {
 
 struct MotionFileInfo {
@@ -46,5 +48,10 @@ bool mergeEvents(const std::vector<uint8_t>& base, size_t baseMotions, const std
 // builds on the mod's pair. Nothing: serve the file as usual.
 std::optional<std::filesystem::path> redirect(const std::string& discPath);
 std::string statusText();
+
+// Active animation packs (anim_packs.h, mods/files/*/tzanim.json) under [mods] kill_animations: their
+// clips are the player set's extension (TENCHU_ANIM_EXTRA, a developer switch, wins over them).
+// Builds the merged set on first use; the variants carry the runtime ids their clips got.
+const std::vector<animpacks::BuiltVariant>& packVariants();
 
 }  // namespace tz::animsets

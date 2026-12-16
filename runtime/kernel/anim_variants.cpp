@@ -9,10 +9,13 @@
 #ifndef TZ_ANIM_CORE_ONLY
 #include "kernel/kernel.h"
 #include "guest/host.h"
+#include "host/settings.h"
+#include "kernel/anim_sets.h"
 
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <random>
 #endif
 
 namespace tz::anim {
@@ -22,6 +25,15 @@ bool isKillPairId(uint16_t logical) {
     // 0x82A15008 pairs them that way). 324..355: crouched/front/side/drop/wall kills (launcher
     // sub_8233F730, kinds 0-12); 356..387: the standing kill (sub_823564F0 / victim sub_823023F0).
     return logical >= 324 && logical <= 387;
+}
+
+int partnerOf(uint16_t logical) {
+    if (logical == 339) return 340;
+    if (logical == 340) return 339;
+    if (logical == 388) return 389;
+    if (logical == 389) return 388;
+    if (isKillPairId(logical)) return logical ^ 1;
+    return -1;
 }
 
 namespace {
@@ -93,13 +105,12 @@ void Rules::add(Rule rule) {
     rules_.erase(std::remove_if(rules_.begin(), rules_.end(), [&](const Rule& r) { return r.logical == rule.logical; }),
                  rules_.end());
     rules_.push_back(std::move(rule));
-    // Pair attacker (even) and victim (odd) ids of the kill family when both have rules.
+    // Pair the two sides of a synchronized kill when both have rules.
     for (Rule& r : rules_) {
         r.pairBase = -1;
-        if (!isKillPairId(r.logical)) continue;
-        const uint16_t base = uint16_t(r.logical & ~1u);
-        const bool hasEven = find(base) != nullptr, hasOdd = find(uint16_t(base + 1)) != nullptr;
-        if (hasEven && hasOdd) r.pairBase = base;
+        const int partner = r.partner >= 0 ? r.partner : partnerOf(r.logical);
+        if (partner < 0 || !find(uint16_t(partner))) continue;
+        r.pairBase = std::min<int>(r.logical, partner);
     }
 }
 
@@ -109,10 +120,19 @@ const Rule* Rules::find(uint16_t logical) const {
     return nullptr;
 }
 
-std::optional<Clip> Rules::choose(uint16_t logical, uint32_t pick) {
+std::optional<Clip> Rules::choose(uint16_t logical, uint32_t pick, size_t* chosen) {
     const Rule* rule = find(logical);
     if (!rule) return std::nullopt;
     uint32_t choice = pick;
+    if (!rule->weights.empty() && rule->weights.size() == rule->choices.size()) {
+        uint64_t total = 0;
+        for (uint32_t w : rule->weights) total += w;
+        if (total) {
+            uint64_t at = pick % total;
+            choice = 0;
+            while (choice + 1 < rule->weights.size() && at >= rule->weights[choice]) at -= rule->weights[choice++];
+        }
+    }
     if (rule->pairBase >= 0) {
         const uint16_t base = uint16_t(rule->pairBase);
         auto it = std::find_if(pairChoice_.begin(), pairChoice_.end(), [&](const PairChoice& p) { return p.base == base; });
@@ -121,12 +141,55 @@ std::optional<Clip> Rules::choose(uint16_t logical, uint32_t pick) {
             choice = it->choice;
             pairChoice_.erase(it);
         } else if (it != pairChoice_.end()) {
-            it->choice = pick;  // the same side again (its partner never asked): a new kill
+            it->choice = choice;  // the same side again (its partner never asked): a new kill
         } else {
-            pairChoice_.push_back({base, logical, pick});
+            pairChoice_.push_back({base, logical, choice});
         }
     }
-    return rule->choices[choice % rule->choices.size()];
+    const size_t index = choice % rule->choices.size();
+    if (chosen) *chosen = index;
+    return rule->choices[index];
+}
+
+Rules rulesFromVariants(const std::vector<animpacks::BuiltVariant>& variants, animpacks::Mode mode) {
+    Rules rules;
+    if (mode == animpacks::Mode::Original) return rules;
+    std::vector<const animpacks::Context*> order;  // contexts in the order their first variant came
+    for (const auto& v : variants)
+        if (v.context && std::find(order.begin(), order.end(), v.context) == order.end()) order.push_back(v.context);
+    for (const animpacks::Context* context : order) {
+        Rule attacker, victim;
+        attacker.logical = context->attacker;
+        victim.logical = context->victim;
+        attacker.partner = context->victim;
+        victim.partner = context->attacker;
+        if (mode == animpacks::Mode::Mixed) {
+            for (Rule* r : {&attacker, &victim}) {
+                r->choices.push_back(Clip::keepOriginal());
+                r->weights.push_back(1);
+                r->labels.push_back("original");
+            }
+        }
+        for (const auto& v : variants) {
+            if (v.context != context) continue;
+            auto clip = [](int id) {
+                if (id < 0) return Clip::keepOriginal();
+                Clip c;
+                c.index = uint16_t(id);
+                c.set = 1;
+                return c;
+            };
+            attacker.choices.push_back(clip(v.attackerClip));
+            victim.choices.push_back(clip(v.victimClip));
+            for (Rule* r : {&attacker, &victim}) {
+                r->weights.push_back(uint32_t(v.weight));
+                r->labels.push_back(v.label);
+            }
+        }
+        rules.add(std::move(attacker));
+        rules.add(std::move(victim));
+    }
+    return rules;
 }
 
 #ifndef TZ_ANIM_CORE_ONLY
@@ -141,12 +204,41 @@ bool g_loaded = false;
 std::string g_status = "no rules";
 std::atomic<uint32_t> g_requests{0}, g_substituted{0}, g_rejected{0};
 
+std::mt19937 g_random;
+bool g_packRules = false;
+
 void loadLocked() {
     g_rules.clear();
     g_loaded = true;
+    g_packRules = false;
+    // TENCHU_ANIM_SEED fixes the random variant choice (tests); otherwise it differs every run.
+    const char* seed = std::getenv("TENCHU_ANIM_SEED");
+    g_random.seed(seed && *seed ? uint32_t(std::strtoul(seed, nullptr, 10)) : std::random_device{}());
     const char* env = std::getenv("TENCHU_ANIM_SWAP");
     if (!env || !*env) {
-        g_status = "no rules";
+        const auto mode = animpacks::Mode(std::clamp(host::settings().killAnimations, 0, 2));
+        if (mode == animpacks::Mode::Original) {
+            g_status = "kill animations: original only";
+            return;
+        }
+        const auto& variants = animsets::packVariants();
+        if (variants.empty()) {
+            g_status = "no animation packs";
+            return;
+        }
+        g_rules = rulesFromVariants(variants, mode);
+        g_packRules = true;
+        g_status = std::to_string(variants.size()) + " pack variants (" + animpacks::modeName(mode) + ")";
+        logf("[animpack] %s", g_status.c_str());
+        for (const Rule& r : g_rules.rules()) {
+            const auto* context = animpacks::contextOfLogical(r.logical);
+            std::string alts;
+            for (size_t i = 0; i < r.choices.size(); ++i)
+                alts += " " + (r.choices[i].original ? std::string("original") : std::to_string(r.choices[i].index)) + "x" +
+                        std::to_string(r.weights[i]);
+            logf("[animpack]   %s logical %u ->%s%s", context ? context->name : "?", r.logical, alts.c_str(),
+                 r.pairBase >= 0 ? " (paired)" : "");
+        }
         return;
     }
     std::string error;
@@ -212,18 +304,30 @@ TZ_OVERRIDE(822CAA80) {
     const anim::Clip original{uint16_t(ctx.r4.u32), uint16_t(ctx.r5.u32)};
     anim::g_requests.fetch_add(1, std::memory_order_relaxed);
     std::optional<anim::Clip> chosen;
+    std::string label;
     {
         std::lock_guard lock(anim::g_mutex);
         if (!anim::g_loaded) anim::loadLocked();
-        if (!anim::g_rules.empty()) chosen = anim::g_rules.choose(logical, anim::g_requests.load());
+        if (!anim::g_rules.empty() && anim::g_rules.find(logical)) {
+            size_t index = 0;
+            // Pack variants pick at random (by weight); TENCHU_ANIM_SWAP alternatives in turn.
+            chosen = anim::g_rules.choose(logical, anim::g_packRules ? anim::g_random() : anim::g_requests.load(), &index);
+            if (const anim::Rule* rule = anim::g_rules.find(logical); chosen && rule && index < rule->labels.size())
+                label = rule->labels[index];
+        }
+    }
+    if (chosen && chosen->original) {
+        if (!label.empty())
+            logf("[anim] %s %08X logical %u: %s (clip %u@%u)", anim::role(chara), chara, logical, label.c_str(), original.index, original.set);
+        chosen.reset();
     }
     if (chosen && !(*chosen == original)) {
         uint32_t frames = 0;
         if (anim::clipLoaded(*chosen, &frames)) {
             anim::g_substituted.fetch_add(1, std::memory_order_relaxed);
-            logf("[anim] %s %08X state %u/%u logical %u: clip %u@%u -> %u@%u (%u frames)", anim::role(chara), chara,
+            logf("[anim] %s %08X state %u/%u logical %u: clip %u@%u -> %u@%u (%u frames)%s%s", anim::role(chara), chara,
                  load32(chara + 0x1220), load32(chara + 0x1224), logical, original.index, original.set, chosen->index,
-                 chosen->set, frames);
+                 chosen->set, frames, label.empty() ? "" : ", ", label.c_str());
             ctx.r4.u64 = chosen->index;
             ctx.r5.u64 = chosen->set;
         } else {

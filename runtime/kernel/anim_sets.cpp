@@ -7,6 +7,7 @@
 #include "host/settings.h"
 #include "kernel/kernel.h"
 #include "kernel/mod_manager.h"
+#include "host/update_check.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -185,13 +186,63 @@ bool readBase(const std::string& discPath, const std::filesystem::path* modded, 
     return mods::gameAccess().read(discPath, *data);
 }
 
+std::vector<animpacks::BuiltVariant> g_variants;
+
+bool packsWanted(const std::string& set) {
+    return set == "player" && !extensionFor(set) && host::settings().killAnimations != 0 &&
+           !mods::activeAnimationPacks().empty();
+}
+
+std::string runtimeVersion() {
+    std::string v = host::update::version();
+    if (!v.empty() && (v[0] == 'v' || v[0] == 'V')) v.erase(0, 1);
+    return v;
+}
+
+// Every active pack's clips as one extension (anim_packs.cpp), each pack checked on its own: a refused
+// pack is left out with the reason in the log, the others still load.
+bool packExtension(const std::vector<uint8_t>& baseM, const std::vector<uint8_t>& baseSqu, std::vector<uint8_t>* extM,
+                   std::vector<uint8_t>* extSqu, std::string* summary) {
+    std::vector<animpacks::Pack> packs;
+    for (const auto& active : mods::activeAnimationPacks()) {
+        const std::filesystem::path root = active.root;
+        animpacks::Pack pack;
+        pack.source = active.mod;
+        std::vector<animpacks::Issue> issues;
+        const auto read = [&](const std::string& relative, std::vector<uint8_t>& data) {
+            return readFile(root / std::filesystem::u8path(relative), &data);
+        };
+        if (!animpacks::loadPack(read, &pack, &issues, runtimeVersion())) {
+            logf("[animpack] %s: refused: %s", active.mod.c_str(), animpacks::describe(issues).c_str());
+            continue;
+        }
+        for (const auto& issue : issues)
+            if (!issue.error) logf("[animpack] %s: note: %s%s%s", active.mod.c_str(), issue.where.c_str(), issue.where.empty() ? "" : ": ", issue.message.c_str());
+        packs.push_back(std::move(pack));
+    }
+    animpacks::BuildResult result;
+    std::vector<animpacks::Issue> issues;
+    const bool ok = animpacks::build(packs, baseM, baseSqu, &result, &issues);
+    for (const auto& issue : issues)
+        logf("[animpack] %s%s%s%s", issue.error ? "refused: " : "note: ", issue.where.c_str(), issue.where.empty() ? "" : ": ", issue.message.c_str());
+    if (!ok || result.clips == 0) return false;
+    for (const auto& note : result.notes) logf("[animpack] loaded %s", note.c_str());
+    *extM = std::move(result.extensionM);
+    *extSqu = std::move(result.extensionSqu);
+    g_variants = std::move(result.variants);
+    *summary = std::to_string(result.notes.size()) + (result.notes.size() == 1 ? " animation pack, " : " animation packs, ") +
+               std::to_string(g_variants.size()) + " variants";
+    return true;
+}
+
 const Built& build(const std::string& set, const std::string& folder, const std::filesystem::path* modM,
                    const std::filesystem::path* modSqu) {
     Built& b = g_built[set];
     if (b.tried) return b;
     b.tried = true;
     const auto extension = extensionFor(set);
-    if (!extension) return b;
+    const bool packs = packsWanted(set);
+    if (!extension && !packs) return b;
     auto fail = [&](const std::string& why) -> const Built& {
         g_status = set + " extension refused: " + why + " (original motions kept)";
         logf("[anim] %s", g_status.c_str());
@@ -200,23 +251,31 @@ const Built& build(const std::string& set, const std::string& folder, const std:
     std::vector<uint8_t> baseM, baseSqu, extM, extSqu, outM, outSqu;
     if (!readBase(folder + set + ".m", modM, &baseM)) return fail("cannot read " + set + ".m");
     if (!readBase(folder + set + ".squ", modSqu, &baseSqu)) return fail("cannot read " + set + ".squ");
-    if (!readFile(*extension, &extM)) return fail("cannot read " + utf8(*extension));
-    auto squPath = *extension;
-    squPath.replace_extension(".squ");
-    if (std::filesystem::exists(squPath) && !readFile(squPath, &extSqu)) return fail("cannot read " + utf8(squPath));
-    std::string why;
+    std::string why, packSummary;
+    if (extension) {
+        if (!readFile(*extension, &extM)) return fail("cannot read " + utf8(*extension));
+        auto squPath = *extension;
+        squPath.replace_extension(".squ");
+        if (std::filesystem::exists(squPath) && !readFile(squPath, &extSqu)) return fail("cannot read " + utf8(squPath));
+    } else if (!packExtension(baseM, baseSqu, &extM, &extSqu, &packSummary)) {
+        g_variants.clear();
+        return fail("no animation pack could be loaded");
+    }
     const auto baseInfo = inspect(baseM, &why);
     if (!baseInfo) return fail(set + ".m: " + why);
     const auto extInfo = inspect(extM, &why);
-    if (!extInfo) return fail(utf8(extension->filename()) + ": " + why);
+    if (!extInfo) return fail((extension ? utf8(extension->filename()) : std::string("pack clips")) + ": " + why);
     if (!mergeMotions(baseM, extM, &outM, &why)) return fail(why);
     if (!mergeEvents(baseSqu, baseInfo->motions, extSqu, extInfo->motions, &outSqu, &why)) return fail(why);
     const auto dir = userDataDirectory() / "anim_sets";
     b.motions = dir / (set + ".m");
     b.events = dir / (set + ".squ");
-    if (!writeFile(b.motions, outM) || !writeFile(b.events, outSqu)) return fail("cannot write " + utf8(dir));
+    if (!writeFile(b.motions, outM) || !writeFile(b.events, outSqu)) {
+        g_variants.clear();
+        return fail("cannot write " + utf8(dir));
+    }
     b.ok = true;
-    g_status = set + ": " + std::to_string(extInfo->motions) + " extra clips as runtime ids " +
+    g_status = (packSummary.empty() ? "" : packSummary + "; ") + set + ": " + std::to_string(extInfo->motions) + " extra clips as runtime ids " +
                std::to_string(baseInfo->motions) + "-" + std::to_string(baseInfo->motions + extInfo->motions - 1) +
                (modM ? " (on a file mod's motions)" : "");
     logf("[anim] %s", g_status.c_str());
@@ -232,8 +291,8 @@ std::optional<std::filesystem::path> redirect(const std::string& discPath) {
     if (dot == std::string::npos) return std::nullopt;
     const std::string set = file.substr(0, dot), ext = file.substr(dot + 1);
     if (set != "player" || (ext != "m" && ext != "squ")) return std::nullopt;
-    if (!extensionFor(set)) return std::nullopt;
     std::lock_guard lock(g_mutex);
+    if (!extensionFor(set) && !packsWanted(set)) return std::nullopt;
     // Both files must come from the same source: a file mod's pair if it replaces either.
     const auto& active = mods::activeFiles();
     const auto mIt = active.find(folder + set + ".m"), sIt = active.find(folder + set + ".squ");
@@ -247,6 +306,15 @@ std::optional<std::filesystem::path> redirect(const std::string& discPath) {
 std::string statusText() {
     std::lock_guard lock(g_mutex);
     return g_status;
+}
+
+const std::vector<animpacks::BuiltVariant>& packVariants() {
+    static const std::vector<animpacks::BuiltVariant> none;
+    // Built with the set (redirect); the rules may ask first: build it the same way now.
+    redirect("data/motion/player.m");
+    std::lock_guard lock(g_mutex);
+    const auto it = g_built.find("player");
+    return it != g_built.end() && it->second.ok ? g_variants : none;
 }
 #endif
 

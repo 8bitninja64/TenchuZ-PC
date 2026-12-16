@@ -178,6 +178,10 @@ dump_textures = false
 ; File mods: mods/files/<mod name>/ holds files laid out like the disc (DATA/MODEL/...); each
 ; replaces the game's file of the same path. Applied at the next start.
 file_mods = true
+; Stealth-kill animation packs (mods/files/<pack>/tzanim.json, docs/ANIMATION_PACKS.md):
+; original = the game's kills only, mixed = the game's and the packs' at random, custom = the
+; packs' wherever they have one. Applied at the next start.
+kill_animations = mixed
 
 [extras]
 ; Play as one of the game's own characters (Esc > Extras): EV00 = Rikimaru, EV02, EV01,
@@ -367,6 +371,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             if (key == "texture_packs") settings.texturePacks = parseBool(value);
             else if (key == "dump_textures") settings.dumpTextures = parseBool(value);
             else if (key == "file_mods") settings.fileMods = parseBool(value);
+            else if (key == "kill_animations") settings.killAnimations = value == "original" ? 0 : value == "custom" ? 2 : 1;
         } else if (section == "extras") {
             if (key == "play_as") settings.playAs = value;
         } else if (section == "keyboard") {
@@ -623,6 +628,7 @@ void saveSettings() {
         {"mods", "texture_packs", text(s.texturePacks)},
         {"mods", "dump_textures", text(s.dumpTextures)},
         {"mods", "file_mods", text(s.fileMods)},
+        {"mods", "kill_animations", s.killAnimations == 0 ? "original" : s.killAnimations == 2 ? "custom" : "mixed"},
         {"extras", "play_as", s.playAs},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},

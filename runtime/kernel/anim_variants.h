@@ -15,12 +15,20 @@
 #include <string>
 #include <vector>
 
+#include "kernel/anim_packs.h"
+
 namespace tz::anim {
 
 struct Clip {
     uint16_t index = 0;  // runtime motion index in the set (= motionCount - 1 - position in the .m file)
     uint16_t set = 0;    // motion set slot (0 COMMON, 1 PLAYER, 2 RK, ... as in the game's name table)
-    bool operator==(const Clip& o) const { return index == o.index && set == o.set; }
+    bool original = false;  // "play the game's own clip" (a choice in a variant pool)
+    bool operator==(const Clip& o) const { return index == o.index && set == o.set && original == o.original; }
+    static Clip keepOriginal() {
+        Clip c;
+        c.original = true;
+        return c;
+    }
 };
 
 // One rule: requests for `logical` play one of `choices` instead of the original clip.
@@ -29,8 +37,15 @@ struct Clip {
 struct Rule {
     uint16_t logical = 0;
     std::vector<Clip> choices;
-    int pairBase = -1;  // -1: not paired
+    std::vector<uint32_t> weights;     // per choice (empty: pick = request counter, as TENCHU_ANIM_SWAP)
+    std::vector<std::string> labels;   // per choice, for the log (optional)
+    int partner = -1;   // the other side's logical id (-1: kill-family parity, see partnerOf)
+    int pairBase = -1;  // -1: not paired; else the lower id of the pair
 };
+
+// The synchronized partner of a kill logical id: even/odd in 324..387 except the door kill (340
+// attacker / 339 victim), and the ceiling kill 388/389. -1 for other ids.
+int partnerOf(uint16_t logical);
 
 class Rules {
 public:
@@ -43,11 +58,13 @@ public:
     bool empty() const { return rules_.empty(); }
     const Rule* find(uint16_t logical) const;
 
-    // Chooses a clip for a request. `pick` selects among alternatives for unpaired rules and for the
+    // Chooses a clip for a request. `pick` (a random or counting number) selects among alternatives,
+    // by weight when the rule has weights, for unpaired rules and for the
     // side of a pair that asks first (the victim does in grabs and crouched kills, the attacker in the
     // standing finisher); the partner's next request takes that choice and ends the pairing. A side
     // asking again before its partner did starts a new pairing. Returns nothing when no rule applies.
-    std::optional<Clip> choose(uint16_t logical, uint32_t pick);
+    // The returned clip may be Clip::keepOriginal(). `chosen` (optional) receives the choice number.
+    std::optional<Clip> choose(uint16_t logical, uint32_t pick, size_t* chosen = nullptr);
 
     const std::vector<Rule>& rules() const { return rules_; }
 
@@ -66,7 +83,13 @@ private:
 // Verified 2026-12-16 by runtime trace (docs/ANIMATION_MODDING.md): standing and crouched kills.
 bool isKillPairId(uint16_t logical);
 
-// Runtime state (guest side): loads rules from TENCHU_ANIM_SWAP / [animation] at the first request.
+// Rules for pack variants (anim_packs.h), set slot 1 (PLAYER): per context one attacker and one victim
+// rule with the same choice order, paired with each other. Mixed: the original (weight 1) and every
+// variant; Custom: the variants only; Original: no rules.
+Rules rulesFromVariants(const std::vector<animpacks::BuiltVariant>& variants, animpacks::Mode mode);
+
+// Runtime state (guest side): loads rules at the first request: TENCHU_ANIM_SWAP (developer switch,
+// wins), else the active animation packs (anim_packs.h) under [animation] kill_animations.
 void reloadRules();
 std::string statusText();
 

@@ -22,6 +22,7 @@ struct Part {
 struct Mod {
     std::string name;  // folder name, or the zip's name without .zip
     std::string source;  // "folder" or "zip"
+    bool animationPack = false;  // has a valid tzanim.json (docs/ANIMATION_PACKS.md); its part is kAnimationPart
     bool enabled = true;
     std::string error;   // a zip that could not be installed
     std::string note;    // e.g. files another mod also changes
@@ -33,6 +34,16 @@ zipmods::GameAccess gameAccess();
 
 // Lower-case disc path -> host file, for the parts that were on when the game started.
 const std::map<std::string, std::filesystem::path>& activeFiles();
+
+// Animation packs (docs/ANIMATION_PACKS.md): a mod whose top folder (or a zip's shallowest folder with
+// one) holds tzanim.json. Its pack files are one part, key kAnimationPart, never served as game files.
+inline constexpr const char* kAnimationPart = "animpack";
+struct AnimationPack {
+    std::string mod;               // the mod's name
+    std::filesystem::path root;    // folder holding tzanim.json (a zip's is extracted into mods/cache)
+};
+// Packs of enabled mods whose pack part is on, as the game started (alphabetical by mod name).
+const std::vector<AnimationPack>& activeAnimationPacks();
 
 // The current catalog (scans mods/files the first time; zips are installed then).
 std::vector<Mod> list();

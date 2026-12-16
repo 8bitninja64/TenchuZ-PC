@@ -1,0 +1,146 @@
+{
+  "$schema": "../../../docs/schemas/tzanim-1.schema.json",
+  "format": "tzanim",
+  "formatVersion": 1,
+  "id": "example.full-features",
+  "name": "Full example",
+  "version": "1.2.0",
+  "authors": [
+    {
+      "name": "Example Animator",
+      "role": "animation",
+      "url": "https://example.com/animator"
+    },
+    {
+      "name": "Example Rigger",
+      "role": "skeleton mapping"
+    }
+  ],
+  "license": "CC-BY-4.0",
+  "description": "Shows every field of format version 1: two contexts, an x- vendor block, all five event types and a tool-specific event.",
+  "homepage": "https://example.com/full-features",
+  "minRuntime": "0.6.0",
+  "game": {
+    "titleId": "465307D7",
+    "motionSet": "player",
+    "baseMotions": 441
+  },
+  "skeleton": {
+    "id": "tenchuz.human28",
+    "bones": 28
+  },
+  "frameRate": 30,
+  "clips": [
+    {
+      "id": "rear_atk",
+      "file": "clips/full_rear.m",
+      "motion": 0,
+      "frames": 150,
+      "role": "attacker",
+      "rootMotion": "none",
+      "nativeEvents": {
+        "copyFrom": 145
+      },
+      "events": [
+        {
+          "frame": 40,
+          "type": "sound",
+          "cue": "game:1203",
+          "volume": 0.8,
+          "id": "slash_sound"
+        },
+        {
+          "frame": 42,
+          "type": "impact",
+          "bone": 10,
+          "strength": 0.7
+        },
+        {
+          "frame": 44,
+          "type": "camera",
+          "shot": "close",
+          "duration": 45,
+          "blend": 6,
+          "target": "attacker"
+        },
+        {
+          "frame": 120,
+          "type": "x-studio-marker",
+          "note": "tool-specific: ignored by the game"
+        }
+      ],
+      "x-studio": {
+        "take": 3
+      }
+    },
+    {
+      "id": "rear_vic",
+      "file": "clips/full_rear.m",
+      "motion": 1,
+      "frames": 160,
+      "role": "victim",
+      "rootMotion": "in-place",
+      "nativeEvents": {
+        "copyFrom": 146
+      },
+      "events": [
+        {
+          "frame": 43,
+          "type": "blood",
+          "target": "victim",
+          "bone": 4,
+          "amount": 0.6,
+          "direction": [
+            0,
+            0.3,
+            1
+          ],
+          "style": "spray"
+        },
+        {
+          "frame": 44,
+          "type": "dismember",
+          "part": "head",
+          "bone": 5
+        }
+      ]
+    },
+    {
+      "id": "finisher_atk",
+      "file": "clips/full_finisher.m",
+      "motion": 0,
+      "frames": 130,
+      "role": "attacker",
+      "rootMotion": "translates"
+    }
+  ],
+  "variants": [
+    {
+      "id": "rear_full",
+      "context": "crouch-rear",
+      "attacker": "rear_atk",
+      "victim": "rear_vic",
+      "weight": 3,
+      "label": "Full rear kill",
+      "x-studio": {
+        "previewCamera": "orbit"
+      }
+    },
+    {
+      "id": "finisher_attacker_only",
+      "context": "standing-finisher",
+      "attacker": "finisher_atk",
+      "victim": "original",
+      "weight": 1,
+      "label": "New finisher, original victim"
+    }
+  ],
+  "createdWith": {
+    "tool": "Tenchu Z Assassination Studio",
+    "version": "0.1.0"
+  },
+  "x-studio": {
+    "project": "full-features.tzstudio",
+    "schemaHint": "vendor data: the game ignores x- keys"
+  }
+}

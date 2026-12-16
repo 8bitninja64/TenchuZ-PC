@@ -1,0 +1,44 @@
+{
+  "format": "tzanim",
+  "formatVersion": 1,
+  "id": "example.minimal",
+  "name": "Minimal example",
+  "version": "1.0.0",
+  "authors": [
+    {
+      "name": "Example Author"
+    }
+  ],
+  "license": "CC0-1.0",
+  "game": {
+    "titleId": "465307D7",
+    "motionSet": "player",
+    "baseMotions": 441
+  },
+  "skeleton": {
+    "id": "tenchuz.human28",
+    "bones": 28
+  },
+  "frameRate": 30,
+  "clips": [
+    {
+      "id": "rear_atk",
+      "file": "clips/rear_kill.m",
+      "motion": 0,
+      "frames": 140,
+      "role": "attacker",
+      "rootMotion": "none",
+      "nativeEvents": {
+        "copyFrom": 145
+      }
+    }
+  ],
+  "variants": [
+    {
+      "id": "rear_new_attacker",
+      "context": "crouch-rear",
+      "attacker": "rear_atk",
+      "victim": "original"
+    }
+  ]
+}

@@ -121,6 +121,8 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/cheats.cpp
     runtime/kernel/anim_variants.cpp
     runtime/kernel/anim_sets.cpp
+    runtime/kernel/anim_packs.cpp
+    runtime/kernel/json_lite.cpp
     runtime/kernel/native_options.cpp
     runtime/kernel/mmio_fault.cpp
     runtime/kernel/host_registry.cpp

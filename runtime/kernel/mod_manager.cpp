@@ -2,7 +2,9 @@
 #include "mod_manager.h"
 
 #include "host/settings.h"
+#include "kernel/anim_packs.h"
 #include "kernel.h"
+#include "host/update_check.h"
 
 #include <SDL3/SDL.h>
 
@@ -21,6 +23,8 @@ namespace {
 
 struct PartFiles {
     Part part;
+    bool pack = false;                 // an animation pack's files (not game files)
+    std::filesystem::path packRoot;
     size_t rootIndex = 0;
     std::string group;
     std::vector<std::pair<std::string, std::filesystem::path>> files;  // lower-case disc path, host file
@@ -100,6 +104,98 @@ void applyChoices(Entry& entry) {
     entry.mod.enabled = it->second.enabled;
     for (auto& part : entry.parts)
         if (auto p = it->second.parts.find(part.part.key); p != it->second.parts.end()) part.part.enabled = p->second;
+}
+
+std::vector<std::pair<std::string, std::filesystem::path>> filesIn(const std::filesystem::path& folder);
+
+// The folder holding tzanim.json: `folder` itself, else its only subfolder that has one.
+std::optional<std::filesystem::path> packRootIn(const std::filesystem::path& folder) {
+    std::error_code error;
+    if (std::filesystem::is_regular_file(folder / "tzanim.json", error)) return folder;
+    std::optional<std::filesystem::path> found;
+    for (const auto& item : std::filesystem::directory_iterator(folder, error)) {
+        if (!item.is_directory(error) || !std::filesystem::is_regular_file(item.path() / "tzanim.json", error)) continue;
+        if (found) return std::nullopt;  // ambiguous: two packs in one mod
+        found = item.path();
+    }
+    return found;
+}
+
+// A zip's pack: the shallowest folder with tzanim.json, extracted into <cache>/pack (again when the zip
+// changed: the installer clears <cache> then). Nothing when the zip has no pack.
+std::optional<std::filesystem::path> extractPack(const std::filesystem::path& zip, const std::filesystem::path& cache,
+                                                 std::string* problem) {
+    const auto target = cache / "pack";
+    std::error_code error;
+    zipmods::Archive archive;
+    if (!archive.open(zip, *problem)) return std::nullopt;
+    std::string prefix;
+    size_t depth = SIZE_MAX;
+    for (const auto& entry : archive.entries()) {
+        if (entry.directory()) continue;
+        const size_t slash = entry.name.rfind('/');
+        const std::string file = lower(slash == std::string::npos ? entry.name : entry.name.substr(slash + 1));
+        if (file != "tzanim.json") continue;
+        const size_t d = size_t(std::count(entry.name.begin(), entry.name.end(), '/'));
+        if (d < depth) {
+            depth = d;
+            prefix = slash == std::string::npos ? "" : entry.name.substr(0, slash + 1);
+        }
+    }
+    if (depth == SIZE_MAX) return std::nullopt;
+    if (std::filesystem::is_regular_file(target / "tzanim.json", error)) return target;  // already extracted
+    std::filesystem::remove_all(target, error);
+    std::vector<uint8_t> data;
+    for (const auto& entry : archive.entries()) {
+        if (entry.directory() || entry.name.compare(0, prefix.size(), prefix) != 0) continue;
+        const std::string relative = entry.name.substr(prefix.size());
+        if (relative.empty() || relative.find("..") != std::string::npos || relative[0] == '/' || relative.find(':') != std::string::npos)
+            continue;
+        if (!archive.extract(entry, data, *problem)) return std::nullopt;
+        const auto out = target / pathOf(relative);
+        std::filesystem::create_directories(out.parent_path(), error);
+        std::ofstream file(out, std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        if (!file) {
+            *problem = "cannot write " + text(out);
+            return std::nullopt;
+        }
+    }
+    return target;
+}
+
+// This build's version without a leading 'v' ("dev" outside releases: minRuntime is then not checked).
+std::string runtimeVersion() {
+    std::string v = host::update::version();
+    if (!v.empty() && (v[0] == 'v' || v[0] == 'V')) v.erase(0, 1);
+    return v;
+}
+
+// Lists a pack as the mod's animation part (after checking its manifest; clips are checked at load).
+void addPack(Entry& entry, const std::filesystem::path& root) {
+    std::ifstream file(root / "tzanim.json", std::ios::binary);
+    const std::string json((std::istreambuf_iterator<char>(file)), {});
+    animpacks::Manifest manifest;
+    std::vector<animpacks::Issue> issues;
+    if (!animpacks::parseManifest(json, &manifest, &issues, runtimeVersion())) {
+        entry.mod.note += std::string(entry.mod.note.empty() ? "" : "; ") + "animation pack refused: " + animpacks::describe(issues);
+        logf("[animpack] %s: refused: %s", entry.mod.name.c_str(), animpacks::describe(issues).c_str());
+        return;
+    }
+    PartFiles part;
+    part.pack = true;
+    part.packRoot = root;
+    part.group = "ANIMPACK";
+    part.files = filesIn(root);
+    part.part.key = kAnimationPart;
+    part.part.files = part.files.size();
+    std::set<std::string> contextNames;
+    for (const auto& v : manifest.variants) contextNames.insert(v.context);
+    part.part.label = "Stealth-kill animations: " + manifest.name + " " + manifest.version + " (" +
+                      std::to_string(manifest.variants.size()) + (manifest.variants.size() == 1 ? " variant, " : " variants, ") +
+                      std::to_string(contextNames.size()) + (contextNames.size() == 1 ? " kill)" : " kills)");
+    entry.mod.animationPack = true;
+    entry.parts.push_back(std::move(part));
 }
 
 std::string signature() {
@@ -209,9 +305,24 @@ void scanLocked() {
                          std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
                 for (size_t i = 0; i < result.roots.size(); ++i)
                     addFiles(entry, i, result.roots[i], result.roots.size(), filesIn(folder / std::to_string(i)));
+                std::string problem;
+                if (const auto root = extractPack(item.path, folder, &problem)) addPack(entry, *root);
+                else if (!problem.empty()) entry.mod.note += "animation pack not extracted: " + problem;
             }
         } else {
-            addFiles(entry, 0, "", 1, filesIn(item.path));
+            const auto root = packRootIn(item.path);
+            auto files = filesIn(item.path);
+            if (root) {
+                // The pack's own files are not game files.
+                // "" when the pack is the mod folder itself, else its subfolder's name.
+                const std::string prefix = *root == item.path ? std::string() : text(root->filename());
+                files.erase(std::remove_if(files.begin(), files.end(), [&](const auto& f) {
+                                return prefix.empty() || f.first.compare(0, prefix.size() + 1, prefix + "/") == 0;
+                            }),
+                            files.end());
+            }
+            addFiles(entry, 0, "", 1, files);
+            if (root) addPack(entry, *root);
         }
         applyChoices(entry);
         g_catalog.push_back(std::move(entry));
@@ -224,7 +335,7 @@ void scanLocked() {
         if (!entry.mod.enabled || !entry.mod.error.empty()) continue;
         std::set<std::string> own;
         for (const auto& part : entry.parts)
-            if (part.part.enabled)
+            if (part.part.enabled && !part.pack)
                 for (const auto& [path, host] : part.files) {
                     (void)host;
                     auto [it, added] = owner.emplace(path, m);
@@ -379,7 +490,7 @@ const std::map<std::string, std::filesystem::path>& activeFiles() {
             if (!entry.mod.enabled || !entry.mod.error.empty()) continue;
             size_t count = 0;
             for (const auto& part : entry.parts) {
-                if (!part.part.enabled) continue;
+                if (!part.part.enabled || part.pack) continue;
                 for (const auto& [path, host] : part.files) files[path] = host;
                 count += part.files.size();
             }
@@ -388,6 +499,22 @@ const std::map<std::string, std::filesystem::path>& activeFiles() {
         return files;
     }();
     return index;
+}
+
+const std::vector<AnimationPack>& activeAnimationPacks() {
+    static const auto packs = [] {
+        std::vector<AnimationPack> list;
+        activeFiles();  // the same moment fixes both (choices at start)
+        std::lock_guard lock(g_mutex);
+        if (!host::settings().fileMods) return list;
+        for (const auto& entry : g_catalog) {
+            if (!entry.mod.enabled || !entry.mod.error.empty()) continue;
+            for (const auto& part : entry.parts)
+                if (part.pack && part.part.enabled) list.push_back({entry.mod.name, part.packRoot});
+        }
+        return list;
+    }();
+    return packs;
 }
 
 std::vector<Mod> list() {

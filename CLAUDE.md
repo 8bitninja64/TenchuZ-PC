@@ -1042,3 +1042,23 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   guard around the corner; 342/344), 9-12 chain (X in the clip's .squ window, 2nd guard within 400; 348-355), 4 standing
   10-150 above/below (332/333). 17 ceiling hang (skill 15 byte +0x14F7, RB + jump into a ceiling, guard 200-500 below; 388/389). Seen in
   game: 5, 6, 7, 8, 16, 17, 18/19 (through a closed sliding door, one per leaf: 340/339), chain x2. record_spot.py RS_CEILING=<1-3> pokes the skill byte at spawn. The training stage is the easiest place to test.
+
+## Animation packs (2026-12-16, branch anim/stealth-kill-expansion)
+- Format tzanim v1: docs/ANIMATION_PACKS.md (spec), docs/schemas/tzanim-1.schema.json, docs/ASSASSINATION_STUDIO.md
+  (guide for editor makers), examples/animpacks (manifests only). A pack = mods/files/<mod>/tzanim.json (or its single
+  subfolder, or a zip's shallowest one, extracted to mods/cache/<zip>/pack) + clips/*.m (+ .squ).
+- Runtime: kernel/json_lite.* (strict JSON), kernel/anim_packs.* (manifest rules, clip checks, build: rest-pose fill from
+  id 409, events copied with nativeEvents.copyFrom), mod_manager (pack = part key "animpack", group ANIMPACK, never served
+  as game files; activeAnimationPacks() frozen at start like activeFiles), anim_sets (packs are the player set's
+  extension when [mods] kill_animations != original and no TENCHU_ANIM_EXTRA; packVariants()), anim_variants
+  (rulesFromVariants: per context an attacker and a victim rule, weighted, paired via partnerOf: 339<->340, 388<->389,
+  else parity; Clip::keepOriginal; std::mt19937, TENCHU_ANIM_SEED fixes it). Packs follow "Use mods" (file_mods).
+  Settings row: Options > Recomp Settings > Mods "Kill Animations", F1 > Mods combo. Log lines "[animpack]".
+- Tools: tools/tzanim.py (validate/init/clip/info/pack/example; example = local game-derived test pack, never share),
+  tools/test_tzanim.py, tools/test_anim_packs.cpp (in test_regressions.ps1). tools/blender/tz_blender.py (Blender 5.3:
+  rig/import/export/roundtrip), tools/blender/examples/author_overhead_strike.py (original clip -> pack).
+- Skeleton verified: motion bone i = i-th MD_* frame of FC_M_00_00_00.X (DFS order); quaternions are D3D row-vector
+  order (conjugate for Blender). Round trip of 11 clips exact to 1e-6.
+- Harness: build/live/killtrace.py KT_KILLANIM=original|mixed|custom (also turns file_mods on for the run; the user's
+  own ini has file_mods = false). build/live/packcheck*.sh. The user's mods folder holds the kunoichi zip mod: packs
+  build on its player.m (same 441 motions).
