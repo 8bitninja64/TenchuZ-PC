@@ -321,6 +321,9 @@ enemy grab, and the kill grading `sub_822D5D90` lists exactly the victim ids of 
   animations. Player state 73 (`sub_82346858`): opens the door leaves, snaps to the doorway, plays 340
   (clip 159), no chain. Guard state 74 (`sub_82304598`): placed behind the leaf facing the door, pushed
   away, 339 (clip 161), falls, dead. An open or moving door gives the ordinary kinds instead.
+  **Kind 19 confirmed in game (training stage, 2026-12-16, guards free):** sword drawn, at a closed sliding
+  door with the guard behind it: player state 73 340 and guard state 74 339 in the same frame, the player back
+  in idle 3.6 s later, no further guard requests (dead). Kind 18 (same animations, other leaf) not seen yet.
 - **Kind 8, wall hug** (mirror of the confirmed kind 7): slide the other way (loop motion 121, = 118 + 3);
   guard near player + 80 * dir(yaw) + 100 * dir(yaw - pi/2); no door may be found beside the wall; state
   79, 344 / 345 (clips 135 / 136).
