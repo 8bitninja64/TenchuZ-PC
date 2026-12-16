@@ -292,6 +292,39 @@ Kind 16 is the kill from a ledge hang: the guard above is pulled down (the finde
 Kind 17 (mode bit 0x4000), 18/19 (a type-0x10000000 object in the way) and 4 (standing on a ledge)
 were not reached yet.
 
+**Kinds 16-19 (second code reading, checked by second readers).** The launcher hands these victims over
+with `sub_822F2118(victim, player, type, perfect)` instead of `sub_822F1F88`; the victim's state comes from
+`sub_822EFE68` (table 0x822EFFE4: 8 -> 80, 9 -> 81, 11/12 -> 74). The game has no other stealth-kill
+path: every other `sub_822F2118` / `sub_822F20A8` / `sub_822F2208` hand-over is a throw, stun, carry or
+enemy grab, and the kill grading `sub_822D5D90` lists exactly the victim ids of the kinds here (plus 389).
+
+- **Kind 16, ledge hang** (in game, see the table above). Player state 32 (`sub_823535D8`, mode 0x80000)
+  with the sword drawn; the guard within 40 in height of the ledge point `+0xF4` and within 100 of the
+  point 30 units forward onto the ledge, clear ray; X pressed. Player 346 then 75 (or 96) and keeps
+  hanging; guard state 80 (`sub_822FDB38`): pulled to the player, 347, falls, 615 on landing, state 48.
+- **Kind 17, ceiling hang.** Needs skill 15 (level byte `+0x14F7`, set at spawn by `sub_8233EDF8`;
+  hang time by level 1/2/3: drop at 300/900/2700 timer units, a warning rumble from 200/600/2400).
+  Hold RB and jump into a ceiling within 80 units above the chest (or grapple to it, state 35): state
+  101 (`sub_82355208`), mode 0x02004000, 441 then the hang loop 442, the sword is sheathed. X with a
+  guard 200-500 below and within 100 sideways (clear ray, last match in the AI list wins): the player
+  plays 388 (clip 162) and keeps hanging; guard state 81 (`sub_822FDD38`): pulled up to the player, 389
+  (clip 164), falls, 615, dead. Releasing RB drops the player (448).
+  **Confirmed in game (training stage, 2026-12-16)**, with the skill byte poked to 3 (no menu unlock needed:
+  only the hang entry reads it): RB + jump into a ceiling 441 -> 442, shimmy 443/445, kind 17 with the guard
+  379 below, X: player 388 (state 101/30), guard state 81 389 at the same moment, 615 four seconds later,
+  no more requests (dead); the player went back to 442 and dropped with 448 on releasing RB.
+- **Kinds 18/19, through a sliding door.** Type 0x10000000 objects are sliding-door leaves (door search
+  `sub_822EA520`, doorway registry `*0x82B65740`: two arrays of 32-byte doorway points, one per axis).
+  Sword drawn, guard within 200 at the same height (|dy| < 10), and the line between the chests (bone 24)
+  first hits a closed, idle door leaf (not moving, door flag 0x08 clear) while the player faces the door
+  square-on (yaw bands of 60 degrees per axis). 19 when leaf B is nearer the stand point, else 18; same
+  animations. Player state 73 (`sub_82346858`): opens the door leaves, snaps to the doorway, plays 340
+  (clip 159), no chain. Guard state 74 (`sub_82304598`): placed behind the leaf facing the door, pushed
+  away, 339 (clip 161), falls, dead. An open or moving door gives the ordinary kinds instead.
+- **Kind 8, wall hug** (mirror of the confirmed kind 7): slide the other way (loop motion 121, = 118 + 3);
+  guard near player + 80 * dir(yaw) + 100 * dir(yaw - pi/2); no door may be found beside the wall; state
+  79, 344 / 345 (clips 135 / 136).
+
 **Perfect kills.** `+0x1530` bit 0x4, passed to the victim (`sub_822F1F88` 4th argument): set by every
 chain, and by the timing meter `+0x1518` (phase +0x1520 random per target, amplitude by difficulty
 1.35 / 1.25 / 1.15) when it touches 0; sound 70 plays on that frame. Effect: victim mode 0xE0 instead
