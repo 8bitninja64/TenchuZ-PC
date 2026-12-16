@@ -278,6 +278,11 @@ it the easiest place to test kills.
 | Chain x2 | rear kill (kind 1), then X during the kill on two more guards | 326 / 327 (145 / 146) -> state 77 348 / 349 (137 / 138) -> 350 / 351 (139 / 140) |
 | Standing hold | sword sheathed, grab from behind then B; and grab from the front, drag, RB, X | 360 -> 356 -> 362 -> 386 / 387; 358 -> 356 -> 362 -> 376 -> 378 -> 380 / 381 |
 
+Second session (same stage, guards held with `pinchar`, which releases each guard on the frame it
+becomes a victim): both hanging kills now looked right to the player (the plain `pin` had held the
+guard in place during the pull-down); a triple chain 326 -> 348 -> 350 -> 352 followed the cycle; Y in
+the standing hold played only the victim's 365 (no attacker 364), unlike the earlier scripted runs.
+
 Kind 16 is the kill from a ledge hang: the guard above is pulled down (the finder's 0x80000 branch).
 Kind 17 (mode bit 0x4000), 18/19 (a type-0x10000000 object in the way) and 4 (standing on a ledge)
 were not reached yet.
