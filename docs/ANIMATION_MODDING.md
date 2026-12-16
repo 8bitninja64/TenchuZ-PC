@@ -2,9 +2,11 @@
 
 Status (2026-12-16, branch `anim/stealth-kill-expansion`): the motion formats are parsed and written
 byte-exact, the rear stealth kill is traced end to end, and a runtime hook can send any motion request to
-another clip without touching the disc. A proof of concept swapped the rear kill's grab and its finisher
-for other clips of the same family, verified in Mission 1. Packs, a Blender pipeline and menu options are
-not built yet (see [Plan](#plan)).
+another clip without touching the disc. Verified in Mission 1: the rear kill's grab and finisher swapped
+for other clips of the same family; several finishers offered as alternatives (attacker and victim stay
+paired); and **new clips** (not on the disc) added to the player's motion set and played as the finisher,
+with every original motion unchanged. Packs, a Blender pipeline and menu options are not built yet (see
+[Plan](#plan)).
 
 Everything here was recovered from the game's own code and from runtime traces of the recompiled build.
 Addresses are guest addresses in `default.xex` (Tenchu Z, disc USA/Europe). No game data is in the
@@ -144,6 +146,41 @@ Verified in Mission 1 (Windows, RTX 3070, three runs each, same route):
 Not verified yet: sound timing by ear, the camera across every finisher, a victim that differs from the
 first guard of Mission 1, other missions, multiplayer, saving during or after a substituted kill.
 
+### Alternatives
+
+`|` offers several clips for one logical id; listing the original clip keeps it in the pool. Verified
+(three runs): `384=362@1|364@1|283@1,385=363@1|365@1|284@1` played 283/284 twice and the original
+362/363 once; the victim always got its attacker's partner clip, and every kill completed. The choice
+comes from a request counter for now (a seeded random pick is planned). The pair memory is global: two
+kills at the same moment (multiplayer) could mix choices; not handled yet.
+
+## New clips (extending a motion set)
+
+Because runtime ids count down from the end of the file, motions **prepended** to a set get new ids above
+the existing ones and every original id keeps its clip. `runtime/kernel/anim_sets.cpp` merges an
+extension file (same `.m` format, same bones; motion *j* becomes runtime id `count + j`) into the set at
+load time and appends its `.squ` entries; the merged pair goes to `<user dir>/anim_sets/` and is served in
+place of `DATA/MOTION/player.m` / `PLAYER.squ`. If a file mod replaces the set (the kunoichi motions), the
+merge builds on the mod's files. Validation refuses wrong bone counts, truncated files, broken event
+tables and more than 65535 motions; the original files are then served.
+
+Developer switch (until packs exist): `TENCHU_ANIM_EXTRA=player:<extension.m>` (events from
+`<extension>.squ` beside it, if present). `tz_motion.py derive` makes a test extension from your own
+disc's clips, for example the default finisher pair slowed down 1.5x:
+
+```
+python tools/tz_motion.py derive game/DATA/MOTION/player.m game/DATA/MOTION/PLAYER.squ build/anim_test/slowkill.m 362*1.5 363*1.5
+TENCHU_ANIM_EXTRA=player:<path>/build/anim_test/slowkill.m
+TENCHU_ANIM_SWAP=384=441@1,385=442@1
+```
+
+Verified (three runs, Mission 1): the log reports `2 extra clips as runtime ids 441-442`, the finisher
+plays 441/442 (178 and 202 frames), finisher to idle took 6.11-6.12 s (178 frames at 30 fps + blend; the
+original takes 4.13 s), the guard died and the ninja walked on. All 441 original ids in the merged file are
+byte-identical to the disc's, and the requests during the run resolved to the same clips as without the
+extension. Events are copied from the source clips unchanged (not retimed). Such derived files are game
+data: keep them local.
+
 ## Compatibility rules (what makes a clip safe to swap in)
 
 | Requirement | Why | Checked by |
@@ -176,12 +213,13 @@ Gates: each step lands only after the one before it is verified in game.
 2. **Kill contexts:** trace the other attack contexts the game supports (crouched, from above, from the
    front or side, `sub_8233F730` / `sub_82345780` / `sub_822E2450` in the attack decision) and which input
    picks each rear-kill outcome; extend the family table and the pairing rule per context.
-3. **Variants:** rules with alternatives chosen per kill (random within the same context only), pairing
-   kept; original always selectable.
-4. **Packs:** a pack in `mods/files/<pack>/` with `animation.ini` (name, author, version, game id
-   465307D7, rules by logical id) and optional `.m`/`.squ` of new clips, loaded into a free set slot
-   through the game's own parser (`sub_823AB8F0`), validated before use (`tz_motion.py` rules). The mod
-   manager stays the only list of mods; packs ship only their own animation data.
+3. **Variants:** done in principle (`|` alternatives, pairing, original selectable). Still to do: a
+   seeded random pick, per-kill pair memory, and limiting choices to the current context.
+4. **Packs:** done in principle for new clips (set extension, validated). Still to do: a pack in
+   `mods/files/<pack>/` with `animation.ini` (name, author, version, game id 465307D7, rules by logical id)
+   plus its extension `.m`/`.squ`, listed and switched by the existing mod manager (it currently keeps
+   only game files from zips: packs need it to keep their `animation.ini` and extension files too).
+   Packs ship only their own animation data.
 5. **Blender:** export the 28-bone rig from the player's own disc (`FC_M_00_00_00.X`, `kernel/xmesh.cpp`),
    import/export clips as glTF; prove an unchanged round trip first, then one original kill. Coordinate
    conversion, bind pose and root motion need checking; tools only, no game-derived files committed.
@@ -192,10 +230,11 @@ Gates: each step lands only after the one before it is verified in game.
 
 ## Tools and tests
 
-- `tools/tz_motion.py`: info, list, show, diff, json, roundtrip, squ. `tools/test_tz_motion.py`
+- `tools/tz_motion.py`: info, list, show, diff, json, roundtrip, squ, derive. `tools/test_tz_motion.py`
   (synthetic data, byte-exact round trip, id mapping, malformed input).
-- `tools/test_anim_variants.cpp`: rule parsing, alternatives, pairing, malformed rules (both in
-  `tools/test_regressions.ps1`).
+- `tools/test_anim_variants.cpp`: rule parsing, alternatives, pairing, malformed rules.
+- `tools/test_anim_sets.cpp`: set merge keeps every original id, new ids follow, event tables rebased,
+  malformed input refused (all in `tools/test_regressions.ps1`).
 - `build/live/killtrace.py` (local harness): Mission 1, invisible, teleport behind the nearest guard,
   steer in, attack, optional finisher button (`KT_FINISH=x`), screenshots (`KT_SHOTS=1`), watchpoint
   (`KT_WATCH=<offset>`, `KT_GUARD=1` for the victim).

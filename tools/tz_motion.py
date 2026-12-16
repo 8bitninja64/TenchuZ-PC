@@ -27,6 +27,11 @@ Usage:
     tz_motion.py json  <file.m> <id> [out.json]    one motion as JSON (our own exchange format)
     tz_motion.py roundtrip <file.m>                parse + write, check byte-exact
     tz_motion.py squ   <file.squ> [id ...]         event table summary / blocks (runtime ids)
+    tz_motion.py derive <set.m> <set.squ> <out.m> <id>[*<time scale>] ...
+                                                   an extension file (anim_sets.h) from clips of your own
+                                                   disc: out.m + out.squ, clip j = new runtime id count + j.
+                                                   Events are copied unchanged (not rescaled). Local use only:
+                                                   the result is game data and must not be shared.
 """
 import hashlib
 import json
@@ -173,6 +178,47 @@ def main(argv):
             same_layout += layout
             print(f"id {a.id_of_pos(pos):4d} pos {pos:4d}: {'same key layout' if layout else 'layout differs'}, "
                   f"{len(bones)} bones changed, frames {ma['frames']}->{mb['frames']}")
+        return 0
+    if cmd == "derive":
+        src = parse(open(argv[2], "rb").read())
+        squ = open(argv[3], "rb").read()
+        table = []
+        for i in range(len(squ) // 4):
+            (o,) = struct.unpack_from(">I", squ, i * 4)
+            if o == 0xFFFFFFFF:
+                break
+            table.append(o)
+        out_motions, blocks = [], []
+        for spec in argv[5:]:
+            mid, _, scale = spec.partition("*")
+            mid, scale = int(mid), float(scale or 1)
+            m = src.by_id(mid)
+            tracks = [{"rot": [(k[0] * scale,) + tuple(k[1:]) for k in t["rot"]],
+                       "pos": [(k[0] * scale,) + tuple(k[1:]) for k in t["pos"]]} for t in m["tracks"]]
+            length = m["length"] * scale
+            out_motions.append({"length": length, "frames": int(round(length / TICKS_PER_FRAME)), "tracks": tracks})
+            o = table[mid] if mid < len(table) else 0
+            if o:
+                # The block runs to the next block (any entry's offset above it) or the end of the file.
+                end = min([x for x in table if x > o] + [len(squ)])
+                blocks.append(squ[o:end])
+            else:
+                blocks.append(None)
+        # Extension files are in plain order: motion j = new id count + j (the merge reverses them).
+        ext = MotionFile(out_motions, src.bones)
+        data = write(ext)
+        open(argv[4], "wb").write(data)
+        n = len(blocks)
+        table_bytes = (n + 1) * 4
+        out = bytearray(table_bytes)
+        for j, b in enumerate(blocks):
+            if b:
+                struct.pack_into(">I", out, j * 4, len(out))
+                out += b
+        struct.pack_into(">I", out, n * 4, 0xFFFFFFFF)
+        squ_path = argv[4][:-2] + ".squ" if argv[4].endswith(".m") else argv[4] + ".squ"
+        open(squ_path, "wb").write(bytes(out))
+        print(f"{argv[4]}: {n} clips ({', '.join(argv[5:])}); events in {squ_path}")
         return 0
     if cmd == "squ":
         data = open(argv[2], "rb").read()

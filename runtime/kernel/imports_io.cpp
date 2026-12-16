@@ -6,6 +6,7 @@
 #include "host/settings.h"
 #include "mod_manager.h"
 #include "play_as.h"
+#include "anim_sets.h"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -319,6 +320,19 @@ bool resolveLocation(const std::string& guestPath, Location& location) {
         if (auto replacement = playas::redirect(relative)) {
             location = {};
             location.host = *replacement;
+            return true;
+        }
+    }
+    if (rootName == "game" && !rest.empty() && (rest.back() == 'm' || rest.back() == 'M' || rest.back() == 'u' || rest.back() == 'U')) {
+        std::string relative = lower(rest);
+        std::replace(relative.begin(), relative.end(), '\\', '/');
+        while (!relative.empty() && relative.front() == '/') relative.erase(relative.begin());
+        // Extra motion clips (anim_sets.h): the set merged with its extension, built on a file
+        // mod's version of the set when one replaces it (so before file mods).
+        if (auto merged = animsets::redirect(relative)) {
+            TZ_TRACE("mods", "[anim] %s -> %s", guestPath.c_str(), utf8(*merged).c_str());
+            location = {};
+            location.host = *merged;
             return true;
         }
     }

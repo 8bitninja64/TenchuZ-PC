@@ -120,6 +120,7 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/native_overrides.cpp
     runtime/kernel/cheats.cpp
     runtime/kernel/anim_variants.cpp
+    runtime/kernel/anim_sets.cpp
     runtime/kernel/native_options.cpp
     runtime/kernel/mmio_fault.cpp
     runtime/kernel/host_registry.cpp

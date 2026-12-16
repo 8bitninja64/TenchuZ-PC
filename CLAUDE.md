@@ -1017,3 +1017,8 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Harness: build/live/killtrace.py (KT_FINISH=x, KT_SHOTS=1, KT_WATCH=<hex offset>, KT_GUARD=1, KT_TRACE=anim);
   it walks first (the mission starts crouched: X does nothing then), teleports 220 units behind the guard along
   its heading and steers in with a learned stick rotation. Peeks of 0x1600 bytes are slow: sample after acting.
+- New clips: kernel/anim_sets.cpp merges an extension .m (motions PREPENDED in reverse, so originals keep their ids
+  and extension motion j = id count + j; .squ entries appended) into <user dir>/anim_sets/, served by imports_io
+  resolve before file mods (built on a file mod's player.m/.squ when one is active). TENCHU_ANIM_EXTRA=player:<file.m>
+  (developer switch); tz_motion.py derive makes test extensions locally (build/anim_test, game data, never commit).
+  Verified: 1.5x finisher as ids 441/442 played, 6.12 s vs 4.13 s, 441/441 original ids byte-identical.
