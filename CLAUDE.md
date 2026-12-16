@@ -1022,7 +1022,8 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   resolve before file mods (built on a file mod's player.m/.squ when one is active). TENCHU_ANIM_EXTRA=player:<file.m>
   (developer switch); tz_motion.py derive makes test extensions locally (build/anim_test, game data, never commit).
   Verified: 1.5x finisher as ids 441/442 played, 6.12 s vs 4.13 s, 441/441 original ids byte-identical.
-- Kill contexts (docs/ANIMATION_MODDING.md "Kill contexts"): B toggles crouch. Attack decision 0x82360780: standing ->
+- Kill contexts (docs/ANIMATION_MODDING.md "Kill contexts"): B draws the sword (RB crouches); "crouched" in
+  these notes means sword drawn (+0xE1E = 1). Attack decision 0x82360780: standing ->
   sub_822E2450 (sliding DOORS, states 43/44: test kills away from doors) then sub_82355FA0 (state 121; +0x152C =
   heading test only: 1 behind -> grab 360, 0 front/side -> 358); crouched -> sub_8233F730 (kind in +0x152C from the
   finder sub_82290C30: rear 25 (326/327), front 63 (324/325), sides 65/67 (328-331), height 75 (332/333); state
@@ -1032,3 +1033,6 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   the victim asks first in crouched kills (pairing fixed for that). Cross-family swaps can STALL the handler (362 in
   state 25 never ended); swaps inside the crouched family work. Harness: killtrace.py KT_PLACE=1 KT_WAITIDLE=1
   KT_APPROACH=rear|front|left|right KT_STANCE=crouch (cheats invisible/silent/health); killmatrix.sh = full matrix.
+  Drop kill (kind 6, state 69, 334/335): sword drawn, fall onto a guard, X in the air; harness KT_DRAW=b KT_HEIGHT=250
+  KT_PIN=1. Control `pin <addr> <words>` rewrites guest words every poll (holds guards still), `unpin <addr>|all`;
+  build/live/record_spot.py records a player's spot (F8 snapshot, pinned guards, trail).

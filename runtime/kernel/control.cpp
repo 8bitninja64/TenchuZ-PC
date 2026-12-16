@@ -48,6 +48,8 @@ struct Controller {
     int burstRemaining = 0, burstIndex = 0;  // consecutive frames still to save
     std::string burstDirectory;
     std::set<std::string> flags;
+    // pin: guest words written again on every poll (about once a frame), e.g. to hold NPCs in place.
+    std::vector<std::pair<uint32_t, std::vector<uint32_t>>> pins;
 };
 
 Controller& controller() {
@@ -298,6 +300,26 @@ void execute(Controller& c, Clock::time_point now) {
             stream >> where;
             uint32_t address = guestAddress(where);
             for (std::string word; stream >> word; address += 4) tz::store32(address, uint32_t(strtoul(word.c_str(), nullptr, 16)));
+        } else if (command == "pin") {
+            // pin <address> <hex word>...: writes the words now and again on every poll until unpinned
+            // (testing aid: holds characters still). A new pin at the same address replaces the old one.
+            std::string where;
+            stream >> where;
+            const uint32_t address = guestAddress(where);
+            std::vector<uint32_t> words;
+            for (std::string word; stream >> word;) words.push_back(uint32_t(strtoul(word.c_str(), nullptr, 16)));
+            std::erase_if(c.pins, [&](const auto& pin) { return pin.first == address; });
+            if (!words.empty() && c.pins.size() < 256) c.pins.emplace_back(address, std::move(words));
+        } else if (command == "unpin") {
+            // unpin <address> | unpin all
+            std::string where;
+            stream >> where;
+            if (where == "all") {
+                c.pins.clear();
+            } else {
+                const uint32_t address = guestAddress(where);
+                std::erase_if(c.pins, [&](const auto& pin) { return pin.first == address; });
+            }
         } else if (command == "hud") {
             // hud hide|show: Esc > Display > Hide HUD (F9).
             std::string state;
@@ -380,6 +402,9 @@ void poll() {
         }
     }
     execute(c, now);
+    for (const auto& [address, words] : c.pins) {
+        for (size_t i = 0; i < words.size(); ++i) tz::store32(address + uint32_t(i) * 4, words[i]);
+    }
 }
 
 }  // namespace

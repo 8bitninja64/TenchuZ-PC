@@ -49,7 +49,7 @@ Characters (player `*0x82B58A58`, AI list `0x82B57930`) carry:
 
 | Offset | Meaning |
 |---|---|
-| `+0xE1E` (u16) | stance variant: 0 standing, 1 crouched |
+| `+0xE1E` (u16) | stance variant: 0 sword sheathed, 1 sword drawn (B); called "crouched" below, see the correction in Kill contexts |
 | `+0xE24` / `+0xE28` | requested clip: runtime index / set slot |
 | `+0xE2C` / `+0xE30` | applied clip (the animation update copies the request here) |
 | `+0xE34` | requested **logical** id |
@@ -119,7 +119,12 @@ kill contexts; they need the same trace before they are used.
 ## Kill contexts: crouched, front, side (2026-12-16)
 
 Read from the code by four readers, each checked by an independent second reader, then confirmed in game
-(table below). Buttons: X attack, B crouch (toggle).
+(table below). Buttons: X attack, B draws/sheathes the sword, RB crouches.
+
+**Naming correction (from the player, after these tests).** B draws the sword; it does not crouch (RB
+does). Everything called "crouched" in this section and its tables is the **sword-drawn** stance
+(`+0xE1E` = 1, `+0x1530` bit 0x10), and "standing" is sword sheathed. The functions, states and ids are
+unchanged; only the label was wrong. Kill kinds 0-12 are the sword-drawn kills.
 
 **Where the attack goes.** The attack decision `sub_8235ECD8` (at `0x82360780`) ORs `+0x1530` bit `0x10`
 (crouched) or `0x80` (standing) and runs the per-frame target finder `sub_82341970`, then on attack
@@ -174,7 +179,7 @@ first guard stops at a patrol point (state 0), teleport the player 70 units from
 from the guard's heading (characters face **yaw + pi**: guard yaw -3.138 walked toward +z), turn the
 player toward it, press X. `build/live/killmatrix.sh` runs the matrix; three runs per cell.
 
-| Approach | Crouched (B) | Standing |
+| Approach | Sword drawn (B) | Sword sheathed |
 |---|---|---|
 | Behind | state 25, 326 -> 145 / 327 -> 146, 4.24-4.49 s | grab 360 / 361, hold, X finisher 384 / 385 |
 | In front | state 63, 324 -> 149 / 325 -> 150, 5.18-5.27 s | grab **358 / 359**, then the same hold and finisher |
@@ -196,7 +201,18 @@ Standing hold, buttons pressed 2 s into the hold (two runs each, same results bo
 | RB, then X | 376 / 377 (300 / 301) -> second hold 378 / 379 (401 / 402) -> X: 380 / 381 (360 / 361) | dies (kill 10.2 s) |
 | A | in open ground only a drag (362 / 363) and back to the hold: 374 needs its two clearance rays (likely a wall) | lives |
 
-Not reached yet: the kill from above/below (kind 4, needs 10-150 units of height, e.g. a roof edge), the
+**Drop kill from above (kind 6, state 69).** Found by the player in Mission 1: sword drawn (B), jump
+off a roof edge above a guard, press X while falling. The game sets kind 6 when the player falls onto a
+guard (the `+0x1230` 0x2000000 bit is set only for an instant, so the finder's snapshot shows it rarely).
+Requests: guard 335 -> clip 152 first, then player state 69 / 334 -> clip 151 (172 frames, 5.7 s to
+control). Reproduced by the harness: `KT_DRAW=b KT_PIN=1 KT_PLACE=1 KT_HEIGHT=250|400 KT_BACK=30
+KT_APPROACH=rear KT_PRESSES=20` (draw the sword, pin the guard, teleport 250 or 400 units above and 30
+behind it, press X every 80 ms): both heights gave state 69, 335/334, guard dead, player back to idle.
+Without the sword drawn the same drop lands in a standing grab (state 121) instead. Recordings of the
+player's own drops (`build/live/record_spot.py`, F8 snapshots + a 1.5 s trail): the roof stood about
+500 units above the guard.
+
+Not reached yet: the kill from above/below at 10-150 units (kind 4: a low ledge), the
 player-mode kinds 5-12, the chained crouched kill (`sub_82344C70`: attack again while the clip's event
 flag `+0x10C4` bit 0 is set), the "perfect" variant (`+0x1530` bit 0x04 from the meter `+0x1518`).
 
