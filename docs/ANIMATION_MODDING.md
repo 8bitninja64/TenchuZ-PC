@@ -332,7 +332,8 @@ enemy grab, and the kill grading `sub_822D5D90` lists exactly the victim ids of 
   **Confirmed in game twice (training stage, 2026-12-16):** wall hug (state 31) sliding in the loop 121, X:
   player state 79 344 and the guard 345 in the same frame (the training guards keep their own patrol state
   172 while the kill takes their motion), no further guard requests (dead), the player back on the wall
-  (state 31, 114) 6.4 s later. Every kill kind the finder can return (0-19) has now been seen in game.
+  (state 31, 114) 6.4 s later. With this every kill kind the finder returns has been seen in game except the
+  fourth chain step (kind 12, 354/355): chains so far ran 348 -> 350 -> 352.
 
 **Perfect kills.** `+0x1530` bit 0x4, passed to the victim (`sub_822F1F88` 4th argument): set by every
 chain, and by the timing meter `+0x1518` (phase +0x1520 random per target, amplitude by difficulty
