@@ -11,6 +11,11 @@ planned *Tenchu Z Assassination Studio*, see [ASSASSINATION_STUDIO.md](ASSASSINA
 for anyone changing the runtime. Machine-readable schema: [schemas/tzanim-1.schema.json](schemas/tzanim-1.schema.json).
 Background on the game's motion system: [ANIMATION_MODDING.md](ANIMATION_MODDING.md).
 
+Platform status (2026-12-17): **Windows** verified in game (packs, zip install, all three modes, mods off,
+no packs, together with texture and model/motion mods). **Linux** (WSL, Ubuntu, headless runs without a
+picture) verified in game: a zip pack plays, Original Only plays the disc's clips. **Android**: the APK
+builds with this code; not run on a phone or the emulator with a pack. Steam Deck: not tested.
+
 Status words used below: **runtime** = the game does it today; **validated only** = checked by the
 validator and the game's loader, but not acted on in game yet; **reserved** = name taken for a later
 version, rejected today.
@@ -277,6 +282,11 @@ rather than invent one without the `x-` prefix.
    `<user folder>/anim_sets/`: the base (disc, or a file mod's `player.m`/`PLAYER.squ`), plus every
    clip of every active pack as new motions with runtime ids **441 + n** in pack order then clip order.
    Original runtime ids 0-440 are byte-identical. Event blocks are appended the same way.
+   The game reads each set's `.m` with a length from a size table in its own data (0x82A716D0, one
+   entry per set slot, the disc file's size), not the file's size. The runtime writes the served
+   file's size into that slot when it serves a `.m` of another size (merged packs, or a file mod), so
+   the whole file is read. Before this (found 2026-12-17) the last motion in the file, runtime id 0,
+   lost its final bytes.
 3. A pack that fails any check is **refused as a whole** with the reason in `TenchuZ.log`
    (`[animpack] <mod name>: refused: ...`); the game then runs as if it were not there, and the other
    packs still load. Manifest errors also show on the Mods page (the pack then lists no part to switch

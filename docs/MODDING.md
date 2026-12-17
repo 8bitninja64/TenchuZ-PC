@@ -141,6 +141,30 @@ replaced texture.
 ## Animations
 
 Animation mods made for ISO rebuilding (for example a replacement `MOTION/player.m`) work as file mods or
-zip mods, like any other file. Choosing between several animations for the same move, such as alternative
-stealth kills, is in development: see [ANIMATION_MODDING.md](ANIMATION_MODDING.md) for the motion formats,
-how the game picks a motion, and the current state.
+zip mods, like any other file. A replacement `.m` may be larger or smaller than the disc's: the game reads
+motion files with sizes from its own table, and the runtime corrects that entry for the file it serves.
+
+### Stealth-kill animation packs
+
+A stealth-kill animation pack adds new kill animations next to the game's own; it replaces nothing.
+Install it like any other mod: put the folder or the `.zip` in `mods/files` (or use Esc > Mods > Add mod).
+It shows on the Mods page as one switch, "Stealth-kill animations: <name>".
+
+Choose how they are used in Options > Game Settings > Recomp Settings > Mods > **Kill Animations**, or
+Esc > Mods > **Stealth-kill animations** (restart to apply):
+
+| Choice | What you see |
+|---|---|
+| Original Only | the game's own kills, exactly as on the disc |
+| Original and Packs (default) | each kill picks at random between the original and the installed variants |
+| Packs Only | the installed variants wherever a pack has one; the original elsewhere |
+
+Packs need **Use mods** on, like every file mod. A pack with an error is refused as a whole and the game plays its
+own kills: the reason is in `TenchuZ.log` as `[animpack] <mod>: refused: ...` (errors in `tzanim.json` also
+show on the Mods page). Packs never change your disc or your saves: the combined animation file is built in your user folder
+(`anim_sets/`) and served to the game in place of the disc's copy.
+
+Making packs: [ANIMATION_PACKS.md](ANIMATION_PACKS.md) is the format, `tools/tzanim.py` checks and zips
+packs, and `tools/blender/` imports and exports clips in Blender
+([ASSASSINATION_STUDIO.md](ASSASSINATION_STUDIO.md)). [ANIMATION_MODDING.md](ANIMATION_MODDING.md) has the
+motion formats and how the game picks a motion.

@@ -1062,3 +1062,13 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Harness: build/live/killtrace.py KT_KILLANIM=original|mixed|custom (also turns file_mods on for the run; the user's
   own ini has file_mods = false). build/live/packcheck*.sh. The user's mods folder holds the kunoichi zip mod: packs
   build on its player.m (same 441 motions).
+- Release check (2026-12-17): the game reads every .m with a size from a table at 0x82A716D0 (u32 per set slot,
+  disc sizes), allocates and reads exactly that: a merged player.m (packs) was read 2544 bytes short (runtime id 0's
+  tail). imports_io.cpp fitMotionSizeTable writes the served size into the slot holding the disc size (any .m
+  redirect: packs or file mods); logged "[mods] ... motion size table slot N updated". json_lite: Value held
+  std::pair<std::string, Value> (libstdc++ refuses an incomplete pair): now Member {first, second}.
+- killtrace.py: KT_SET="key=value;..." edits the ini for a run; KT_SETDUMP=1|quit prints player set entries;
+  KT_LINUX=1 drives ~/tenchu-linux/build/TenchuZ in WSL headless (no DISPLAY; log read from
+  ~/.local/share/TenchuZRecomp/TenchuZ.log; no screenshots). build/linux/anim_module.sh builds the Linux
+  generator from ../_Tools/XenonRecomp-tenchu (output identical to Windows: 64 units) and tenchu_game.so.
+  build/release_check/run_checks.sh = Windows zip/original/mods-off/no-packs series with a texture pack.

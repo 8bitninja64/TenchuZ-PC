@@ -194,7 +194,7 @@ struct Parser {
                 ++i;
                 Value member;
                 if (!value(&member, depth + 1)) return false;
-                v->object.emplace_back(std::move(key), std::move(member));
+                v->object.push_back(Member{std::move(key), std::move(member)});
                 space();
                 if (i < s.size() && s[i] == ',') {
                     ++i;

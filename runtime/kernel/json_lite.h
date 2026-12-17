@@ -5,10 +5,11 @@
 
 #include <cstddef>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace tz::json {
+
+struct Member;  // {key, value}: std::pair<std::string, Value> would need Value complete (libstdc++ refuses)
 
 struct Value {
     enum class Type { Null, Bool, Number, String, Array, Object };
@@ -18,7 +19,7 @@ struct Value {
     bool integer = false;  // written without fraction or exponent
     std::string string;
     std::vector<Value> array;
-    std::vector<std::pair<std::string, Value>> object;
+    std::vector<Member> object;  // in file order
 
     bool isNull() const { return type == Type::Null; }
     bool isBool() const { return type == Type::Bool; }
@@ -28,6 +29,11 @@ struct Value {
     bool isObject() const { return type == Type::Object; }
     // Object member or nullptr.
     const Value* find(const std::string& key) const;
+};
+
+struct Member {
+    std::string first;
+    Value second;
 };
 
 // Parses a whole document. On failure returns false and sets error to "line L, column C: why".

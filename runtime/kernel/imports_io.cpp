@@ -268,6 +268,40 @@ bool resolveGuestPath(const std::string& guestPath, std::filesystem::path& hostP
 
 namespace {
 
+// The motion loader (sub_823AD1E8) opens a set's .m, then reads its size from a table in the game's
+// data (0x82A716D0, one u32 per set slot holding the disc file's size), allocates exactly that and
+// reads that much. A served .m of another size (a set merged with animation packs, a file mod) was cut
+// short. Point the slot that holds the disc file's size at the served file's size; the loader reads
+// the table after the open, so this takes effect for the same load. The sizes are unique per slot.
+constexpr uint32_t kMotionSizeTable = 0x82A716D0;
+constexpr int kMotionSizeSlots = 45;
+
+uint64_t gameFileSize(const Location& location) {
+    std::error_code error;
+    if (location.disc) {
+        const DiscImage::Entry* entry = location.disc->find(location.discPath);
+        return entry && !entry->directory ? entry->size : 0;
+    }
+    const uint64_t size = std::filesystem::file_size(location.host, error);
+    return error ? 0 : size;
+}
+
+void fitMotionSizeTable(const std::string& relative, uint64_t discSize, const std::filesystem::path& served) {
+    if (relative.rfind("data/motion/", 0) != 0 || relative.size() < 3 || relative.compare(relative.size() - 2, 2, ".m") != 0)
+        return;
+    std::error_code error;
+    const uint64_t size = std::filesystem::file_size(served, error);
+    if (error || !discSize || size == discSize || size > 0x7FFFFFFF) return;
+    for (int slot = 0; slot < kMotionSizeSlots; ++slot) {
+        const uint32_t address = kMotionSizeTable + slot * 4;
+        if (load32(address) != discSize) continue;
+        store32(address, uint32_t(size));
+        logf("[mods] %s is %llu bytes (disc %llu): motion size table slot %d updated", relative.c_str(),
+             (unsigned long long)size, (unsigned long long)discSize, slot);
+        return;
+    }
+}
+
 bool resolveLocation(const std::string& guestPath, Location& location) {
     std::string path = guestPath;
     std::replace(path.begin(), path.end(), '/', '\\');
@@ -331,6 +365,7 @@ bool resolveLocation(const std::string& guestPath, Location& location) {
         // mod's version of the set when one replaces it (so before file mods).
         if (auto merged = animsets::redirect(relative)) {
             TZ_TRACE("mods", "[anim] %s -> %s", guestPath.c_str(), utf8(*merged).c_str());
+            fitMotionSizeTable(relative, gameFileSize(location), *merged);
             location = {};
             location.host = *merged;
             return true;
@@ -342,6 +377,7 @@ bool resolveLocation(const std::string& guestPath, Location& location) {
         while (!relative.empty() && relative.front() == '/') relative.erase(relative.begin());
         if (auto it = fileMods().find(relative); it != fileMods().end()) {
             TZ_TRACE("mods", "[mods] %s -> %s", guestPath.c_str(), utf8(it->second).c_str());
+            fitMotionSizeTable(relative, gameFileSize(location), it->second);
             location = {};
             location.host = it->second;
         }

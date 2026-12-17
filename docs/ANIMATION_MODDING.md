@@ -42,6 +42,13 @@ motion to JSON and rewrites them byte-exact (`roundtrip` checked on player.m, co
   `+4` motion array of 12-byte entries `{u32 frames, f32 length, bone tracks*}`, `+18` bones, `+22`
   count) and `sub_82369620` (`.squ` into `0x82B65958[slot]`). Mission 1 loads slots 0, 1, 2, 3, 7, 8,
   10, 12, 13, 15, 19 and 40.
+- **`.m` sizes come from a table, not the file** (2026-12-17). `sub_823AD1E8` opens the file, takes the
+  size from `0x82A716D0[slot]` (u32 per slot, the disc file sizes: COMMON 0x326230, PLAYER 0x914BA0, RK
+  0x34BE5C, ...), allocates exactly that and reads that much. A larger `.m` (packs merged into
+  player.m, or a file mod) was cut short: the parser then walked past the buffer for the last motion in
+  the file (runtime id 0). The runtime now writes the served file's size into the slot that holds the
+  disc size when it serves a `.m` of another size (`imports_io.cpp` fitMotionSizeTable, logged
+  `[mods] ... motion size table slot N updated`). `.squ` files are read at their real size.
 
 ## How a character picks a motion
 

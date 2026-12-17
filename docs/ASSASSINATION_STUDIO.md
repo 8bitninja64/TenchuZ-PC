@@ -141,10 +141,63 @@ blender ... -- roundtrip <player.m> <runtime id> <work dir>      import, export,
 | Packs on a zip file mod's player.m | merged and played (the kunoichi mod, same 441 motions) |
 | Menus | F1 > Mods "Stealth-kill animations"; Options > Recomp Settings > Mods "Kill Animations" |
 
-Not verified: Linux, Android, zip packs in the game (unit tests only), the door context (its pack
-variant loads; no door kill was run with it), mirrored or root-moving clips, event tracks (not played).
+Release check (2026-12-17, mission 1, crouch-rear kill, `build/live/killtrace.py`; Windows unless noted):
 
-## 8. Rights
+| Check | Result |
+|---|---|
+| Zip pack added through Esc > Mods > Add mod | copied into `mods/files`, "Added ...: 2 files. Restart the game to load it." |
+| Zip pack, Packs Only, with the kunoichi zip mod and a texture pack on | 326 -> 441 played; guard dead; player walks again; replaced textures and the kunoichi model drawn |
+| Original Only with the zip installed | no `[animpack]` lines; disc-size `PLAYER.M` read; 145/146 played |
+| Use Mods off, Packs Only chosen | no packs, no file mods; 145/146 played |
+| No pack installed, Packs Only chosen | 145/146 played; the kunoichi mod still loads (159 files) |
+| Saves, disc files, the kunoichi zip | SHA-256 identical before and after all runs |
+| Linux (WSL, headless), zip pack, Packs Only | pack loaded from the zip; 326 -> 441 played; guard dead |
+| Linux (WSL, headless), Original Only | 145/146 played |
+
+Not verified: Android in game (the APK builds), Steam Deck, Linux with a picture, the door context
+(its pack variant loads; no door kill was run with it), mirrored or root-moving clips, event tracks (not
+played).
+
+## 8. Engine facts and constraints found so far
+
+Facts a Studio (or anyone changing the runtime) needs, each with where it was established:
+
+- **Runtime ids.** The game addresses motions by runtime id = count - 1 - file position (the `.m` parser
+  fills its array in reverse). Pack clips get ids 441 + n in pack order then clip order; the 441 originals
+  keep theirs. ANIMATION_MODDING.md "Motion files".
+- **`.m` size table.** The game reads every motion set's `.m` with a length from a table in its own data
+  (0x82A716D0, u32 per set slot: COMMON 0, PLAYER 1, RK 2, ...), not the file size, and allocates exactly
+  that. The runtime corrects the slot when it serves a `.m` of another size (imports_io.cpp
+  fitMotionSizeTable). A Studio's own preview runtime or any other loader must do the same, or the last
+  motion in the file (runtime id 0) loses its tail. `.squ` files are read at their real size.
+- **Events.** A pack `.squ` block is indexed by runtime id like PLAYER.squ; `nativeEvents.copyFrom` copies
+  the original kill's block (the game's event records: sounds, hit and chain timing). Without it the
+  clip has no game events; the validator warns for chain contexts, whose follow-up window lives there.
+  The crouch-rear kill with a copied block was verified (guard dies as with the original).
+- **Pairing.** Attacker and victim clips play together; the first requester picks the variant (the
+  victim asks first in crouched kills). Door (339/340) and ceiling (388/389) kills do not follow the
+  even/odd pattern. anim_variants.cpp partnerOf.
+- **Clip length.** A clip may be longer than the original (1.5x tested); the kill state ends with the
+  attacker's clip. Swapping clips across kill families stalled the handler in one test (362 in state 25):
+  keep clips to their context.
+- **Rest pose.** Bones a clip does not key are filled from runtime id 409 frame 0 of the player's own
+  base set (disc or file mod), so a pack can stay small and carry only original keys.
+- **When packs apply.** Packs and the mode are read once at start (as all mods); a change needs a restart.
+  Packs need Use Mods on. The merged set is written to `<user folder>/anim_sets/`, built again at
+  each start from the disc (or file mod) and the active packs.
+
+Integration checklist for a Studio exporter:
+
+1. Write `tzanim.json` that passes `docs/schemas/tzanim-1.schema.json`, then run
+   `python tools/tzanim.py validate <pack>`; both must pass, warnings reviewed.
+2. Clip files: one motion per `.m` file is simplest (`motion: 0`), 28 bones, `frames * 160` length, first key at t = 0 (section 3
+   of ANIMATION_PACKS.md); quaternions in the game's order (conjugate of Blender's).
+3. Use `nativeEvents.copyFrom` with the original clip of the same context.
+4. Zip with `python tools/tzanim.py pack` (the pack folder at the zip's top level).
+5. Test in game: `[mods] kill_animations = custom`, Use Mods on, the matching kill; `TENCHU_TRACE=anim`
+   logs `logical N: clip X -> Y`. `build/live/killtrace.py` (local harness) automates mission 1 kills.
+
+## 9. Rights
 
 Ship only original work. Clips derived from the game's motions (retimed, edited, mirrored) are the
 game's data and stay on the author's machine. Credit every author in `authors`; pick a license
