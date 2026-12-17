@@ -65,6 +65,7 @@ struct SharedConstants {
     float alphaTest[4];
     float textureScale[16][2];
     uint32_t draw[4];
+    float lighting[4];  // [color] light_sources (light maps, fetch constant 7): [0] gain - 1, [1] threshold
 };
 
 // Layout of cbuffer ClipConstants in the translated vertex shaders (user clip planes).
@@ -1368,6 +1369,7 @@ struct XenosBackend::Impl {
                      fetch.width(), fetch.height());
             const auto textureStart = stamp();
             if (auto* view = textures.view(fetch)) views[slot] = view;
+            if (info.textures[slot].fetchConstant == 7) lightThreshold = textures.lastLightThreshold();
             else if (traceFrame())
                 logf("[draw]   texture %u UNSUPPORTED: type %u dimension %u format %u (shader dim %u)", uint32_t(slot),
                      fetch.type(), fetch.dimension(), fetch.format(), info.textures[slot].dimension);
@@ -1502,6 +1504,7 @@ struct XenosBackend::Impl {
         bool clipValid = false;
     } bound;
     uint64_t texturePipelineChanges = 0;
+    float lightThreshold = -1.0f;  // TextureCache::lastLightThreshold of the draw's fetch constant 7
     void forgetTextureBindings() {
         bound.texturesValid = false;
         std::memset(bound.vertexViews, 0, sizeof(bound.vertexViews));
@@ -1786,7 +1789,15 @@ struct XenosBackend::Impl {
         ID3D11SamplerState* vertexSamplers[16]{};
         // Vertex and pixel shaders share SharedConstants; pixel bindings win on overlap.
         const UINT vertexViewCount = bindTextures(vs->info, shared, vertexViews, vertexSamplers);
+        lightThreshold = -1.0f;
         const UINT pixelViewCount = ps ? bindTextures(ps->info, shared, pixelViews, pixelSamplers) : 0;
+        // Light sources ([color] light_sources): lit effects read their light map as fetch constant 7
+        // (the scene composite reads bloom there and keeps the original). Above the threshold the
+        // texture cache measured lie the pools of lanterns and lamps.
+        if (psHash != kSceneCompositeShader) {
+            shared.lighting[0] = float(host::settings().lightSources - 100) / 100.0f;
+            shared.lighting[1] = lightThreshold >= 0.0f ? lightThreshold : 0.42f;
+        }
         // Uploading or mipmapping a texture draws with its own pipeline state.
         if (textures.pipelineChanges() != texturePipelineChanges) {
             texturePipelineChanges = textures.pipelineChanges();

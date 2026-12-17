@@ -23,6 +23,7 @@ cbuffer SharedConstants : register(b1) {
     float4 g_textureScale[8];  // per texture binding (xy even, zw odd): fetch size / host texture size
     uint4 g_draw;              // x: index list byte offset (0xFFFFFFFF: auto), y: index offset,
                                // z: bit 0 guest indices in guestMemory, bit 1 32-bit, bits 2-3 endian
+    float4 g_lighting;         // light sources ([color] light_sources): x gain - 1 above the light map level y
 };
 static const float kFltMax = 3.402823466e+38;
 static const float kFltMin = 1.175494351e-38;  // smallest normal float
@@ -599,6 +600,12 @@ struct Emitter {
             line("float4 texel = " + texture + ".SampleLevel(" + sampler + ", " + coordinate + ", 0.0);");
         line("texel = ApplySwizzle(texel, g_textureSwizzle[" + std::to_string(slot / 4) + "][" +
              std::to_string(slot % 4) + "]);");
+        // Light sources: every lit effect (K2XMesh, K2XSkinMesh, Tree, Cloth, Shoji) samples its light
+        // map g_LightMapSamp as fetch constant 7 (only hdr.FXO's scene composite uses 7 otherwise; the
+        // backend passes it gain 0). Only the light of lanterns and lamps, above the level the texture
+        // cache measured for the map (TextureCache::lastLightThreshold), is scaled.
+        if (pixel && constant == 7 && count == 2)
+            line("texel.rgb += g_lighting.x * max(texel.rgb - g_lighting.y, 0.0);");
         line(fetchDestination(fetch, "texel"));
         --indent;
         line("}");

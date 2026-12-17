@@ -149,6 +149,9 @@ vibrance = 0
 haze = 0
 haze_distance = 6000
 haze_color = #4A5C80
+; Light sources: brightness of the light that lanterns, candles and lamps cast on walls and
+; floors, in percent (0 = their light off, 100 = the original, up to 300).
+light_sources = 100
 
 [audio]
 ; Master volume in percent, and mute.
@@ -344,6 +347,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "saturation") settings.saturation = std::clamp(std::stoi(value), 0, 200);
             else if (key == "vibrance") settings.vibrance = std::clamp(std::stoi(value), 0, 100);
             else if (key == "haze") settings.haze = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "light_sources") settings.lightSources = std::clamp(std::stoi(value), 0, 300);
             else if (key == "haze_distance") settings.hazeDistance = std::clamp(std::stoi(value), 500, 50000);
             else if (key == "haze_color") {
                 const std::string hex = !value.empty() && value.front() == '#' ? value.substr(1) : value;
@@ -617,6 +621,7 @@ void saveSettings() {
         {"color", "haze", std::to_string(s.haze)},
         {"color", "haze_distance", std::to_string(s.hazeDistance)},
         {"color", "haze_color", hazeColorText},
+        {"color", "light_sources", std::to_string(s.lightSources)},
         {"audio", "volume", std::to_string(s.volume)},
         {"audio", "mute", text(s.mute)},
         {"audio", "speakers", s.speakers == 1 ? "stereo" : s.speakers == 2 ? "5.1" : "auto"},

@@ -51,10 +51,8 @@ void startTimeStampBundle(uint32_t bundle) {
         for (;;) {
             const auto elapsed = std::chrono::steady_clock::now() - start;
             const uint64_t interrupt = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count() / 100);
-            FILETIME now;
-            GetSystemTimeAsFileTime(&now);
             store64(bundle + 0, interrupt);
-            store64(bundle + 8, uint64_t(now.dwHighDateTime) << 32 | now.dwLowDateTime);
+            store64(bundle + 8, uint64_t(guestSystemTime()));
             store32(bundle + 16, uint32_t(interrupt / 10000));
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }

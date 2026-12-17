@@ -250,9 +250,8 @@ TZ_IMPORT(NtSetTimerEx) {
             }
             signalObject(timer->dispatcher, 1);
             if (routine) {
-                FILETIME now;
-                GetSystemTimeAsFileTime(&now);
-                queueApc(owner, Apc{routine, {context, now.dwLowDateTime, now.dwHighDateTime}});
+                const uint64_t now = uint64_t(guestSystemTime());
+                queueApc(owner, Apc{routine, {context, uint32_t(now), uint32_t(now >> 32)}});
             }
             if (!period) return;
             next += std::chrono::milliseconds(period);
@@ -451,11 +450,7 @@ TZ_IMPORT(MmQueryStatistics) {
 
 TZ_IMPORT(KeQueryPerformanceFrequency) { ctx.r3.u64 = 49875000; }
 
-TZ_IMPORT(KeQuerySystemTime) {
-    FILETIME now;
-    GetSystemTimeAsFileTime(&now);
-    store64(ctx.r3.u32, uint64_t(now.dwHighDateTime) << 32 | now.dwLowDateTime);
-}
+TZ_IMPORT(KeQuerySystemTime) { store64(ctx.r3.u32, uint64_t(guestSystemTime())); }
 
 // ---- Failure paths ----------------------------------------------------------------------
 

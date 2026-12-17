@@ -1017,3 +1017,23 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   grading and screenshots see it. [display] console_gamma = true (F1 > Display, Options > Recomp Settings >
   Display); false gives the old picture (mission 1 mean 39.2 -> 60.1 with it, darkest 1% 11 -> 34).
   TENCHU_TRACE=dclut logs every display register write.
+
+## Light sources (2026-12-17, after #27)
+- [color] light_sources (percent, 0-300, default 100 = the original picture; Esc > Color & Lighting, Options > Recomp
+  Settings > Color & Lighting): the glow of lanterns, candles and lamps on walls and floors. Asked for by the user; the
+  default must stay the original look.
+- Every lit effect (K2XMesh, K2XSkinMesh, Tree, Cloth, Shoji) samples its light map g_LightMapSamp as fetch constant 7;
+  only hdr.FXO's scene composite uses 7 otherwise (bloom; the backend passes it gain 0). Mapped by finding dumped shader
+  microcode (TENCHU_DUMP_SHADERS writes *.bin) right after the raw constant tables in DATA/*.FXO (big endian,
+  {name, regset, index, count} entries; FNV-1a over the words is the runtime's shader hash).
+- The maps are grey DXT: main light (moon/sun) and its shadows, plus lantern pools above. Mission 1: floor ~0.23,
+  moonlit ~0.4, pools to ~0.9. The translator adds texel.rgb += g_lighting.x * max(texel.rgb - g_lighting.y, 0) to
+  fetch-7 samples (b1 SharedConstants.lighting: gain - 1, threshold). TextureCache measures each DXT texture's 95th
+  percentile on the blocks' color endpoints (lastLightThreshold): threshold = max(0.42, p95); p95 > 0.58 = sunlit map,
+  left alone. At 100 the added term is 0: Mission 1's lantern area is pixel-identical to before.
+- Daytime: the hideout follows the PC clock, and by day the sun shares the maps; smaller sunlit maps still respond at
+  extreme values (300%: sunlit walls white). No day/night signal found: the pixel constants c0 g_vAmbient / c2
+  g_vDirLightColor read 0.70 grey both in the daytime hideout and in Mission 1 at night. Left as is (user: the default
+  must look as always; other values are the player's choice).
+- TENCHU_CLOCK_SHIFT=<hours> (developer switch, kernel guestSystemTime): the guest's clock shifted, e.g. -10 at 22:00
+  shows the hideout by day. build/live/lights/run.py (local) shoots title/menu/hideout/mission 1 with ini overrides.

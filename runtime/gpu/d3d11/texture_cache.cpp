@@ -235,6 +235,7 @@ void TextureCache::invalidate(uint32_t physicalAddress) {
 }
 
 ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
+    lastEntry_ = nullptr;
     // 2D textures and cube maps (six 2D faces). 1D and 3D textures are not uploaded.
     if (fetch.type() != 2 || (fetch.dimension() != 1 && fetch.dimension() != 3)) return nullptr;
     const bool cube = fetch.dimension() == 3;
@@ -274,6 +275,7 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     auto& recent = recent_[(address >> 12 ^ fetch.format() * 31 ^ width * 7 ^ height * 13 ^ (fetch.words[0] >> 22)) & 255];
     if (!recent.entry || recent.key != key) recent = {key, &entries_[key]};
     auto& entry = *recent.entry;
+    lastEntry_ = &entry;
     const uint32_t firstPage = address >> 12, lastPage = uint32_t((address + guestSize - 1) >> 12);
     static const bool watch = !traceEnabled("nowatchtex");
     if (entry.view && watch && !entry.volatileData) {
@@ -316,6 +318,31 @@ ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
                             info.bytesPerBlock);
             }
         }
+    }
+    // Light sources ([color] light_sources). The game's light maps are grey: the main light (moon or
+    // sun) and its shadows, plus pools of lanterns and lamps above it. At night the main light stays
+    // under about 0.42 and the pools reach 0.9; by day (the hideout follows the PC clock) sunlit
+    // surfaces cover a quarter of a map at up to 0.75. The pools are what lies above both 0.42 and
+    // the map's 95th percentile, measured on the DXT blocks' color endpoints (green, 6 bits) without
+    // decoding them.
+    entry.lightThreshold = -1.0f;
+    if (!cube && (fetch.format() == 18 || fetch.format() == 19 || fetch.format() == 20) && !blocks.empty()) {
+        const size_t colorOffset = fetch.format() == 18 ? 0 : 8, count = blocks.size() / info.bytesPerBlock;
+        uint32_t histogram[127] = {};  // sum of both endpoints' green
+        for (size_t i = 0; i < count; ++i) {
+            const uint8_t* block = &blocks[i * info.bytesPerBlock + colorOffset];
+            const uint32_t c0 = block[0] | block[1] << 8, c1 = block[2] | block[3] << 8;
+            ++histogram[((c0 >> 5) & 63) + ((c1 >> 5) & 63)];
+        }
+        size_t seen = 0;
+        uint32_t level = 0;
+        for (; level < 126 && (seen += histogram[level]) < count * 95 / 100; ++level) {}
+        // A map whose brightest 5% beat every night map's (at most 0.56 in mission 1 and the hideout
+        // by night) is sunlit: left alone.
+        const float p95 = float(level) / 126.0f;
+        entry.lightThreshold = p95 > 0.58f ? 1.0f : (std::max)(0.42f, p95);
+        TZ_TRACE("lightmap", "[texture] %08X %ux%u format %u: light sources above %.2f", address, width, height,
+                 fetch.format(), entry.lightThreshold);
     }
     // Expand packed 16-bit formats so channel x is red.
     std::vector<uint8_t> converted;

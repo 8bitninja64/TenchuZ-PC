@@ -599,6 +599,10 @@ bool drawColor(Settings& st) {
     }
     ImGui::TextDisabled("Distant scenery fades into the haze color (moonlight blue by default).");
     ImGui::Spacing();
+    changed |= ImGui::SliderInt("Light sources", &st.lightSources, 0, 300, st.lightSources ? "%d%%" : "Off");
+    ImGui::TextDisabled("Light that lanterns, candles and lamps cast on walls and floors (100%% = the original).\n"
+                        "Drawn by the game, not graded: the change shows once the game runs again.");
+    ImGui::Spacing();
     if (ImGui::Button("Reset to original")) {
         const ColorPreset& original = kColorPresets[0];
         st.exposure = original.exposure;
@@ -608,6 +612,7 @@ bool drawColor(Settings& st) {
         st.saturation = original.saturation;
         st.vibrance = original.vibrance;
         st.haze = original.haze;
+        st.lightSources = 100;
         changed = true;
     }
     return changed;

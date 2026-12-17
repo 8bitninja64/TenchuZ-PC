@@ -193,6 +193,8 @@ uint32_t resumeThread(GuestThread& thread);
 // The data folder: executable-local user/ when portable.txt exists, otherwise
 // Windows %APPDATA%\TenchuZRecomp or Linux $XDG_DATA_HOME/TenchuZRecomp.
 std::filesystem::path userDataDirectory();
+// The guest's wall clock (FILETIME units): the PC's, shifted by TENCHU_CLOCK_SHIFT hours.
+int64_t guestSystemTime();
 
 // Kernel bring-up: loads the executable, data imports and the function table.
 // `xex` is the disc's default.xex; the game module must be loaded (module_loader.h).

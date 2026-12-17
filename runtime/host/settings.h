@@ -53,6 +53,8 @@ struct Settings {
     int haze = 0;                 // atmospheric haze, percent (0 = off)
     int hazeDistance = 6000;      // game units (about centimeters) at which the haze is 63% thick
     uint32_t hazeColor = 0x4A5C80;  // 0xRRGGBB
+    int lightSources = 100;       // percent, 0..300: baked light of lanterns and lamps (light maps above
+                                  // the moonlight level); rendered, not graded: shows as the game runs
     // Game
     std::string disc;             // the disc image chosen on the first start (UTF-8)
     GameLanguage language = GameLanguage::English;  // applied at the next start

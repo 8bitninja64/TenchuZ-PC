@@ -83,12 +83,24 @@ void acquire(uint32_t dispatcher) {
 
 using Clock = std::chrono::steady_clock;
 
-// FILETIME epoch to now, in 100ns units.
-int64_t systemTime100ns() {
+}  // namespace
+
+// TENCHU_CLOCK_SHIFT=<hours> (developer switch): the game's clock runs that many hours off the PC's,
+// for tests of clock-driven scenes (the hideout is lit by day or night after the clock).
+int64_t guestSystemTime() {
+    static const int64_t shift = [] {
+        const char* hours = std::getenv("TENCHU_CLOCK_SHIFT");
+        return hours ? int64_t(std::atof(hours) * 3600.0 * 1e7) : 0;
+    }();
     FILETIME time;
     GetSystemTimePreciseAsFileTime(&time);
-    return int64_t(uint64_t(time.dwHighDateTime) << 32 | time.dwLowDateTime);
+    return int64_t(uint64_t(time.dwHighDateTime) << 32 | time.dwLowDateTime) + shift;
 }
+
+namespace {
+
+// FILETIME epoch to now, in 100ns units, as the guest sees it.
+int64_t systemTime100ns() { return guestSystemTime(); }
 
 Clock::time_point deadlineFor(int64_t timeout) {
     if (timeout < 0) return Clock::now() + std::chrono::nanoseconds(-timeout * 100);

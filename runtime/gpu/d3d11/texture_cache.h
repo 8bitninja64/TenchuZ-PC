@@ -41,6 +41,9 @@ public:
     void beginFrame() { ++frame_; }
     // Counts uploads that drew with their own pipeline state (mip generation).
     uint64_t pipelineChanges() const { return pipelineChanges_; }
+    // Light sources ([color] light_sources): the level above which the last view()'s texture, read as a
+    // light map, holds the light of lanterns and lamps; -1 when unknown (not DXT).
+    float lastLightThreshold() const { return lastEntry_ ? lastEntry_->lightThreshold : -1.0f; }
 
 private:
     ID3D11ShaderResourceView* withMips(ID3D11Texture2D* base, ID3D11ShaderResourceView* baseView, uint32_t levels);
@@ -57,7 +60,9 @@ private:
         uint64_t lastWriteFrame = 0;
         uint32_t writes = 0;
         bool volatileData = false;
+        float lightThreshold = -1.0f;  // see lastLightThreshold
     };
+    Entry* lastEntry_ = nullptr;
     ID3D11Device* device_ = nullptr;
     ID3D11DeviceContext* context_ = nullptr;
     using Key = std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>;

@@ -250,6 +250,8 @@ std::vector<Category> build() {
         distance.enabled = [] { return settings().haze > 0; };
         color.items.push_back(distance);
     }
+    color.items.push_back(list<int>("Light Sources", "Light that lanterns and lamps cast on walls\nand floors. 0%: their light off.",
+                                    &Settings::lightSources, range(0, 300, 10), percent));
     out.push_back(color);
 
     Category audio{"Audio", "Master volume and speakers.", {}};
