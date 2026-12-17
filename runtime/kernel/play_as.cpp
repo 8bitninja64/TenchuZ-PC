@@ -35,6 +35,11 @@ std::vector<uint8_t> g_emptyTemplate;
 std::set<std::string> g_written;  // cache files written this session
 Status g_status;
 bool g_worker = false;
+// The choice the player model was loaded with, fixed at the first player part file the game
+// opens: it caches those files for the whole session, so later reads (another outfit chosen in
+// the hideout) must keep serving the same character, or the model would be half one, half the
+// other.
+std::optional<std::string> g_loaded;
 
 std::string lower(std::string text) {
     std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return char(tolower(c)); });
@@ -186,7 +191,15 @@ std::string labelOf(const std::string& id) {
 
 std::optional<std::filesystem::path> redirect(const std::string& discPath) {
     if (discPath.compare(0, std::strlen(kPlayerFolder), kPlayerFolder) != 0) return std::nullopt;
-    const std::string id = chosen();
+    std::string id;
+    {
+        std::lock_guard lock(g_mutex);
+        if (!g_loaded) {
+            g_loaded = chosen();
+            logf("[playas] player model loads as %s", g_loaded->empty() ? "your ninja" : labelOf(*g_loaded).c_str());
+        }
+        id = *g_loaded;
+    }
     if (id.empty()) return std::nullopt;
     const std::string file = discPath.substr(std::strlen(kPlayerFolder));
     const size_t dot = file.rfind('.');
@@ -246,6 +259,12 @@ void prepare() {
         g_status = {false, ok ? labelOf(id) + " is ready." : "Could not prepare " + labelOf(id) + ": " + g_error, !ok};
         g_worker = false;
     }).detach();
+}
+
+bool restartNeeded() {
+    const std::string id = chosen();
+    std::lock_guard lock(g_mutex);
+    return g_loaded && *g_loaded != id;
 }
 
 Status status() {
