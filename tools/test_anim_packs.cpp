@@ -191,6 +191,55 @@ static void testManifest() {
            "every event type and an x- event parse");
     expect(mentions(issues, "not played by this version"), "events give a not-supported warning");
     expect(mentions(issues, "window"), "chain attacker without nativeEvents warns");
+    issues.clear();
+    expect(parses(manifest(R"({"id":"a","file":"clips/k.m","motion":0,"frames":10,"role":"attacker","rootMotion":"none","events":[)"
+                           R"({"frame":3,"type":"blood","style":"drip"},{"frame":1,"type":"sound","cue":"game:25"}]})",
+                           R"({"id":"x","context":"crouch-rear","attacker":"a","victim":"original"})"),
+                  &issues) &&
+               !mentions(issues, "not played by this version"),
+           "blood and sound on the clip's own character are played: no warning");
+    issues.clear();
+    expect(parses(manifest(R"({"id":"a","file":"clips/k.m","motion":0,"frames":10,"role":"attacker","rootMotion":"none","events":[)"
+                           R"({"frame":3,"type":"blood","target":"victim"}]})",
+                           R"({"id":"x","context":"crouch-rear","attacker":"a","victim":"original"})"),
+                  &issues) &&
+               mentions(issues, "not played by this version"),
+           "blood for the other character warns");
+    {
+        // Merging into the game's own records (runtime id 146's block: effect 44 at 39, voice and sound at 55,
+        // the chain-window flags at 60, then end).
+        const std::vector<uint8_t> head(8, 0xFF);
+        auto hex = [](const char* text) {
+            std::vector<uint8_t> out;
+            for (size_t i = 0; text[i] && text[i + 1]; i += 2) out.push_back(uint8_t(std::stoi(std::string(text + i, 2), nullptr, 16)));
+            return out;
+        };
+        std::vector<uint8_t> block = head;
+        block.resize(32, 0);
+        const auto recs = hex("0027001a002c00000037000a000000170037000400000034003c0000ffffffff00010000ffffffff00000000");
+        block.insert(block.end(), recs.begin(), recs.end());
+        std::vector<animpacks::Event> ev(3);
+        ev[0].frame = 50; ev[0].type = "blood";
+        ev[1].frame = 55; ev[1].type = "sound"; ev[1].cue = 7;
+        ev[2].frame = 2; ev[2].type = "blood"; ev[2].target = "attacker";  // a victim clip: not its own
+        size_t played = 0;
+        const auto merged = animpacks::mergeEvents(block, ev, false, &played);
+        const auto want = hex("0027001a002c00000032001a002c00000037000a000000170037000400000034003700040000000"
+                              "7003c0000ffffffff00010000ffffffff");
+        expect(played == 2 && merged.size() >= 32 + want.size() &&
+                   std::equal(want.begin(), want.end(), merged.begin() + 32) && merged.size() % 16 == 0,
+               "pack events merge into a game block in frame order (after records of the same frame)");
+        expect(std::equal(block.begin(), block.begin() + 32, merged.begin()), "the block header is kept");
+        std::vector<animpacks::Event> one(1);
+        one[0].frame = 4; one[0].type = "blood"; one[0].style = "pool";
+        const auto fresh = animpacks::mergeEvents({}, one, true, &played);
+        const auto wantFresh = hex("ffffffffffffffff000000000000000000000000000000000000000000000000""0004001a002b0000ffffffff");
+        expect(played == 1 && fresh.size() == 48 && std::equal(wantFresh.begin(), wantFresh.end(), fresh.begin()),
+               "a clip without a block gets a new one (drip/pool = kind 43)");
+        std::vector<uint8_t> broken = block;
+        broken[32 + 3] = 99;  // an event type the game does not have
+        expect(animpacks::mergeEvents(broken, one, true, &played).empty() && played == 0, "an unreadable block is left alone");
+    }
     std::string later = manifest(kClips, kVariant, R"("minRuntime":"9.0.0",)");
     std::vector<animpacks::Issue> is;
     animpacks::Manifest m;

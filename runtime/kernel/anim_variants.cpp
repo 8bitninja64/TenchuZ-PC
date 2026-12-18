@@ -341,6 +341,16 @@ TZ_OVERRIDE(822CAA80) {
              ctx.r4.u32, ctx.r5.u32, ctx.f1.f64, ctx.r8.u32 & 0xFF);
     __imp__sub_822CAA80(ctx, base);
 }
+
+// sub_822CB9B8(r3 chara, r4 effect kind, r5 flag): starts one of the character's effects (blood kinds
+// 43/44 from event type 26, PLAYER.squ). Pass-through; TENCHU_TRACE=anim logs it with the clip playing,
+// which is how pack event tracks (blood) were checked in game.
+TZ_OVERRIDE(822CB9B8) {
+    const uint32_t chara = ctx.r3.u32;
+    TZ_TRACE("anim", "[anim] %9.0f ms %s %08X effect %u (clip %u@%u)", anim::sinceStart(), anim::role(chara), chara,
+             ctx.r4.u32, load32(chara + 0xE2C), load32(chara + 0xE30));
+    __imp__sub_822CB9B8(ctx, base);
+}
 #else
 }  // namespace tz::anim
 #endif

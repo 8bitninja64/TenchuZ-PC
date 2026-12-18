@@ -110,7 +110,7 @@ UTF-8 JSON (no comments, no trailing commas). Unknown top-level keys are an erro
 | `role` | yes | `"attacker"` or `"victim"`. |
 | `rootMotion` | yes | `"none"`: the root bones stay where the kill places the character. `"in-place"`: the hips move but return to the start. `"translates"`: the clip moves the body away from its start. **Validated only**: the game positions both characters itself (kill handlers snap the victim to the attacker), so translation in a clip only moves the mesh, not the character's collision position. |
 | `nativeEvents` | no | `{ "copyFrom": <runtime id of a player.m motion, 0-440> }`: the clip gets that original motion's block from `PLAYER.squ` (unchanged: same event frames). **Runtime.** Without it the clip has no game events. See section 5. |
-| `events` | no | event track, section 6 (**validated only**). |
+| `events` | no | event track, section 6 (`blood` and `sound` are played; the other types are validated only). |
 
 Clip data (section 3) must have the skeleton's bone count.
 
@@ -248,10 +248,24 @@ Blood and kill sounds probably come from the same blocks. So version 1 offers on
 
 ## 6. Event tracks (`events`): forward-compatible effects
 
-Event tracks describe effects an editor wants at given frames. **Version 1 validates them and the game
-loads them, but does not act on them**: the hooks for blood, sound, camera and dismemberment are not
-verified yet. Packs carrying them are valid today and gain the effects when a runtime supports them;
-the Mods page and the log say "N events (not supported by this version)".
+Event tracks describe effects an editor wants at given frames. The runtime plays **`blood`** and
+**`sound`** (`game:<n>`) events on the clip's own character: when it builds the merged set it turns them
+into the game's own event records and adds them to the clip's block (after the records copied by
+`nativeEvents`, if any), so the game plays them through its own code, at the same frame numbers. The other
+types (`impact`, `camera`, `dismember`, and `blood`/`sound` aimed at the other character with `target`)
+are validated and kept for later versions; the validator warns and the log says
+"N events not supported by this version". Packs carrying them are valid today.
+
+What the two played types become (event records, `docs/ANIMATION_MODDING.md` "Event records"):
+
+| Event | Game record | Notes |
+|---|---|---|
+| `blood` | type 26: effect kind 44 (`style` `"spray"`, the default) or 43 (`"drip"`, `"pool"`) | the game places it at the character's own blood point (the kill clips' throat spray); `bone`, `amount` and `direction` are not used yet |
+| `sound` | type 4: entry `<n>` of the game's sound table (`"cue": "game:<n>"`) | the numbers the game's own clips use, e.g. 25 and 23 (attacker clips 145 and 149), 52 (victim clip 146); `volume` is not used yet |
+
+Checked in game (2026-12-18, mission 1, rear crouched kill): a victim clip with no game events and a
+pack track `blood` at frames 49 (spray) and 90 (drip) started the guard's effects 44 and 43 at 1640 ms
+and 3005 ms into the clip (`TENCHU_TRACE=anim` logs `effect <kind>` per character).
 
 ```json
 { "frame": 52, "type": "blood", "target": "victim", "bone": 3, "amount": 0.6, "direction": [0, 0.3, 1] }

@@ -147,7 +147,7 @@ add_x(doc)
 xp = make_pack("xkeys", doc)
 expect_valid(xp, "x- keys and all event types")
 rep, _ = run_both(xp)
-expect(has_warning(rep, "clips[1].events", "6 events are validated but not played"), f"events warning: {rep.warnings}")
+expect(has_warning(rep, "clips[1].events", "4 events are validated but not played"), f"events warning: {rep.warnings}")
 
 # A "original" side is fine; unused clip warning.
 doc = copy.deepcopy(BASE)

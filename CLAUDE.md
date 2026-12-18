@@ -1077,3 +1077,10 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   ~/.local/share/TenchuZRecomp/TenchuZ.log; no screenshots). build/linux/anim_module.sh builds the Linux
   generator from ../_Tools/XenonRecomp-tenchu (output identical to Windows: 64 units) and tenchu_game.so.
   build/release_check/run_checks.sh = Windows zip/original/mods-off/no-packs series with a texture pack.
+- Effect tracks (2026-12-18, branch anim/effect-tracks): event walker sub_82367BE0 (records u16 frame, u16 type, data;
+  length by type, docs/ANIMATION_MODDING.md "Event records"). Pack `blood` -> type 26 (effect kind 44 spray / 43),
+  `sound` game:N -> type 4, merged into the clip's block by animpacks::mergeEvents; others stay validated only.
+  TZ_OVERRIDE(822CB9B8) is a pass-through that logs "effect <kind>" under TENCHU_TRACE=anim. Verified in mission 1
+  (effects 44/43 at the pack frames). killtrace: KT_CHAIN=N places N extra guards for chain kills; KT_LINUX_GFX=1 renders
+  in a WSLg window with shots (needs KT_NAV=build/live/nav_mission_slow.txt and KT_BOARD="-50 2 252 3.1416": at
+  lavapipe speed the walk to the hideout's mission board falls short, so the player is put there).

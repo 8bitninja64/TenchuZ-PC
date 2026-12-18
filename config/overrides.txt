@@ -63,3 +63,4 @@
 
 # runtime/kernel/anim_variants.cpp (motion substitution, docs/ANIMATION_MODDING.md)
 822CAA80  # request a clip (chara, index, set, logical id): rules may pick another clip
+822CB9B8  # start a character effect (chara, kind): traced for pack event tracks (blood kinds 43/44)

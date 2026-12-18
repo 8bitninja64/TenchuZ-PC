@@ -279,6 +279,8 @@ void checkEvent(Checker& c, const Value& e, const std::string& where, uint32_t f
             c.error(where + ".cue", "pack sound files are reserved for a later format version; use game:<id>");
         else
             c.string(e, where, "cue", true, 1, 200, nullptr, &cue);
+        if (const Value* v = e.find("cue"); v && v->isString() && std::regex_match(v->string, cue))
+            out->cue = std::stoi(v->string.substr(5));
         c.number(e, where, "volume", 0, 1);
     } else if (t == "blood") {
         c.keys(e, where, {"frame", "type", "target", "id", "bone", "amount", "direction", "style"}, false);
@@ -289,7 +291,7 @@ void checkEvent(Checker& c, const Value& e, const std::string& where, uint32_t f
                 std::any_of(d->array.begin(), d->array.end(), [](const Value& v) { return !v.isNumber(); }))
                 c.error(where + ".direction", "must be [x, y, z]");
         }
-        c.oneOf(e, where, "style", false, {"spray", "drip", "pool"});
+        c.oneOf(e, where, "style", false, {"spray", "drip", "pool"}, &out->style);
     } else if (t == "impact") {
         c.keys(e, where, {"frame", "type", "target", "id", "bone", "strength"}, false);
         bone();
@@ -495,11 +497,17 @@ bool parseManifest(const std::string& text, Manifest* out, std::vector<Issue>* i
     }
     size_t eventCount = 0;
     for (size_t i = 0; i < m.clips.size(); ++i) {
-        eventCount += m.clips[i].events.size();
+        for (const Event& e : m.clips[i].events) {
+            const bool own = e.target.empty() || e.target == (m.clips[i].attacker ? "attacker" : "victim");
+            const bool playable = e.type == "blood" || (e.type == "sound" && e.cue >= 0);
+            if (!own || !playable) ++eventCount;
+        }
         if (!m.clips[i].id.empty() && !usedClips.count(m.clips[i].id))
             c.warn("clips[" + std::to_string(i) + "]", "clip \"" + m.clips[i].id + "\" is not used by any variant");
     }
-    if (eventCount) c.warn("clips", std::to_string(eventCount) + " events are validated but not played by this version");
+    if (eventCount)
+        c.warn("clips", std::to_string(eventCount) + " events are validated but not played by this version (it plays blood and "
+                        "sound events on the clip's own character)");
     const bool ok = !std::any_of(issues->begin() + std::ptrdiff_t(before), issues->end(), [](const Issue& i) { return i.error; });
     if (ok && out) *out = std::move(m);
     return ok;
@@ -553,6 +561,12 @@ bool checkMotion(const std::vector<uint8_t>& motion, uint32_t frames, uint16_t b
 
 namespace {
 // The event block starting at `offset` in a .squ: up to the next block (or the end of the file).
+// Record length by type (the walker's per-case step, sub_82367BE0; checked against every disc .squ).
+constexpr uint8_t kRecordLength[36] = {12, 8, 8, 8, 8, 8, 40, 12, 8, 8, 8, 8, 8, 8, 40, 8, 8, 44,
+                                       16, 12, 16, 12, 8, 16, 16, 8, 8, 12, 8, 8, 8, 8, 8, 8, 8, 8};
+constexpr uint16_t kRecordSound = 4, kRecordEffect = 26;
+constexpr uint16_t kEffectBloodSpray = 44, kEffectBloodDrip = 43;  // effect kinds of the kill clips' blood
+
 std::vector<uint8_t> eventBlock(const std::vector<uint8_t>& squ, size_t entries, uint32_t offset) {
     if (!offset || offset >= squ.size()) return {};
     size_t end = squ.size();
@@ -563,6 +577,61 @@ std::vector<uint8_t> eventBlock(const std::vector<uint8_t>& squ, size_t entries,
     return std::vector<uint8_t>(squ.begin() + offset, squ.begin() + std::ptrdiff_t(end));
 }
 }  // namespace
+
+std::vector<uint8_t> mergeEvents(const std::vector<uint8_t>& block, const std::vector<Event>& events, bool attackerClip,
+                                 size_t* played) {
+    if (played) *played = 0;
+    struct Record {
+        int frame;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<Record> records;
+    std::vector<uint8_t> header(32, 0);
+    std::fill(header.begin(), header.begin() + 8, uint8_t(0xFF));
+    if (!block.empty()) {
+        if (block.size() < 36) return {};
+        header.assign(block.begin(), block.begin() + 32);
+        size_t p = 32;
+        for (;;) {
+            if (p + 4 > block.size()) return {};
+            const int16_t frame = int16_t(be16(&block[p]));
+            const uint16_t type = be16(&block[p + 2]);
+            if (frame == -1) break;
+            if (type >= 36 || p + kRecordLength[type] > block.size()) return {};
+            records.push_back({frame, std::vector<uint8_t>(block.begin() + std::ptrdiff_t(p),
+                                                           block.begin() + std::ptrdiff_t(p + kRecordLength[type]))});
+            p += kRecordLength[type];
+        }
+    }
+    size_t added = 0;
+    for (const Event& e : events) {
+        const bool own = e.target.empty() || e.target == (attackerClip ? "attacker" : "victim");
+        if (!own) continue;  // the other character's clip would have to carry it
+        std::vector<uint8_t> r;
+        put16(r, uint16_t(e.frame));
+        if (e.type == "blood") {
+            put16(r, kRecordEffect);
+            put16(r, e.style.empty() || e.style == "spray" ? kEffectBloodSpray : kEffectBloodDrip);
+            put16(r, 0);
+        } else if (e.type == "sound" && e.cue >= 0) {
+            put16(r, kRecordSound);
+            put32(r, uint32_t(e.cue));
+        } else {
+            continue;
+        }
+        // After the records already at that frame, so a copied block keeps its order.
+        auto at = std::upper_bound(records.begin(), records.end(), e.frame,
+                                   [](int frame, const Record& rec) { return frame < rec.frame; });
+        records.insert(at, {e.frame, std::move(r)});
+        ++added;
+    }
+    if (played) *played = added;
+    std::vector<uint8_t> out = header;
+    for (const Record& rec : records) out.insert(out.end(), rec.bytes.begin(), rec.bytes.end());
+    put32(out, 0xFFFFFFFFu);
+    while (out.size() % 16) out.push_back(0);
+    return out;
+}
 
 bool loadPack(const ReadFile& read, Pack* out, std::vector<Issue>* issues, const std::string& runtimeVersion) {
     std::vector<Issue> local;
@@ -696,7 +765,7 @@ bool build(const std::vector<Pack>& packs, const std::vector<uint8_t>& baseM, co
         std::vector<std::vector<uint8_t>> packMotions, packBlocks;
         std::map<std::string, int> runtimeId;
         bool ok = true;
-        size_t events = 0;
+        size_t events = 0, played = 0;
         for (size_t i = 0; i < m.clips.size() && ok; ++i) {
             const ClipSpec& clip = m.clips[i];
             const bool used = std::any_of(m.variants.begin(), m.variants.end(),
@@ -730,7 +799,18 @@ bool build(const std::vector<Pack>& packs, const std::vector<uint8_t>& baseM, co
             } else {
                 block = pack.clips[i].events;
             }
-            events += clip.events.size();
+            if (!clip.events.empty()) {
+                size_t n = 0;
+                std::vector<uint8_t> merged = mergeEvents(block, clip.events, clip.attacker, &n);
+                if (merged.empty()) {
+                    issues->push_back({false, name, "clip " + clip.id + ": its game events could not be read, so its events are not played"});
+                    n = 0;
+                } else if (n) {
+                    block = std::move(merged);
+                }
+                played += n;
+                events += clip.events.size() - n;
+            }
             runtimeId[clip.id] = int(base->motions + motions.size() + packMotions.size());
             packMotions.push_back(std::move(motion));
             packBlocks.push_back(std::move(block));
@@ -757,8 +837,10 @@ bool build(const std::vector<Pack>& packs, const std::vector<uint8_t>& baseM, co
         for (const auto& a : m.authors) authors += (authors.empty() ? "" : ", ") + a;
         out->notes.push_back(m.name + " " + m.version + " by " + authors + ": " + std::to_string(m.variants.size()) + " variants (" +
                              contextsText + "), " + std::to_string(packMotions.size()) + " clips" +
-                             (events ? ", " + std::to_string(events) + " events (not supported by this version)" : ""));
+                             (played ? ", " + std::to_string(played) + " events" : "") +
+                             (events ? ", " + std::to_string(events) + " events not supported by this version" : ""));
         out->unsupportedEvents += events;
+        out->playedEvents += played;
     }
     out->clips = motions.size();
     if (motions.empty()) return true;

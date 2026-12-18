@@ -926,7 +926,17 @@ def warnings_for(rep, doc, loaded, player, squ_table):
             rep.warn(f"clips[{i}]", f"clip '{c['id']}' is not used by any variant")
         evs = c.get("events")
         if isinstance(evs, list) and evs:
-            rep.warn(f"clips[{i}].events", f"{len(evs)} events are validated but not played by this version")
+            # The runtime plays blood and sound (game:<n>) events on the clip's own character, as the game's
+            # own event records (docs/ANIMATION_PACKS.md section 6); the rest are kept for later versions.
+            role = "victim" if c.get("role") == "victim" else "attacker"
+            def playable(e):
+                return (isinstance(e, dict) and e.get("target", role) == role and
+                        (e.get("type") == "blood" or
+                         (e.get("type") == "sound" and is_str(e.get("cue")) and e["cue"].startswith("game:"))))
+            unplayed = sum(1 for e in evs if not playable(e))
+            if unplayed:
+                rep.warn(f"clips[{i}].events", f"{unplayed} events are validated but not played by this version "
+                                                f"(it plays blood and sound events on the clip's own character)")
         ne = c.get("nativeEvents")
         if squ_table is not None and isinstance(ne, dict) and is_int(ne.get("copyFrom")):
             cf = ne["copyFrom"]

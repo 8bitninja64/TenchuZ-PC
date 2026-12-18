@@ -44,7 +44,7 @@ by the two test suites against the same cases; **verified** with one local pack,
 | Victim timeline | clip with `"role": "victim"` | or `"original"` to keep the game's victim clip |
 | Variant probability | `weight` 1-100 | the original counts as weight 1 in "Original and Packs" mode |
 | Keyframes | `.m` tracks per bone | rotation and position keys, independent times |
-| Effects (blood, camera, sound, dismemberment, impacts) | `events[]` per clip | validated, **not played** yet (section 5) |
+| Effects (blood, camera, sound, dismemberment, impacts) | `events[]` per clip | blood and sound **played**; camera, dismemberment, impacts validated only (section 5) |
 | Game's own hit/sound/chain timing | `nativeEvents.copyFrom` | copies an original clip's event block unchanged |
 | Studio-only data | `x-<anything>` keys | allowed at top level, in clips and variants; ignored by the game |
 
@@ -85,8 +85,8 @@ Read them at run time from the user's own disc:
 
 | Event `type` | Fields | Runtime |
 |---|---|---|
-| `sound` | `cue: "game:<id>"`, `volume` | validated, not played |
-| `blood` | `bone`, `amount`, `direction`, `style` | validated, not played |
+| `sound` | `cue: "game:<id>"`, `volume` | played (game sound table entry; `volume` not used yet) |
+| `blood` | `bone`, `amount`, `direction`, `style` | played (spray = effect 44, drip/pool = 43, at the character's blood point; `bone`, `amount`, `direction` not used yet) |
 | `impact` | `bone`, `strength` | validated, not played |
 | `camera` | `shot`, `duration`, `blend` | validated, not played |
 | `dismember` | `part`, `bone` | validated, not played |

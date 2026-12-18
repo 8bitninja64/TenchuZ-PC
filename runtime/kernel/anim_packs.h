@@ -40,7 +40,17 @@ struct Event {
     int frame = 0;
     std::string type;
     std::string target;
+    std::string style;  // blood: spray (default), drip, pool
+    int cue = -1;       // sound: the N of "game:N"
 };
+
+// Game event records (PLAYER.squ blocks, played by the walker sub_82367BE0): u16 frame, u16 type, then
+// type-specific data; the length depends on the type. Pack events become such records (section 6):
+// blood = type 26 (effect, the game's kind 44 spray or 43, at the character's own blood point),
+// sound = type 4 (sound table entry N). Returns the merged block, or empty when `block` cannot be
+// parsed (then nothing is added). `played` counts the events turned into records.
+std::vector<uint8_t> mergeEvents(const std::vector<uint8_t>& block, const std::vector<Event>& events, bool attackerClip,
+                                 size_t* played);
 
 struct ClipSpec {
     std::string id, file;
@@ -110,6 +120,7 @@ struct BuildResult {
     std::vector<std::string> notes;     // per pack: what was added, events not supported, ...
     size_t clips = 0;
     size_t unsupportedEvents = 0;
+    size_t playedEvents = 0;
 };
 
 // Builds the extension from packs in order. A pack that fails here (rest pose missing, duplicate id,

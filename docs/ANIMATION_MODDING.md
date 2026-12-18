@@ -34,7 +34,7 @@ motion to JSON and rewrites them byte-exact (`roundtrip` checked on player.m, co
   holds 30 frames / 4800 ticks = file position 112. `tz_motion.py` prints both; "id" means runtime id.
 - **`.squ` is indexed by runtime id** (not file position): the event lookup `sub_82367AE8(out, set, index)`
   reads `squ[set][index]` with the playing clip's index (`+0xE24`). A substituted clip therefore fires its
-  own events (blood, sounds). The records are not decoded yet.
+  own events (blood, sounds). Records: see "Event records" below.
 - All human sets (`player.m` 441 motions, `common.m` 164, `RK.m` 129, ...) use the same 28 bones; animal
   sets (`AC`, `AD`, `AH`, `AN`, `ab`) have other skeletons (AC: 22 bones).
 - Loaded sets: name table at `0x82A6ECD8` (64-byte rows: `.M` name, `.SQU` name; row = set slot: 0 COMMON,
@@ -49,6 +49,42 @@ motion to JSON and rewrites them byte-exact (`roundtrip` checked on player.m, co
   the file (runtime id 0). The runtime now writes the served file's size into the slot that holds the
   disc size when it serves a `.m` of another size (`imports_io.cpp` fitMotionSizeTable, logged
   `[mods] ... motion size table slot N updated`). `.squ` files are read at their real size.
+
+## Event records (2026-12-18)
+
+The event walker is `sub_82367BE0(chara, cursor)`, called every frame through `sub_822CB4C8` (cursor at
+`chara+0x10B0`: block pointer, record pointer; `sub_82367AE8` sets it when a clip starts; `+0x10B8` holds the
+last frame handled). It reads records while their frame is at most the clip's current frame:
+`u16 frame, u16 type, data`, and a record with frame `0xFFFF` ends the block (the disc writes `ffffffff`,
+then zero padding). Type is a 36-way switch (jump table `0x82367D70`); the record length depends on the type:
+
+| Types | Length |
+|---|---|
+| 1-5, 8-13, 15, 16, 22, 25, 26, 28-35 | 8 |
+| 0, 7, 19, 21, 27 | 12 |
+| 18, 20, 23, 24 | 16 |
+| 6, 14 | 40 |
+| 17 | 44 |
+
+That table parses 317 of PLAYER.squ's 320 blocks and most blocks of the other sets; the few failures sit
+in rare types whose length may vary (14 at least). An unknown type is skipped with the last step used,
+so never write one.
+
+Known types:
+- **0** (12): `u32 condition` (-1 = always), `u16 set`, `u16 clear`: bits in `chara+0x10C4` (the chain
+  window is bit 0x1; victim clip 146 sets it at frame 60).
+- **4** (8): `u32 n`, plays entry `n` of the sound table at `0x820242E8` (u16 ids) at the character
+  (`sub_8228AD60`). Attacker clips 145/149 use 25 and 23; victim clip 146 uses 52 at frame 55.
+- **10** (8): `u8 mode`, `u8 volume index`, `u16 value`: a voice; mode 1 places it at bone `value`
+  (`sub_8237E860`), mode 0 plays voice `value` (`sub_82380C68`).
+- **26** (8): `u16 kind`: starts the character's effect `kind` (`sub_822CB9B8(chara, kind, 0)`, its
+  per-character table at `chara+0x110C`) at its point 23 (`sub_822CC0D0`). The kill clips' blood: 44 (victim
+  146 frame 39, the throat spray) and 43 (victim 150 frame 52). Fires only within 8 frames of its frame.
+- 3, 8, 12 and 29 handle weapon hits, positional sounds and grabs (not decoded further).
+
+Animation packs turn their `blood` and `sound` events into type 26 and type 4 records
+(`animpacks::mergeEvents`, docs/ANIMATION_PACKS.md section 6). `TENCHU_TRACE=anim` logs every
+`sub_822CB9B8` call as `effect <kind> (clip <index>@<set>)` (a pass-through override).
 
 ## How a character picks a motion
 
