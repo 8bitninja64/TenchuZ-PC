@@ -408,7 +408,7 @@ std::vector<Category> build() {
     {
         Item playAs;
         playAs.label = "Play As";
-        playAs.help = "One of the game's own characters as your\nninja, from the next hideout or mission.";
+        playAs.help = "A game character as your ninja. Once a\nsave is loaded, it needs a restart.";
         playAs.choices = {"Your Ninja"};
         std::vector<std::string> ids = {""};
         for (const auto& c : playas::characters()) {
@@ -464,6 +464,7 @@ bool restartPending() {
     const Settings& now = settings();
     const Settings& start = startSettings();
     if (mods::restartNeeded()) return true;
+    if (playas::restartNeeded()) return true;  // the game loads the player model once (issue #26)
     // Switching to or from 30 changes the presentation interval, fixed at start (settings.cpp).
     if ((now.frameRateLimit == 30) != (start.frameRateLimit == 30) && chosenFrameRateLimit() == now.frameRateLimit)
         return true;

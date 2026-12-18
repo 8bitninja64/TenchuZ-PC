@@ -688,6 +688,11 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   <user dir>/play_as/<id>/ (not mods/cache: the mod manager deletes unknown folders there).
 - Verified (Windows): Rikimaru, TA00, TA06, EN06 in the hideout; Rikimaru in Mission 1 (idle, run, attack,
   jump, shadows). Linux build and Android NDK syntax check only. build/live/playas_mission.py = mission run.
+- Issue #26 (2026-12-17): the game reads the player part files ONCE per session (the first hideout after a save
+  loads; missions reuse them from the resource cache sub_823AAC30: 512 entries of 24 bytes at *0x833A2708, refcount
+  +16, type +18, index +20), so a choice made in game never applied. playas::redirect now fixes the choice at the
+  first player part read (g_loaded; asked even while off), restartNeeded() drives a Restart notice on F1 > Extras
+  and Options > Recomp Settings' Restart Now row. A choice made at the title still applies without a restart.
   Offline texture decode (XPR2 DXT untile, for identifying characters): build/live/npcs/sheet.png.
 
 ## Motion files (2026-12-06, investigation for alternative assassination sets)
