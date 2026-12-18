@@ -40,7 +40,7 @@ python tools/tzanim.py example build/animpack_test/local-test-variants --player-
 ```
 
 builds `local.test-variants`: time-stretched copies of original kill clips (rear kill x1.25, standing
-finisher x1.5, door kill x1.2, attacker and victim each, all six in one `clips/variants.m`) with the
+finisher x1.5, door kill x1.2, fourth chain kill x1.25, attacker and victim each, all eight in one `clips/variants.m`) with the
 attackers' original event blocks. It exercises pack loading, attacker/victim pairing, multi-motion clip
 files and fallback in game. **It is game data derived from your disc: keep it local (under `build/`,
 which git ignores) and never share it.** Copy the folder into `mods/files/` of Tenchu Z PC to try it.

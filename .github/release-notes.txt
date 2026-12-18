@@ -1,14 +1,22 @@
-v0.5.3: the black screen on Adreno 7xx Android phones is fixed.
+v0.5.4-beta.1: a test build of stealth-kill animation packs, with the first pack to try. It also has everything finished since v0.5.3. This is a test release: the in-game updater does not offer it, so download it from this page.
 
-Android
-- Black or flickering screen on Adreno 7xx (#20, #23): fixed. Testers with Adreno 725 and 740 phones now get a picture. The game handed its 3D data to the GPU as one 512 MB block, more than these GPUs can read at once; it now uses smaller pieces. Thank you to everyone who sent logs and test pictures.
-- If you turned on Drivers > Copy frames to the screen while looking for a fix, turn it off again: it costs speed.
-- New: Controls > Fixed left stick keeps the on-screen left stick in one place instead of starting wherever your thumb lands (#23). Off by default.
-- Removed: Turnip compatibility mode. It did not help with the black screen and it slowed the game down. If you had it on, it no longer has any effect.
-- Known: some larger maps can still run below 60 fps on phones. A lower Resolution and Anti-aliasing Off on the app's Graphics page should help.
+Stealth-kill animation packs (new)
+- A pack adds new stealth-kill animations next to the game's own; it replaces nothing and never changes your disc or your saves.
+- Shadow-Cuts.zip on this page is the first one: two new kills made for this port (original work, no game data). Crouch with your sword drawn behind a guard for a throat cut; crouch in front of one for a collarbone stab finished on the ground.
+- To try it: Esc > Mods > Add mod and pick Shadow-Cuts.zip (on Android the same menu opens the file chooser), or copy the zip into the mods/files folder. Use mods must be on.
+- Options > Game Settings > Recomp Settings > Mods > Kill Animations (also Esc > Mods): Original and Packs picks at random between the game's kill and the pack's (default), Packs Only always plays the pack's, Original Only turns packs off. Restart after changing it.
+- Please tell us how it went in a new issue: your system, whether the new kills played, and TenchuZ.log (lines starting with [animpack]). On Android, which phone.
+- Making your own packs: docs/MODDING.md, docs/ANIMATION_PACKS.md and the Blender tools in tools/blender.
 
-Windows and Linux: no changes since v0.5.2.
+Game code: this build changes the game code, so it has to be prepared again.
+- Windows and Linux: the first start rebuilds it from your disc (a few minutes), as after other updates that change it.
+- Android: build a new tenchu_game.so on your PC with "Android module.cmd" from this release's Windows package and copy it to your phone as before. The old one still starts the game, but without the new kill animations.
 
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. The game code does not change in this release, so nothing is prepared again on the first start. On Android, install the APK over the previous one and do not uninstall first: that can delete your saves. The tenchu_game.so you already have keeps working. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
+Also since v0.5.3
+- Android (#20): TenchuZ.log now gets a speed line every 10 seconds (fps, GPU time, the busiest threads). If larger maps run slowly for you, play one for a minute and post the log in #20.
+- Button prompts follow the controller you use: PlayStation and Nintendo symbols in place of the Xbox ones (Recomp Settings > Controls > Button Prompts, automatic by default).
+- Play As (#26): changing the character in game now says that it applies after a restart.
+
+Updating: extract the package over your existing installation, keeping your saves and settings. On Android, install the APK over the previous one and do not uninstall first: that can delete your saves. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
 
 No game data is included.

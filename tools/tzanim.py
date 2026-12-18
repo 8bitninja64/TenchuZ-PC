@@ -1286,11 +1286,14 @@ EXAMPLE_CLIPS = [
     ("finisher_slow_vic", "victim", 363, 1.5, 363),
     ("door_slow_atk", "attacker", 159, 1.2, 159),
     ("door_slow_vic", "victim", 161, 1.2, 161),
+    ("chain4_slow_atk", "attacker", 143, 1.25, 143),
+    ("chain4_slow_vic", "victim", 144, 1.25, 144),
 ]
 EXAMPLE_VARIANTS = [
     ("rear_slow", "crouch-rear", "rear_slow_atk", "rear_slow_vic", "Rear kill, 1.25x slower"),
     ("finisher_slow", "standing-finisher", "finisher_slow_atk", "finisher_slow_vic", "Standing finisher, 1.5x slower"),
     ("door_slow", "door", "door_slow_atk", "door_slow_vic", "Door kill, 1.2x slower"),
+    ("chain4_slow", "chain-4", "chain4_slow_atk", "chain4_slow_vic", "Fourth chain kill, 1.25x slower"),
 ]
 
 
@@ -1361,7 +1364,7 @@ def cmd_example(args):
     with open(out / "README.txt", "w", encoding="utf-8", newline="\n") as f:
         f.write("Local test pack: local.test-variants\n\n" + EXAMPLE_WARNING + "\n\n"
                 "Built by tools/tzanim.py example from DATA/MOTION/player.m of your disc.\n"
-                "clips/variants.m holds six motions (file order = motion index):\n")
+                f"clips/variants.m holds {len(EXAMPLE_CLIPS)} motions (file order = motion index):\n")
         for idx, (cid, role, rid, scale, copy) in enumerate(EXAMPLE_CLIPS):
             f.write(f"  {idx}: {cid}: original id {rid} x {scale}, {motions[idx]['frames']} frames"
                     + (f", events of id {copy}" if copy is not None else "") + "\n")
