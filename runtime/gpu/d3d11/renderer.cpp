@@ -5,6 +5,7 @@
 #include "kernel/control.h"
 #include "host/settings.h"
 #include "host/aspect.h"
+#include "gpu/display_ramp.h"
 #include <d3dcompiler.h>
 #ifndef _WIN32
 #include <SDL3/SDL.h>
@@ -59,7 +60,16 @@ cbuffer Blit : register(b0) {
     float projA, projB;   // view distance from the stored depth: z_ndc = projA + projB / z
     float depthScale, depthOffset;
     uint hasDepth;
+    uint hasRamp;         // apply the game's display ramp (gpu/display_ramp.h) last
 };
+// The display ramp, as the console's video output applies it to every pixel it sends.
+Texture1D<float4> displayRamp : register(t3);
+float3 Display(float3 c) {
+    if (!hasRamp) return c;
+    float3 u = (saturate(c) * 255.0 + 0.5) / 256.0;
+    return float3(displayRamp.SampleLevel(linearSampler, u.r, 0).r, displayRamp.SampleLevel(linearSampler, u.g, 0).g,
+                  displayRamp.SampleLevel(linearSampler, u.b, 0).b);
+}
 // Catmull-Rom (bicubic) from 9 bilinear samples: the 4x4 kernel's two middle weights per
 // axis merge into one sample between them (after Phill Djonov and Matt Pettineo). Sharper
 // than bilinear when the window is larger than the image.
@@ -96,7 +106,7 @@ float3 Scaled(float2 uv) {
     else color = source.SampleLevel(linearSampler, uv, 0).rgb;
     return swapRedBlue ? color.bgr : color;
 }
-float4 psScaled(Output i) : SV_Target { return float4(Scaled(i.uv), 1.0); }
+float4 psScaled(Output i) : SV_Target { return float4(Display(Scaled(i.uv)), 1.0); }
 
 // HDR: alpha marks the 3D scene (1: highlights are expanded) apart from the HUD, menus and
 // movies (0: they stay at paper white). Scene pixels still match the copy of the target
@@ -109,7 +119,7 @@ float4 psMasked(Output i) : SV_Target {
         if (swapRedBlue) shown = shown.bgr;  // the front buffer resolve may swap red and blue, the copy does not
         scene = all(abs(shown - sceneOnly.SampleLevel(linearSampler, i.uv, 0).rgb) <= 2.0 / 255.0) ? 1.0 : 0.0;
     }
-    return float4(Scaled(i.uv), scene);
+    return float4(Display(Scaled(i.uv)), scene);
 }
 
 // Color grading of the 3D scene: the pixels that still match the copy taken before the HUD
@@ -144,7 +154,7 @@ float4 psGraded(Output i) : SV_Target {
         if (swapRedBlue) shown = shown.bgr;
         scene = all(abs(shown - sceneOnly.SampleLevel(linearSampler, i.uv, 0).rgb) <= 2.0 / 255.0) ? 1.0 : 0.0;
     }
-    return float4(scene > 0.0 ? Grade(color, i.uv) : color, scene);
+    return float4(Display(scene > 0.0 ? Grade(color, i.uv) : color), scene);
 }
 )";
 
@@ -193,7 +203,7 @@ struct BlitConstants {
     float contrast, saturation, vibrance, hazeAmount;
     float hazeColor[3], hazeInvDistance;
     float projA, projB, depthScale, depthOffset;
-    uint32_t hasDepth, unused[3];
+    uint32_t hasDepth, hasRamp, unused[2];
 };
 static_assert(sizeof(BlitConstants) == 112, "Blit layout");
 
@@ -454,6 +464,9 @@ bool D3D11Renderer::initialize(HWND target) {
     sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     sampler.MaxLOD = D3D11_FLOAT32_MAX;
     device_->CreateSamplerState(&sampler, &linearSampler_);
+    D3D11_TEXTURE1D_DESC rampDesc{256, 1, 1, DXGI_FORMAT_R16G16B16A16_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE};
+    if (SUCCEEDED(device_->CreateTexture1D(&rampDesc, nullptr, &displayRampTexture_)))
+        device_->CreateShaderResourceView(displayRampTexture_, nullptr, &displayRampView_);
     if (ID3DBlob* hdr = compile(kHdrShader, "ps", "ps_5_0")) {
         device_->CreatePixelShader(hdr->GetBufferPointer(), hdr->GetBufferSize(), nullptr, &hdrPixelShader_);
         release(hdr);
@@ -773,7 +786,28 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
                 constants.depthOffset = depth->depthOffset;
             }
         }
-        if (hdr || constants.filter || grade) {
+        // The game's display ramp ([display] console_gamma): uploaded when the title loads a new one.
+        if (displayRampView_ && settings.consoleGamma) {
+            const uint32_t generation = gpu::displayRampGeneration();
+            if (generation != displayRampGeneration_) {
+                displayRampGeneration_ = generation;
+                gpu::DisplayRamp words{};
+                displayRampActive_ = gpu::displayRamp(&words);
+                uint16_t texels[256 * 4];
+                for (uint32_t i = 0; i < 256; ++i) {
+                    for (uint32_t c = 0; c < 3; ++c) {
+                        const uint32_t v = (words[i] >> (20 - 10 * c)) & 0x3FF;  // red bits 20-29
+                        texels[i * 4 + c] = uint16_t((v * 65535 + 511) / 1023);
+                    }
+                    texels[i * 4 + 3] = 0xFFFF;
+                }
+                context_->UpdateSubresource(displayRampTexture_, 0, nullptr, texels, sizeof(texels), 0);
+                logf("[present] display ramp %s (black %u/1023, mid %u/1023)", displayRampActive_ ? "applied" : "is the identity",
+                     words[0] & 0x3FF, words[128] & 0x3FF);
+            }
+            constants.hasRamp = displayRampActive_ ? 1u : 0u;
+        }
+        if (hdr || constants.filter || grade || constants.hasRamp) {
             // The scene mask goes into alpha in HDR mode (kBlitShader psMasked, psGraded).
             writeBuffer(context_, blitConstants_, &constants, sizeof(constants));
             context_->PSSetShader(grade ? blitGradedPixelShader_ : hdr ? blitMaskedPixelShader_ : blitScaledPixelShader_,
@@ -782,15 +816,16 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
         } else {
             context_->PSSetShader(swapRedBlue ? blitSwappedPixelShader_ : blitPixelShader_, nullptr, 0);
         }
-        ID3D11ShaderResourceView* views[3] = {source, hdr || grade ? sceneOnly : nullptr, haze ? depth->view : nullptr};
-        context_->PSSetShaderResources(0, 3, views);
+        ID3D11ShaderResourceView* views[4] = {source, hdr || grade ? sceneOnly : nullptr, haze ? depth->view : nullptr,
+                                              constants.hasRamp ? displayRampView_ : nullptr};
+        context_->PSSetShaderResources(0, 4, views);
         context_->PSSetSamplers(0, 1, &linearSampler_);
         context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
         context_->OMSetDepthStencilState(nullptr, 0);
         context_->RSSetState(nullptr);
         context_->Draw(3, 0);
-        ID3D11ShaderResourceView* none[3] = {};
-        context_->PSSetShaderResources(0, 3, none);
+        ID3D11ShaderResourceView* none[4] = {};
+        context_->PSSetShaderResources(0, 4, none);
     } else {
         // Nothing resolved yet: a slowly cycling color shows frame pacing.
         const float t = float(frame_) / 60.0f;

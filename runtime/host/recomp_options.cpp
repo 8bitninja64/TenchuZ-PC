@@ -140,6 +140,8 @@ std::vector<Category> build() {
         filter.set = [](Settings& st, int index) { st.upscaleBicubic = index == 0; };
         display.items.push_back(filter);
     }
+    display.items.push_back(toggle("Console Gamma", "The brightness curve the game sets for the\nconsole's video output (brighter shadows).",
+                                   &Settings::consoleGamma));
     display.items.push_back(toggle("HDR", "HDR10 output. Needs \"Use HDR\" turned on\nin the Windows display settings.", &Settings::hdr));
     {
         auto nits = [](int v) { return v ? std::to_string(v) + " nits" : std::string("Auto"); };

@@ -78,6 +78,10 @@ private:
     ID3D11PixelShader* blitMaskedPixelShader_ = nullptr;  // the game image with the scene mask in alpha
     ID3D11PixelShader* blitScaledPixelShader_ = nullptr;  // SDR with a bicubic or box filter
     ID3D11Buffer* blitConstants_ = nullptr;
+    ID3D11Texture1D* displayRampTexture_ = nullptr;  // the game's display ramp (gpu/display_ramp.h)
+    ID3D11ShaderResourceView* displayRampView_ = nullptr;
+    uint32_t displayRampGeneration_ = ~0u;
+    bool displayRampActive_ = false;
     ID3D11ShaderResourceView* lastSceneOnly_ = nullptr;
     // Color grading ([color]): the game image graded where it still matches sceneOnly.
     ID3D11PixelShader* blitGradedPixelShader_ = nullptr;
