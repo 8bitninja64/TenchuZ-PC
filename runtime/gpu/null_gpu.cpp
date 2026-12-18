@@ -9,6 +9,7 @@
 #include "gpu/d3d11/renderer.h"
 #include "gpu/d3d11/xenos_backend.h"
 #include "gpu/gpu_progress.h"
+#include "gpu/display_ramp.h"
 #include <map>
 #include <unordered_map>
 #include "guest/host.h"
@@ -249,8 +250,40 @@ void dispatchInterrupt(uint32_t source, uint32_t processor) {
                               load32(Memory::fromPhysical(gs.registers[kRegScratchAddr])));
 }
 
+// Display ramp (gpu/display_ramp.h): the title writes the index, then one color word; the index
+// steps after each color word as on the hardware (Xenia), so a run of colors fills the table too.
+constexpr uint32_t kRegDcLutRwIndex = 0x1922, kRegDcLutColor = 0x1925;
+std::mutex rampMutex;
+gpu::DisplayRamp ramp = [] {
+    gpu::DisplayRamp identity{};
+    for (uint32_t i = 0; i < 256; ++i) {
+        const uint32_t v = (i * 1023 + 127) / 255;
+        identity[i] = v << 20 | v << 10 | v;
+    }
+    return identity;
+}();
+uint32_t rampIndex = 0;
+std::atomic<uint32_t> rampGeneration{0};
+
+void writeDisplayRamp(uint32_t index, uint32_t value) {
+    std::lock_guard lock(rampMutex);
+    if (index == kRegDcLutRwIndex) {
+        rampIndex = value & 0xFF;
+        return;
+    }
+    if (ramp[rampIndex] != (value & 0x3FFFFFFF)) {
+        ramp[rampIndex] = value & 0x3FFFFFFF;
+        rampGeneration.fetch_add(1, std::memory_order_release);
+    }
+    rampIndex = (rampIndex + 1) & 0xFF;
+}
+
 void writeRegister(uint32_t index, uint32_t value) {
     index &= 0xFFFF;
+    if (index >= 0x1900 && index < 0x1A00) {
+        TZ_TRACE("dclut", "[cp] display reg %04X = %08X", index, value);
+        if (index == kRegDcLutRwIndex || index == kRegDcLutColor) writeDisplayRamp(index, value);
+    }
     if (index == kRegScratchUmsk || index == kRegScratchAddr || (index >= kRegScratch0 && index < kRegScratch0 + 8))
         TZ_TRACE("scratch", "[cp] reg %04X = %08X (packet %08X depth %d, IBs %08X %08X)", index, value, packetAddress,
                  packetDepth, ibStack[0], ibStack[1]);
@@ -311,6 +344,7 @@ bool plainRegisterRun(uint32_t index, uint32_t count) {
     const uint32_t end = index + count;
     auto inside = [&](uint32_t reg) { return reg >= index && reg < end; };
     return end <= 0x10000 && !inside(kRegScratchUmsk) && !inside(kRegScratchAddr) && !inside(kRegCoherStatusHost) &&
+           !inside(kRegDcLutRwIndex) && !inside(kRegDcLutColor) &&
            !(index < kRegScratch0 + 8 && end > kRegScratch0);
 }
 
@@ -766,6 +800,20 @@ void writeVideoMode(uint32_t mode) {
 }
 
 }  // namespace
+
+uint32_t tz::gpu::displayRampGeneration() { return rampGeneration.load(std::memory_order_acquire); }
+
+bool tz::gpu::displayRamp(DisplayRamp* out) {
+    std::lock_guard lock(rampMutex);
+    *out = ramp;
+    // The title's own identity table rounds down (64 -> 256): within one step counts as identity.
+    for (uint32_t i = 0; i < 256; ++i)
+        for (uint32_t shift : {0u, 10u, 20u}) {
+            const int v = int((ramp[i] >> shift) & 0x3FF), want = int(i * 1023 / 255);
+            if (v < want - 1 || v > want + 1) return true;
+        }
+    return false;
+}
 
 // ---- MMIO -----------------------------------------------------------------------
 

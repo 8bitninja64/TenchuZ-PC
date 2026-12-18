@@ -32,6 +32,7 @@ struct Settings {
     int hdrPaperWhiteNits = 0;    // mid tones and the menu (0 = Windows' SDR content brightness)
     int hdrHighlights = 100;      // highlight expansion of the 3D scene, percent (0 = none)
     bool upscaleBicubic = true;   // upscale_filter: bicubic (Catmull-Rom) or bilinear
+    bool consoleGamma = true;     // apply the display ramp the game gives the video output (gpu::displayRamp)
     // Graphics: effects the original does not have, on the 3D scene only (post_effects.h)
     bool ambientOcclusion = false;  // screen-space ambient occlusion
     int aoStrength = 100;         // percent
