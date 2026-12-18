@@ -1077,3 +1077,16 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   ~/.local/share/TenchuZRecomp/TenchuZ.log; no screenshots). build/linux/anim_module.sh builds the Linux
   generator from ../_Tools/XenonRecomp-tenchu (output identical to Windows: 64 units) and tenchu_game.so.
   build/release_check/run_checks.sh = Windows zip/original/mods-off/no-packs series with a texture pack.
+
+## Display gamma ramp (2026-12-18, issue #27 dim areas)
+- The title loads the Xenos display LUT through the ring: DC_LUT_RW_INDEX 0x1922 then DC_LUT_30_COLOR 0x1925 (256
+  words, 10 bits per channel, red bits 20-29), framed by 0x1921/0x1927 writes. Tenchu Z's ramp is 0.097 + 0.903 x
+  (black 99/1023, linear above), equal channels; one of four loads at start is the identity. The console applies it
+  at scan-out, so shadows and night skies were darker on PC than on a TV (#27). Darkness does the same at present
+  (hooks its D3D gamma emitters).
+- null_gpu.cpp writeDisplayRamp captures it (both registers are excluded from the bulk register runs);
+  gpu/display_ramp.h hands it to the renderer, which uploads a 256x1 R16G16B16A16 texture when the generation
+  changes and applies it last in the present blit (kBlitShader Display(): psScaled/psMasked/psGraded), so HDR,
+  grading and screenshots see it. [display] console_gamma = true (F1 > Display, Options > Recomp Settings >
+  Display); false gives the old picture (mission 1 mean 39.2 -> 60.1 with it, darkest 1% 11 -> 34).
+  TENCHU_TRACE=dclut logs every display register write.

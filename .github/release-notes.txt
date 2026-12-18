@@ -1,4 +1,7 @@
-v0.5.4-beta.1: a test build of stealth-kill animation packs, with the first pack to try. It also has everything finished since v0.5.3. This is a test release: the in-game updater does not offer it, so download it from this page.
+v0.5.4-beta.2: a test build of stealth-kill animation packs, with the first pack to try. It also has everything finished since v0.5.3.
+
+New in beta.2
+- Dark areas (#27): the game asks the Xbox 360's video output to lift its darkest tones a little, and the port now does the same, so night scenes, lanes and the areas around lamps look as they do on a console. Recomp Settings > Display > Console Gamma (also Esc > Display) turns it off for the darker look of earlier builds. This is a test release: the in-game updater does not offer it, so download it from this page.
 
 Stealth-kill animation packs (new)
 - A pack adds new stealth-kill animations next to the game's own; it replaces nothing and never changes your disc or your saves.

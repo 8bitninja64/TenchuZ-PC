@@ -429,6 +429,8 @@ bool drawDisplay(Settings& st) {
             }
         ImGui::EndCombo();
     }
+    // The display ramp the game loads into the video output (gpu::displayRamp): shadows as on a console.
+    changed |= ImGui::Checkbox("Console gamma (the game's brightness curve)", &st.consoleGamma);
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::TextDisabled("Applied on the next start:");
