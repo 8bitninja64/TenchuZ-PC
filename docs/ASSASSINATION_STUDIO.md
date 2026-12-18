@@ -128,6 +128,44 @@ blender ... -- roundtrip <player.m> <runtime id> <work dir>      import, export,
   what can be shared. A Studio that wants shareable clips must ship its own keys (any bone it keys is
   written in full; unkeyed bones come from the player's disc at load).
 
+### 6.1 Shareable clips: the bind-pose rig (2026-12-18)
+
+The bind frames carry no rotation (T-pose, **verified in game**: a clip of identity rotations plays as a
+clean T-pose). A rotation measured from the bind pose is therefore the author's own number, and that is
+how shareable clips are made:
+
+- `tz_blender.build_bind_rig(player)`: the armature in the bind pose, bones pointing along the limbs (so
+  Blender's IK works), object at identity: Blender space = game space while animating. Only the bone
+  offsets come from the disc, to place the joints.
+- `tz_blender.export_sampled(obj, out.tzclip.json, frames)`: evaluates the rig (constraints and all) at
+  every frame and writes each bone's local rotation relative to the bind pose, plus positions for the
+  root (where the character stands) and the hips, written as `HIP_BASE` (an authored `3, 99, 9`) plus how
+  far the hips moved. Bone offsets are never written; the weapon and spare nodes are left to the disc.
+  Such a clip contains no game data.
+- `tools/blender/tz_author.py`: a control rig on top: empties for root, hips, chest, head, hands, elbows,
+  feet and knees, driving the bones through Copy Location/Rotation and two-bone IK (pole angles are
+  calibrated automatically). Orientations in game terms: `ori(yaw, pitch, roll)` for the body,
+  `blade_hand(blade, fingers)` and `palm_hand(fingers, palm)` for the hands, `foot_flat()`.
+- **Game space for authors** (all **verified**): +Y up, the character faces **-Z**, its left side is
+  **+X** (knees bend towards -Z in every crouch). The weapon hangs from `MD_N_BUKI_R` (always identity
+  under the hand) and its blade lies along the right hand's **+Z** axis: a reverse grip (a hand turned 90
+  degrees about X put the blade straight down in game). In the bind pose the blade points backwards.
+- Attacker placement per context (from the original clips, which a new clip should keep so nothing jumps
+  at the start or end): crouch-rear starts with the root at about (-14, 0, 60) and ends near (-11, 0, 52),
+  the guard's head at about (31, 134, 3) when held; crouch-front starts at (-5, 0, 70) and ends near
+  (0, 0, 100), the guard lying across x -12..30 from about frame 30.
+- **Shipped:** `examples/animpacks/shadow-cuts` (Shadow Cuts 1.0.0, CC-BY-4.0), built by
+  `tools/blender/examples/author_shadow_cuts.py`: a crouch-rear throat cut (127 frames) and a crouch-front
+  collarbone stab finished on the ground (156 frames), each with the guard's original reaction clip and the
+  original clip's game events. Verified in game (Windows, mission 1): both play as ids 441/442, the guard
+  dies, the player returns to idle; `tools/test_tzanim.py` checks that the clips carry positions only for
+  the root and hips.
+
+```
+blender --background --factory-startup --python tools/blender/examples/author_shadow_cuts.py -- \
+    <disc>/DATA/MOTION/player.m <out pack folder> [<out.blend>]
+```
+
 ## 7. Verified so far (2026-12-16, Windows, RTX 3070, mission 1 via build/live/killtrace.py)
 
 | Check | Result |

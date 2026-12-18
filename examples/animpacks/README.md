@@ -7,12 +7,13 @@ Manifests of the Tenchu Z animation pack format (`tzanim`, version 1). The speci
 | Folder | Shows |
 |---|---|
 | `minimal/` | the smallest useful pack: one new attacker clip for the rear kill, the victim keeps the original clip |
+| `shadow-cuts/` | **a complete, shareable pack** with its clips: Shadow Cuts 1.0.0 (CC-BY-4.0), two original kills (crouch-rear throat cut, crouch-front ground finish) keyed on the bind pose in Blender by `tools/blender/examples/author_shadow_cuts.py`; no game data |
 | `full/` | every optional field: two contexts, several authors, `minRuntime`, `createdWith`, all five event types (`sound`, `blood`, `impact`, `camera`, `dismember`), a tool-specific `x-studio-marker` event and `x-studio` vendor keys at the top level, in a clip and in a variant |
 
-**These are manifests only.** The `clips/` folders do not exist here: clip data (`.m` files) must be
+**`minimal/` and `full/` are manifests only.** Their `clips/` folders do not exist: clip data (`.m` files) must be
 produced by the author's own tool (an editor such as the planned Tenchu Z Assassination Studio, a
-Blender exporter, or `tzanim.py clip` from a `tzclip.json`). Example clips are never shipped: the
-repository and releases carry no animation data.
+Blender exporter, or `tzanim.py clip` from a `tzclip.json`). Clips derived from the game are never
+shipped; `shadow-cuts/` carries clips only because they are original work (rotations from the bind pose).
 
 ## Validating
 

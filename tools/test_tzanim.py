@@ -412,6 +412,18 @@ for ex in ("minimal", "full"):
         expect(rep.errors and all("not found in the pack" in m for _, m in rep.errors),
                f"example {ex} [{label}]: only missing clip files: {rep.errors}")
 
+# Shadow Cuts: the one shipped pack (original work, tools/blender/examples/author_shadow_cuts.py). It must
+# validate, and its clips must carry no measurements of the game: positions only for the root and hips.
+for label, rep in zip(("schema", "hand"), run_both(ex_root / "shadow-cuts")):
+    expect(not rep.errors and not rep.warnings, f"shadow-cuts [{label}] valid: {rep.errors} {rep.warnings}")
+for clip in sorted((ex_root / "shadow-cuts" / "clips").glob("*.m")):
+    mf = tz_motion.parse(clip.read_bytes())
+    for m in mf.motions:
+        moved = [b for b, tr in enumerate(m["tracks"]) if tr["pos"]]
+        expect(moved == [0, 1], f"{clip.name}: position tracks only on root and hips, got {moved}")
+        weapon = [b for b in (10, 17, 26, 27) if m["tracks"][b]["rot"]]
+        expect(not weapon, f"{clip.name}: weapon/spare nodes left to the disc, got {weapon}")
+
 # Contexts table sanity: every schema context is in CONTEXTS and the other way round.
 schema = json.loads(tzanim.SCHEMA_PATH.read_text(encoding="utf-8"))
 expect(set(schema["definitions"]["context"]["enum"]) == set(tzanim.CONTEXTS), "CONTEXTS matches the schema enum")

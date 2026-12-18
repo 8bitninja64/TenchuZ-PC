@@ -1,0 +1,70 @@
+{
+  "$schema": "https://raw.githubusercontent.com/8bitninja64/TenchuZ-PC/main/docs/schemas/tzanim-1.schema.json",
+  "format": "tzanim",
+  "formatVersion": 1,
+  "id": "tenchuz-pc.shadow-cuts",
+  "name": "Shadow Cuts",
+  "version": "1.0.0",
+  "authors": [
+    {
+      "name": "Tenchu Z Recomp contributors",
+      "role": "animation"
+    }
+  ],
+  "license": "CC-BY-4.0",
+  "description": "Original stealth kills animated in Blender for the Tenchu Z recomp. Contains no game data.",
+  "homepage": "https://github.com/8bitninja64/TenchuZ-PC",
+  "game": {
+    "titleId": "465307D7",
+    "motionSet": "player",
+    "baseMotions": 441
+  },
+  "skeleton": {
+    "id": "tenchuz.human28",
+    "bones": 28
+  },
+  "frameRate": 30,
+  "createdWith": {
+    "tool": "Blender 5.3.1 + tools/blender/examples/author_shadow_cuts.py"
+  },
+  "clips": [
+    {
+      "id": "throat_cut",
+      "file": "clips/throat_cut.m",
+      "motion": 0,
+      "frames": 127,
+      "role": "attacker",
+      "rootMotion": "translates",
+      "nativeEvents": {
+        "copyFrom": 145
+      }
+    },
+    {
+      "id": "ground_finish",
+      "file": "clips/ground_finish.m",
+      "motion": 0,
+      "frames": 156,
+      "role": "attacker",
+      "rootMotion": "translates",
+      "nativeEvents": {
+        "copyFrom": 149
+      }
+    }
+  ],
+  "variants": [
+    {
+      "id": "throat_cut",
+      "context": "crouch-rear",
+      "attacker": "throat_cut",
+      "victim": "original",
+      "label": "Throat cut from behind"
+    },
+    {
+      "id": "ground_finish",
+      "context": "crouch-front",
+      "attacker": "ground_finish",
+      "victim": "original",
+      "label": "Collarbone stab, finished on the ground"
+    }
+  ]
+}

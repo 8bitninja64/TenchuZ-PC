@@ -164,6 +164,11 @@ own kills: the reason is in `TenchuZ.log` as `[animpack] <mod>: refused: ...` (e
 show on the Mods page). Packs never change your disc or your saves: the combined animation file is built in your user folder
 (`anim_sets/`) and served to the game in place of the disc's copy.
 
+**Shadow Cuts** is a ready-made pack to try: two new kills (a throat cut from behind, crouching; a collarbone
+stab finished on the ground, crouching in front). Download `Shadow-Cuts.zip` from the release page (or zip
+`examples/animpacks/shadow-cuts` yourself) and add it like any mod. It is original work (CC-BY-4.0) and holds no
+game data.
+
 Making packs: [ANIMATION_PACKS.md](ANIMATION_PACKS.md) is the format, `tools/tzanim.py` checks and zips
 packs, and `tools/blender/` imports and exports clips in Blender
 ([ASSASSINATION_STUDIO.md](ASSASSINATION_STUDIO.md)). [ANIMATION_MODDING.md](ANIMATION_MODDING.md) has the

@@ -218,6 +218,135 @@ def export_action(obj, path):
     return clip
 
 
+# ---- Shareable authoring: a bind-pose (T-pose) rig and a sampled export -------------------------------
+#
+# The game's bind frames carry no rotation (T-pose), so a rotation measured from the bind pose is the
+# author's own number: build_bind_rig() takes only the bone OFFSETS from the disc (to place the joints),
+# bones point along the limbs so Blender's IK works, and export_sampled() writes, per frame, each bone's
+# local rotation relative to the bind pose. Bone offsets are never written (the game fills empty
+# position tracks from the player's disc); only the root and the hips get position keys, the hips as
+# HIP_BASE (an authored round value) plus how far the rig moved them. Such a clip contains no game data.
+
+HIP_BASE = (3.0, 99.0, 9.0)
+# Bones whose rotation a sampled export keys; the rest (weapon and spare nodes) keep the disc's.
+SAMPLED_BONES = [b for b in range(28) if BONES[b] not in ("MD_N_BUKI_L", "MD_N_BUKI_R", "MD_N_SUB_1", "MD_N_SUB_2")]
+# Where a bone's tail points in the bind rig: its limb child, else straight up.
+_TAIL_CHILD = {"MD_UDE_U_L": "MD_UDE_D_L", "MD_UDE_D_L": "MD_TE_L", "MD_TE_L": "MD_N_BUKI_L",
+               "MD_UDE_U_R": "MD_UDE_D_R", "MD_UDE_D_R": "MD_TE_R", "MD_TE_R": "MD_N_BUKI_R",
+               "MD_ASHI_U_L": "MD_ASHI_D_L", "MD_ASHI_D_L": "MD_KAKATO_L",
+               "MD_ASHI_U_R": "MD_ASHI_D_R", "MD_ASHI_D_R": "MD_KAKATO_R",
+               "MD_KATA_L": "MD_UDE_U_L", "MD_KATA_R": "MD_UDE_U_R"}
+
+
+def bind_joints(player):
+    """Joint positions of the bind pose (game space): the rest pose's offsets with no rotation."""
+    rest = player.by_id(REST_ID)
+    joints = []
+    for b in range(28):
+        pos = rest["tracks"][b]["pos"]
+        if not pos:
+            raise SystemExit("the rest pose (motion 409) has an empty track: is this the game's player.m?")
+        p = Vector(pos[0][1:4])
+        joints.append(p if PARENTS[b] < 0 else joints[PARENTS[b]] + p)
+    return joints
+
+
+def build_bind_rig(player, name="TenchuZ"):
+    """Armature in the bind pose, bones along the limbs, object at identity (Blender space = game space).
+
+    Keep the object at identity while constraints are evaluated and exported: display_transform() turns
+    it upright for viewing afterwards (a reflection, which constraints do not handle)."""
+    joints = bind_joints(player)
+    clear_scene()
+    scene = bpy.context.scene
+    scene.render.fps = 30
+    arm = bpy.data.armatures.new("tenchuz.human28.bind")
+    obj = bpy.data.objects.new(name, arm)
+    scene.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    edit = []
+    for b, bone in enumerate(BONES):
+        eb = arm.edit_bones.new(bone)
+        eb.head = joints[b]
+        child = _TAIL_CHILD.get(bone)
+        tail = joints[BONES.index(child)] if child else joints[b] + Vector((0, 6, 0))
+        if bone.startswith("MD_KAKATO"):
+            tail = joints[b] + Vector((0, 0, -12))   # the foot points forward (-Z)
+        if (tail - joints[b]).length < 1e-3:
+            tail = joints[b] + Vector((0, 6, 0))
+        eb.tail = tail
+        eb.roll = 0
+        if PARENTS[b] >= 0:
+            eb.parent = edit[PARENTS[b]]
+        eb.use_connect = False
+        eb.use_deform = False
+        edit.append(eb)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    obj["tz_skeleton"] = "tenchuz.human28"
+    obj["tz_rest"] = "bind"
+    for pb in obj.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+    return obj
+
+
+def display_transform(obj):
+    """Stand the armature upright in Blender's Z-up view (after exporting)."""
+    obj.matrix_world = DISPLAY
+
+
+def export_sampled(obj, path, frames, positions=("MD_ROOT", "MD_KOSHI")):
+    """Sample a bind rig (constraints and all) at every frame 0..frames into a shareable tzclip.json.
+
+    Rotation keys: every SAMPLED_BONES bone, relative to the bind pose. Position keys: MD_ROOT (where the
+    root stands) and MD_KOSHI as HIP_BASE + its offset from the bind pose; nothing else."""
+    if obj.get("tz_rest") != "bind":
+        raise SystemExit("export_sampled needs a rig made by build_bind_rig")
+    scene = bpy.context.scene
+    rest3 = {pb.name: pb.bone.matrix_local.to_3x3() for pb in obj.pose.bones}
+    rest_head = {pb.name: pb.bone.head_local.copy() for pb in obj.pose.bones}
+    rot_keys = {b: [] for b in SAMPLED_BONES}
+    pos_keys = {name: [] for name in positions}
+    prev = {}
+    for f in range(frames + 1):
+        scene.frame_set(f)
+        world = []
+        for b, name in enumerate(BONES):
+            pb = obj.pose.bones[name]
+            world.append(pb.matrix.to_3x3() @ rest3[name].inverted())   # the game bone's rotation in game space
+        for b in SAMPLED_BONES:
+            local = world[b] if PARENTS[b] < 0 else world[PARENTS[b]].transposed() @ world[b]
+            q = local.to_quaternion().normalized()
+            if b in prev and prev[b].dot(q) < 0:
+                q.negate()
+            prev[b] = q
+            rot_keys[b].append([f] + key_of(q))
+        for name in positions:
+            b = BONES.index(name)
+            head = obj.pose.bones[name].matrix.translation
+            if PARENTS[b] < 0:
+                p = head
+            else:
+                parent = BONES[PARENTS[b]]
+                offset = world[PARENTS[b]].transposed() @ (head - obj.pose.bones[parent].matrix.translation)
+                p = Vector(HIP_BASE) + offset - (rest_head[name] - rest_head[parent]) if name == "MD_KOSHI" else offset
+            pos_keys[name].append([f, p.x, p.y, p.z])
+    tracks = []
+    for b in range(28):
+        track = {"bone": b}
+        if b in rot_keys:
+            track["rot"] = rot_keys[b]
+        if BONES[b] in pos_keys:
+            track["pos"] = pos_keys[BONES[b]]
+        if len(track) > 1:
+            tracks.append(track)
+    clip = {"format": "tzclip", "formatVersion": 1, "frames": frames, "bones": 28, "tracks": tracks,
+            "x-blender": {"version": bpy.app.version_string, "rig": "bind", "sampled": True}}
+    with open(path, "w", newline="\n") as f:
+        json.dump(clip, f, indent=1)
+    return clip
+
+
 def _frame(t):
     r = round(t)
     return int(r) if abs(t - r) < 1e-6 else t

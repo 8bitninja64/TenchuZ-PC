@@ -335,7 +335,9 @@ The game runs the same checks (runtime/kernel/anim_packs.cpp); `tools/test_anim_
 
 A pack may only contain work its authors may share. Clips derived from the game's own motions
 (`tz_motion.py derive`) are game data: build them locally from your own disc and never distribute them.
-The repository and releases ship no animation data; example packs are generated on the player's machine.
+The repository ships no animation data of the game. The one pack it carries, `examples/animpacks/shadow-cuts`
+(CC-BY-4.0), is original work keyed on the bind pose in Blender (ASSASSINATION_STUDIO.md section 6.1): its clips
+hold rotations relative to the bind pose and root/hip placement only, no bone offsets or game motions.
 
 ## Appendix A: `tzclip.json`
 

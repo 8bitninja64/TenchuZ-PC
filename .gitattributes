@@ -2,3 +2,6 @@
 *.patch -text
 # Shell scripts run on Linux (WSL reads this checkout): keep LF line endings.
 *.sh text eol=lf
+# Animation clips (tzanim packs) are binary motion files, not Objective-C sources.
+examples/animpacks/**/*.m binary
+examples/animpacks/**/*.squ binary
