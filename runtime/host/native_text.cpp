@@ -117,6 +117,15 @@ void encodeAlphaBlock(const uint8_t coverage[16], uint8_t out[16]) {
 
 bool xpr2Alpha(const std::vector<uint8_t>& file, const std::string& name, int& width, int& height,
                std::vector<uint8_t>& alpha) {
+    std::vector<uint8_t> rgba;
+    if (!xpr2Image(file, name, width, height, rgba)) return false;
+    alpha.resize(rgba.size() / 4);
+    for (size_t i = 0; i < alpha.size(); ++i) alpha[i] = rgba[i * 4 + 3];
+    return true;
+}
+
+bool xpr2Image(const std::vector<uint8_t>& file, const std::string& name, int& width, int& height,
+               std::vector<uint8_t>& rgba) {
     if (file.size() < 16 || std::memcmp(file.data(), "XPR2", 4) != 0) return false;
     const size_t dataStart = 12 + size_t(get32be(file, 4));
     const uint32_t count = get32be(file, 12);
@@ -137,7 +146,7 @@ bool xpr2Alpha(const std::vector<uint8_t>& file, const std::string& name, int& w
         const bool tiled = (w[0] >> 31) != 0;
         const uint32_t blocksWide = uint32_t(width + 3) / 4, blocksHigh = uint32_t(height + 3) / 4;
         const uint32_t pitchBlocks = std::max(((w[0] >> 22) & 0x1FF) * 32 / 4, blocksWide);
-        alpha.assign(size_t(width) * height, 0);
+        rgba.assign(size_t(width) * height * 4, 0);
         for (uint32_t by = 0; by < blocksHigh; ++by)
             for (uint32_t bx = 0; bx < blocksWide; ++bx) {
                 const size_t at = dataStart + base +
@@ -161,9 +170,25 @@ bool xpr2Alpha(const std::vector<uint8_t>& file, const std::string& name, int& w
                 }
                 uint64_t bits = 0;
                 for (int k = 0; k < 6; ++k) bits |= uint64_t(b[2 + k]) << (8 * k);
+                // Colors: two 5:6:5 endpoints and two steps between them.
+                int colors[4][3];
+                for (int e = 0; e < 2; ++e) {
+                    const int c = b[8 + 2 * e] | b[9 + 2 * e] << 8;
+                    colors[e][0] = (c >> 11) * 255 / 31;
+                    colors[e][1] = ((c >> 5) & 63) * 255 / 63;
+                    colors[e][2] = (c & 31) * 255 / 31;
+                }
+                for (int c = 0; c < 3; ++c) {
+                    colors[2][c] = (2 * colors[0][c] + colors[1][c]) / 3;
+                    colors[3][c] = (colors[0][c] + 2 * colors[1][c]) / 3;
+                }
                 for (int k = 0; k < 16; ++k) {
                     const int x = int(bx * 4) + k % 4, y = int(by * 4) + k / 4;
-                    if (x < width && y < height) alpha[size_t(y) * width + x] = uint8_t(levels[(bits >> (3 * k)) & 7]);
+                    if (x >= width || y >= height) continue;
+                    uint8_t* pixel = &rgba[(size_t(y) * width + x) * 4];
+                    const int* color = colors[(b[12 + k / 4] >> (2 * (k % 4))) & 3];
+                    for (int c = 0; c < 3; ++c) pixel[c] = uint8_t(color[c]);
+                    pixel[3] = uint8_t(levels[(bits >> (3 * k)) & 7]);
                 }
             }
         return true;

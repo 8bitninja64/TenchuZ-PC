@@ -18,6 +18,8 @@
 #include <fstream>
 #include <string>
 
+#include "gpu/d3d11/shader_cache.h"
+#include "host/launcher_art.h"
 #include "host/settings.h"
 #include "host/portable_paths.h"
 #include "kernel/kernel.h"
@@ -587,12 +589,9 @@ bool buildModuleHidden(const std::filesystem::path& xexPath, const std::filesyst
 }
 #endif
 
-}  // namespace
-
-// RecompLauncher's setup step (recomplauncher.json "prepare"): TenchuZ --prepare <disc>. No window and
-// no questions: checks the disc, compiles the game code into the user folder unless this release
-// already did, and prints "progress <0-1> <text>" lines. 0 when the game is ready to play.
-int prepareForLauncher(int argc, wchar_t** argv) {
+// The disc of a launcher's step: --disc <path>, --disc=<path> or the path alone. False (said on
+// the output) when there is none or it is not the game.
+bool openStepDisc(int argc, wchar_t** argv, GameSource& source) {
     std::filesystem::path given;
     for (int i = 2; i < argc; ++i) {
         const std::wstring argument = argv[i];
@@ -600,23 +599,95 @@ int prepareForLauncher(int argc, wchar_t** argv) {
         else if (argument.rfind(L"--disc=", 0) == 0) given = argument.substr(7);
         else if (!argument.empty() && argument[0] != L'-') given = argument;
     }
-    const auto oneLine = [](std::wstring text) {
-        for (auto& c : text)
-            if (c == L'\n' || c == L'\r') c = L' ';
-        return utf8(std::filesystem::path(text));
-    };
     if (given.empty()) {
         say("wrong-input game No disc was given: choose your Tenchu Z disc image (.iso) or its folder.");
-        return 2;
+        return false;
     }
-    BuildProgress progress;
-    progress.step(0, "Checking your disc");
-    GameSource source;
+    BuildProgress().step(0, "Checking your disc");
     std::wstring problem;
-    if (!openGame(given, source, problem)) {
-        say("wrong-input game " + oneLine(problem));
-        return 2;
+    if (openGame(given, source, problem)) return true;
+    for (auto& c : problem)
+        if (c == L'\n' || c == L'\r') c = L' ';
+    say("wrong-input game " + utf8(std::filesystem::path(problem)));
+    return false;
+}
+
+// Reads a file of the disc by its path there, in any letter case as on the console.
+bool readGameFile(const GameSource& source, const std::string& path, std::vector<uint8_t>& bytes) {
+    if (source.disc) return source.disc->readFile(path, bytes);
+    const auto lower = [](const std::filesystem::path& name) {
+        std::wstring text = name.wstring();
+        for (auto& c : text) c = wchar_t(towlower(c));
+        return text;
+    };
+    std::filesystem::path at = source.folder;
+    std::error_code error;
+    for (const auto& part : std::filesystem::path(path)) {
+        std::filesystem::path match;
+        for (const auto& entry : std::filesystem::directory_iterator(at, error))
+            if (lower(entry.path().filename()) == lower(part)) match = entry.path();
+        if (match.empty()) return false;
+        at = match;
     }
+    std::ifstream file(at, std::ios::binary);
+    bytes.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    return !bytes.empty();
+}
+
+}  // namespace
+
+int writeLauncherArt(int argc, wchar_t** argv) {
+    GameSource source;
+    if (!openStepDisc(argc, argv, source)) return 2;
+    BuildProgress progress;
+    progress.step(0.1, "Reading the title screen from your disc");
+    std::string problem;
+    const auto read = [&](const std::string& path, std::vector<uint8_t>& bytes) { return readGameFile(source, path, bytes); };
+    const auto folder = userDataDirectory() / "launcher";
+    const bool made = host::launcher_art::write(read, folder, problem);
+    // Only the launcher's looks: what could not be made never stops the player from playing. The
+    // marker tells the launcher that this step has run.
+    std::ofstream marker(folder / "ready", std::ios::binary | std::ios::trunc);
+    marker << (made ? "complete" : problem) << '\n';
+    marker.close();
+    if (!marker) {
+        say("Cannot write " + utf8(folder / "ready"));
+        return 1;
+    }
+    progress.step(1, made ? "The launcher has the game's look" : problem + " The launcher keeps its own look.");
+    return 0;
+}
+
+int compileShaders(int argc, wchar_t** argv) {
+    GameSource source;
+    if (!openStepDisc(argc, argv, source)) return 2;
+    BuildProgress progress;
+    const auto result = gpu::shader_cache::prepare(
+        [&](const std::string& path, std::vector<uint8_t>& bytes) { return readGameFile(source, path, bytes); },
+        [&](int done, int total) {
+            progress.step(double(done) / (std::max)(total, 1),
+                          "Compiling shaders (" + std::to_string(done) + " of " + std::to_string(total) + ")");
+        });
+    if (!result.problem.empty()) {
+        say(result.problem);
+        return 1;
+    }
+    if (result.failed) {
+        say(std::to_string(result.failed) + " of " + std::to_string(result.total) +
+            " shaders could not be compiled or saved. The game compiles those while playing.");
+        return 1;
+    }
+    say(std::to_string(result.total) + " shaders are ready (" + std::to_string(result.compiled) + " compiled now).");
+    return 0;
+}
+
+// RecompLauncher's setup step (recomplauncher.json "prepare"): TenchuZ --prepare <disc>. No window and
+// no questions: checks the disc, compiles the game code into the user folder unless this release
+// already did, and prints "progress <0-1> <text>" lines. 0 when the game is ready to play.
+int prepareForLauncher(int argc, wchar_t** argv) {
+    GameSource source;
+    if (!openStepDisc(argc, argv, source)) return 2;
+    BuildProgress progress;
     const std::string stamp = kitStamp();
     if (stamp.empty()) {
         say("This build cannot compile the game code. Use a release of Tenchu Z Recomp.");

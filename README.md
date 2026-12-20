@@ -218,11 +218,15 @@ RTX 3070 laptop; menus and the hideout run far higher.
   Rikimaru, a mission target, an enemy or a villager. Their model comes from your disc and
   moves with your ninja's animations; it applies when the hideout or a mission loads, and your
   own outfit returns when you switch it off. See [docs/MODDING.md](docs/MODDING.md#play-as-esc--extras).
-- **Cheats** (F1 > Cheats; all off at every start): infinite health, one-hit kills, invisible
+- **Cheats** (F1 > Cheats; they stay on until you turn them off, and multiplayer starts with all of them off): infinite health, one-hit kills, invisible
   to enemies, silent ninja, infinite items, cure poison, unbreakable guard, super jump, fast
   run, low gravity, fast and long grapple, soft landing, free shopping, Grand Master rank,
   perfect stealth record; and actions: max money, unlock all skills, fill item stock, unlock
   all costumes.
+- **Shaders ahead of play**: `TenchuZ --compile-shaders --disc=<your disc>` compiles the game's
+  shaders before the first mission (under a minute on a fast PC), so they do not cause stutter while
+  playing. Recomp Hub offers it as "Compile Shaders". `TenchuZ --launcher-art --disc=<your disc>`
+  makes the logo, background and lettering Recomp Hub shows, from your own disc.
 - **Alt+Enter** or **F11**: toggle borderless fullscreen.
 - **F9**: hide the game's HUD (health, items, on-screen captions) for a clean screen; F9, Start or Back shows it again. Also in Esc > Display.
 - Controller: any pad SDL3 recognizes, buttons by position as on an Xbox pad; the first

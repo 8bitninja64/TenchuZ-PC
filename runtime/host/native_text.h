@@ -55,6 +55,10 @@ public:
         int w = 0, h = 0, above = 0;
     };
 
+    // The game's alphabet by character, and the height of its capitals (source pixels).
+    const std::map<int, Letter>& letters() const { return letters_; }
+    float capHeight() const { return capHeight_; }
+
 private:
     bool place(int w, int h, Glyphs& out);
     bool addGameLetters(Style style, const std::string& text, int maxWidth);
@@ -74,6 +78,9 @@ uint32_t tiledOffset(uint32_t x, uint32_t y, uint32_t widthInBlocks, uint32_t lo
 // The alpha of a DXT4/5 texture named `name` in an XPR2 bundle (Xenos tiled or linear, 8-in-16).
 bool xpr2Alpha(const std::vector<uint8_t>& file, const std::string& name, int& width, int& height,
                std::vector<uint8_t>& alpha);
+// The same texture with its colors: 4 bytes a pixel (red, green, blue, alpha).
+bool xpr2Image(const std::vector<uint8_t>& file, const std::string& name, int& width, int& height,
+               std::vector<uint8_t>& rgba);
 // One DXT5 block (16 bytes, little endian) of white with the given 4x4 coverage.
 void encodeAlphaBlock(const uint8_t coverage[16], uint8_t out[16]);
 

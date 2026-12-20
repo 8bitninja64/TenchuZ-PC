@@ -24,6 +24,15 @@ F1_ONLY = {
 }
 
 
+# Sections whose keys become rows in a loop instead of one by one.
+CHEATS = "cheats"
+
+
+def cheat_toggles(cheats_cpp: str) -> list[str]:
+    """The ids of the toggles (not the one-time actions) in runtime/kernel/cheats.cpp."""
+    return re.findall(r'^    \{"(\w+)", .*, false\},$', cheats_cpp, re.MULTILINE)
+
+
 def default_keys(settings_cpp: str) -> list[tuple[str, str]]:
     text = settings_cpp[settings_cpp.index('kDefaultFile = R"('):]
     text = text[: text.index(')";')]
@@ -63,7 +72,11 @@ def main() -> int:
     members = key_members(settings_cpp)
     missing, unknown = [], []
     keys = default_keys(settings_cpp)
+    cheats = [key for section, key in keys if section == CHEATS]
+    toggles = cheat_toggles((ROOT / "runtime/kernel/cheats.cpp").read_text(encoding="utf-8"))
     for section, key in keys:
+        if section == CHEATS:
+            continue
         if f"{section}/{key}" in F1_ONLY or f"{section}/*" in F1_ONLY:
             continue
         member = members.get((section, key))
@@ -73,6 +86,9 @@ def main() -> int:
             missing.append(f"[{section}] {key} (Settings::{member})")
     stale = [k for k in F1_ONLY if not k.endswith("/*") and tuple(k.split("/")) not in keys]
     ok = True
+    if not toggles or sorted(cheats) != sorted(toggles):
+        ok = False
+        print(f"[cheats] of the default TenchuZ.ini has {cheats}, kernel/cheats.cpp has {toggles}")
     if missing:
         ok = False
         print("Settings missing from Options > Recomp Settings (runtime/host/recomp_options.cpp):")

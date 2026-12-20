@@ -88,6 +88,8 @@ struct Settings {
     bool dumpTextures = false;    // [mods] write every new game texture to mods/dump/textures
     bool fileMods = true;         // [mods] game files replaced from mods/files/<mod>/ (next start)
     std::string playAs;           // [extras] play_as: a CHAR.bin character for the player model (kernel/play_as.h)
+    // Trainer cheats to start with ([cheats]): the id of kernel/cheats.h -> on.
+    std::map<std::string, bool> cheats;
     // Keyboard bindings: controller control -> key names ("w", "space", "mouse1", ...).
     std::map<std::string, std::string> keys;
     // Controller remapping: game control -> the physical button driving it (Xbox names).

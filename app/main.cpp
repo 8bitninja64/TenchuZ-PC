@@ -8,6 +8,7 @@
 #include "host/settings.h"
 #include "host/overlay.h"
 #include "host/update_check.h"
+#include "kernel/cheats.h"
 #include "net/session.h"
 #ifdef _WIN32
 #include <dbghelp.h>
@@ -376,6 +377,9 @@ int run(int argc, wchar_t** argv) {
     if (argc >= 2 && std::wcscmp(argv[1], L"--android-module") == 0) return tz::buildAndroidModule(argc, argv);
     // RecompLauncher's setup step: builds the game code, no window (recomplauncher.json "prepare").
     if (argc >= 2 && std::wcscmp(argv[1], L"--prepare") == 0) return tz::prepareForLauncher(argc, argv);
+    // Recomp Hub's other steps (recomp-hub.toml): the launcher's pictures and the shader cache.
+    if (argc >= 2 && std::wcscmp(argv[1], L"--launcher-art") == 0) return tz::writeLauncherArt(argc, argv);
+    if (argc >= 2 && std::wcscmp(argv[1], L"--compile-shaders") == 0) return tz::compileShaders(argc, argv);
 #endif
     namespace update = tz::host::update;
     update::cleanup();  // the files the last update replaced
@@ -405,6 +409,7 @@ int run(int argc, wchar_t** argv) {
         if (!tz::prepareGame(argc, argv, game)) return 1;
         // Multiplayer (Esc > Multiplayer or the launcher): decided before the menu or the title ask.
         tz::net::startMultiplayer(tz::host::settings(), update::version());
+        tz::cheats::loadSaved();
         if (!GetEnvironmentVariableW(L"TENCHU_HEADLESS", nullptr, 0)) startWindowThread();
         tz::initializeKernel(game.xex);
         for (const char* device : {"game", "d"}) {
@@ -518,8 +523,9 @@ int main(int argc, char** argv) {
     installCrashHandler();
     // Started without a terminal (Steam, a file manager, Game Mode): everything logged, DXVK's
     // messages included, goes to TenchuZ.log in the user folder (overwritten at each start).
-    // Not for RecompLauncher's setup step (--prepare): the launcher reads its output.
-    const bool launcherStep = argc >= 2 && std::strcmp(argv[1], "--prepare") == 0;
+    // Not for a launcher's steps (run() below): the launcher reads their output.
+    const std::string step = argc >= 2 ? argv[1] : "";
+    const bool launcherStep = step == "--prepare" || step == "--launcher-art" || step == "--compile-shaders";
     if (!isatty(STDERR_FILENO) && !launcherStep) {
         std::error_code error;
         const auto directory = tz::userDataDirectory();

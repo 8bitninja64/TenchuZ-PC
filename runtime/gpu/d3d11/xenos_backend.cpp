@@ -1,5 +1,6 @@
 #include "xenos_backend.h"
 #include "gpu/registers.h"
+#include "gpu/d3d11/shader_cache.h"
 #include "gpu/d3d11/texture_cache.h"
 #include "gpu/d3d11/post_effects.h"
 #include "gpu/d3d11/lava_floor_log.h"
@@ -237,7 +238,7 @@ D3D11_COMPARISON_FUNC comparison(uint32_t function) {
 // The scene composite (DOF blur and bloom over the resolved scene, a full-screen rectangle
 // into the 1280-pitch target): the last 3D draw of a gameplay frame; the HUD follows it
 // in the same target, then the target is resolved to the front buffer.
-constexpr uint64_t kSceneCompositeShader = 0x7582CB38B8D839B4ull;
+constexpr uint64_t kSceneCompositeShader = shader_cache::kSceneComposite;
 // The bloom chain's first step: 16 taps of the 1280x720 scene (fetch constant 1) into 320x180.
 constexpr uint64_t kBloomShrinkShader = 0x723D9B291D342106ull;
 
@@ -594,20 +595,6 @@ struct XenosBackend::Impl {
     ID3D11PixelShader* depthCopyShaders[2] = {};  // single-sample, multisampled source
     ID3D11Buffer* copyConstants = nullptr;
 
-    static std::filesystem::path shaderCacheDirectory() {
-        static const std::filesystem::path directory = [] {
-            // Under cache/, which RecompLauncher's save backups leave out (the game's cache: device
-            // is the same folder). Earlier releases kept it in shadercache/: only a cache, so
-            // it is removed rather than moved.
-            auto path = userDirectory() / "cache" / "shaders";
-            std::error_code error;
-            std::filesystem::remove_all(userDirectory() / "shadercache", error);
-            std::filesystem::create_directories(path, error);
-            return path;
-        }();
-        return directory;
-    }
-
     CompiledShader* shader(uint64_t hash, xenos::ShaderType type) {
         auto& slot = shaderCache[hash];
         if (!slot) {
@@ -643,51 +630,19 @@ struct XenosBackend::Impl {
         return &entry;
     }
 
-    // Translates and compiles one shader into entry (any thread: the D3D11 device
-    // is thread-safe for resource creation).
-    // Compiles HLSL, or loads its bytecode from the disk cache. Compiled bytecode is keyed by
-    // the source, profile and flags, so a translator change never reuses stale code.
-    ID3DBlob* compileCached(const std::string& hlsl, const char* profile, UINT flags, uint64_t hash, bool pixel,
-                            ID3DBlob** errorsOut) {
-        ID3DBlob* code = nullptr;
-        ID3DBlob*& errors = *errorsOut;
-        uint64_t sourceHash = 1469598103934665603ull;
-        for (const char c : hlsl) sourceHash = (sourceHash ^ uint8_t(c)) * 1099511628211ull;
-        sourceHash = (sourceHash ^ flags) * 1099511628211ull;
-        char cacheName[64];
-        snprintf(cacheName, sizeof(cacheName), "%s_%016llX.dxbc", profile, (unsigned long long)sourceHash);
-        const auto cachePath = shaderCacheDirectory() / cacheName;
-        if (std::FILE* file = _wfopen(cachePath.c_str(), L"rb")) {
-            std::fseek(file, 0, SEEK_END);
-            const long size = std::ftell(file);
-            std::fseek(file, 0, SEEK_SET);
-            if (size > 0 && SUCCEEDED(D3DCreateBlob(size_t(size), &code)) &&
-                std::fread(code->GetBufferPointer(), 1, size_t(size), file) != size_t(size))
-                release(code);
-            std::fclose(file);
-        }
-        TZ_TRACE("compile", "[d3d11] %s %s shader %016llX (%zu cached)", code ? "loading" : "compiling",
-                 pixel ? "pixel" : "vertex", (unsigned long long)hash, size_t(0));
-        const auto compileStart = std::chrono::steady_clock::now();
-        struct CompileTimer {
-            std::chrono::steady_clock::time_point start;
-            uint64_t hash;
-            ~CompileTimer() {
-                TZ_TRACE("compile", "[d3d11] shader %016llX ready in %.0f ms", (unsigned long long)hash,
-                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-            }
-        } compileTimer{compileStart, hash};
-        if (!code &&
-            SUCCEEDED(D3DCompile(hlsl.data(), hlsl.size(), nullptr, nullptr, nullptr, "main",
-                                 profile, flags, 0, &code, &errors))) {
-            if (std::FILE* file = _wfopen(cachePath.c_str(), L"wb")) {
-                std::fwrite(code->GetBufferPointer(), 1, code->GetBufferSize(), file);
-                std::fclose(file);
-            }
-        }
+    // Compiles HLSL, or loads its bytecode from the disk cache (shader_cache.h).
+    ID3DBlob* compileCached(const std::string& hlsl, const char* profile, uint64_t hash, ID3DBlob** errors) {
+        const auto start = std::chrono::steady_clock::now();
+        bool loaded = false;
+        ID3DBlob* code = shader_cache::compile(hlsl, profile, errors, &loaded);
+        TZ_TRACE("compile", "[d3d11] %s %s shader %016llX in %.0f ms", loaded ? "loaded" : "compiled", profile,
+                 (unsigned long long)hash,
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
         return code;
     }
 
+    // Translates and compiles one shader into entry (any thread: the D3D11 device
+    // is thread-safe for resource creation).
     void build(uint64_t hash, xenos::ShaderType type, const std::vector<uint32_t>& words, CompiledShader& entry) {
         auto translated = xenos::translate(xenos::decode(type, words));
         entry.info = translated.info;
@@ -725,20 +680,7 @@ struct XenosBackend::Impl {
         ID3DBlob* errors = nullptr;
         const bool pixel = type == xenos::ShaderType::Pixel;
         const char* profile = pixel ? "ps_5_0" : "vs_5_0";
-        // TENCHU_SHADER_OPT: optimization level 0-3 (default 1), or -1 to skip optimization.
-        static const int optimization = [] {
-            char value[8]{};
-            return GetEnvironmentVariableA("TENCHU_SHADER_OPT", value, sizeof(value)) ? atoi(value) : 1;
-        }();
-        // IEEE strictness: translated guest code relies on exact 0 * inf and infinity rules, so
-        // the driver must not refactor it with fast math (as Xenia's and Darkness's shaders).
-        const UINT flags = D3DCOMPILE_IEEE_STRICTNESS |
-                           (optimization < 0 ? D3DCOMPILE_SKIP_OPTIMIZATION
-                            : optimization == 0 ? D3DCOMPILE_OPTIMIZATION_LEVEL0
-                            : optimization == 1 ? D3DCOMPILE_OPTIMIZATION_LEVEL1
-                            : optimization == 2 ? D3DCOMPILE_OPTIMIZATION_LEVEL2
-                                                : D3DCOMPILE_OPTIMIZATION_LEVEL3);
-        code = compileCached(translated.hlsl, profile, flags, hash, pixel, &errors);
+        code = compileCached(translated.hlsl, profile, hash, &errors);
         if (!code) {
             logf("[d3d11] shader %016llX failed to compile: %s", (unsigned long long)hash,
                  errors ? static_cast<const char*>(errors->GetBufferPointer()) : "");
@@ -763,16 +705,12 @@ struct XenosBackend::Impl {
         // saturate((depth - c4.x)^2 * c255.x * c5.x); this variant forces the factor to sharp.
         // Bloom and the rest of the composite are unchanged.
         if (pixel && hash == kSceneCompositeShader && entry.pixel) {
-            static const std::string kFactor =
-                "        float4 v = XMul((r[0]).xxxx, (c[5]).xxxx);\n        v = saturate(v);\n";
-            const size_t at = translated.hlsl.find(kFactor);
-            if (at == std::string::npos || translated.hlsl.find(kFactor, at + 1) != std::string::npos) {
+            const std::string sharp = shader_cache::withoutDepthOfField(translated.hlsl);
+            if (sharp.empty()) {
                 logf("[d3d11] scene composite: depth of field factor not found; depth_of_field = false has no effect");
             } else {
-                std::string sharp = translated.hlsl;
-                sharp.insert(at + kFactor.size(), "        v = 1.0;  // depth of field off\n");
                 ID3DBlob* sharpErrors = nullptr;
-                ID3DBlob* sharpCode = compileCached(sharp, profile, flags, hash, pixel, &sharpErrors);
+                ID3DBlob* sharpCode = compileCached(sharp, profile, hash, &sharpErrors);
                 if (sharpCode)
                     device->CreatePixelShader(sharpCode->GetBufferPointer(), sharpCode->GetBufferSize(), nullptr,
                                               &entry.pixelNoDepthOfField);

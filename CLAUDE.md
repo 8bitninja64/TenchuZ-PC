@@ -273,7 +273,19 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   (823DC650) without attribute bits 0x44, and the hit within 1100 of bone 24; it stores the
   hook point at player+4416/+5200 (player = *0x82B58A58). Lit reticle tint 0xFFFFFFFF, dim
   0xFFA0A0A0. States: 34 throw, 35 zip, 15 fall (hook points mid-wall end in a fall).
-- Cheats (runtime/kernel/cheats.cpp, F1 > Cheats; control-file "cheat <id> on|off"): characters
+- Launcher steps (app/boot.cpp, recomp-hub.toml; no window, "progress <0-1> <text>" lines):
+  --prepare, --launcher-art (host/launcher_art.cpp: title.xpr ttl + ttl_bg to PNG, the menu letters
+  of native_text.cpp traced to a TrueType font; <user>/launcher, "ready" last) and
+  --compile-shaders (gpu/d3d11/shader_cache.cpp, also the cache the renderer uses). Everything made
+  from the disc stays on the player's PC: never commit or package it.
+- Shaders ahead of play (gpu/effect_shaders.cpp): the title's shaders are in 12 DATA/*.FXO files.
+  Pixel shaders are loaded as stored; D3D fills a vertex shader's fetch words from the vertex
+  declaration, which bindLayout() repeats for each layout in vertexLayouts(). Check after a change:
+  test_effect_shaders <DATA> <TENCHU_DUMP_SHADERS folders> (81 of 84 recorded shaders found; the
+  other 3 are small ones inside default.xex and compile in play). A new layout in play shows as
+  "compiled vs_5_0" with TENCHU_TRACE=compile after --compile-shaders.
+- Cheats (runtime/kernel/cheats.cpp, F1 > Cheats; control-file "cheat <id> on|off"; the toggles are
+  kept in [cheats] of TenchuZ.ini, ignored when multiplayer is on): characters
   keep life at +0x118C (max +0x1188, guard gauge +0x1190, poison +0x11CC.. +0x11D8, type +0xA0
   with bit 0x1000 = player); every hit goes through the damage routine sub_822D8C20 (r3 target,
   f1 damage, r5 attacker; items carry the owner id at +0xCC). AI list u32[64] 0x82B57930, count

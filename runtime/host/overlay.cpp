@@ -1106,8 +1106,8 @@ void drawMissions() {
 
 // Cheats (kernel/cheats.h): toggles, then one-time actions, each with its explanation.
 void drawCheats() {
-    ImGui::TextWrapped("Trainer cheats. They act while you play (a mission or the hideout) and are all off "
-                       "again at the next start. Actions apply to the current game.");
+    ImGui::TextWrapped("Trainer cheats. They act while you play (a mission or the hideout) and stay on until "
+                       "you turn them off; multiplayer starts with all of them off. Actions apply to the current game.");
     ImGui::Spacing();
     bool focused = false;
     for (int pass = 0; pass < 2; ++pass) {
@@ -1118,10 +1118,10 @@ void drawCheats() {
             focused = true;
             ImGui::PushID(i);
             if (cheat.action) {
-                if (ImGui::Button(cheat.name)) cheats::set(i, true);
+                if (ImGui::Button(cheat.name)) cheats::choose(i, true);
             } else {
                 bool on = cheats::enabled(i);
-                if (ImGui::Checkbox(cheat.name, &on)) cheats::set(i, on);
+                if (ImGui::Checkbox(cheat.name, &on)) cheats::choose(i, on);
             }
             ImGui::Indent();
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));

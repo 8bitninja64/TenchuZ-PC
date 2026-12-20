@@ -362,7 +362,7 @@ std::vector<Category> build() {
     }
     out.push_back(missions);
 
-    Category cheatList{"Cheats", "Trainer cheats. They are all off again\nat the next start.", {}};
+    Category cheatList{"Cheats", "Trainer cheats. They stay on until you\nturn them off.", {}};
     for (int pass = 0; pass < 2; ++pass)
         for (int i = 0; i < cheats::count(); ++i) {
             const cheats::Info& cheat = cheats::info(i);
@@ -373,14 +373,14 @@ std::vector<Category> build() {
             item.resettable = false;
             if (cheat.action) {
                 item.kind = Kind::Action;
-                item.action = [i] { cheats::set(i, true); };
+                item.action = [i] { cheats::choose(i, true); };
                 item.results = {"Done."};
                 item.result = [] { return std::string("Done."); };
             } else {
                 item.kind = Kind::Toggle;
                 item.choices = {"On", "Off"};
                 item.current = [i](const Settings&) { return cheats::enabled(i) ? 0 : 1; };
-                item.set = [i](Settings&, int index) { cheats::set(i, index == 0); };
+                item.set = [i](Settings&, int index) { cheats::choose(i, index == 0); };
             }
             cheatList.items.push_back(item);
         }

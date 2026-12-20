@@ -29,4 +29,11 @@ int buildAndroidModule(int argc, wchar_t** argv);
 // without a window or questions and prints "progress <0-1> <text>" lines. Returns the exit code.
 int prepareForLauncher(int argc, wchar_t** argv);
 
+// Recomp Hub's other steps, with the same arguments and output. None needs a window.
+// TenchuZ --launcher-art <disc>: <user dir>/launcher/ logo, background and menu font, made from
+// the player's disc (host/launcher_art.h), then launcher/ready.
+int writeLauncherArt(int argc, wchar_t** argv);
+// TenchuZ --compile-shaders <disc>: fills the shader cache before playing (gpu/d3d11/shader_cache.h).
+int compileShaders(int argc, wchar_t** argv);
+
 }  // namespace tz

@@ -192,6 +192,43 @@ file_mods = true
 ; Applies the next time the player model loads (hideout, mission).
 play_as =
 
+[cheats]
+; Trainer cheats, as in Esc > Cheats. Multiplayer starts with all of them off.
+; no damage from attacks or poison
+health = false
+; any hit by you kills
+onehit = false
+; guards never see you
+invisible = false
+; enemies hear no noise
+silent = false
+; using an item does not use it up
+items = false
+; poison wears off at once
+poison = false
+; blocking never breaks your guard
+guard = false
+; jumps go twice as high
+jump = false
+; you run 75% faster
+run = false
+; falls are half as fast, for everyone
+gravity = false
+; the grappling hook pulls twice as fast
+zip = false
+; the grappling hook reaches twice as far
+grapple = false
+; no stagger after a high landing
+landing = false
+; buying costs nothing
+shopping = false
+; every mission ends with the top score
+rank = false
+; detections do not count against your score
+stealth = false
+; the ninja's outfit is hidden
+nude = false
+
 [input]
 mouse_sensitivity = 1.0
 invert_mouse_y = false
@@ -389,6 +426,8 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "file_mods") settings.fileMods = parseBool(value);
         } else if (section == "extras") {
             if (key == "play_as") settings.playAs = value;
+        } else if (section == "cheats") {
+            settings.cheats[key] = parseBool(value);
         } else if (section == "keyboard") {
             settings.keys[key] = value;
         } else if (section == "controller") {
@@ -657,6 +696,7 @@ void saveSettings() {
         {"input", "touch_controls", s.touchControls == 1 ? "on" : s.touchControls == 2 ? "off" : "auto"},
         {"input", "touch_opacity", std::to_string(s.touchOpacity)},
     };
+    for (const auto& [key, value] : s.cheats) values.emplace_back("cheats", key, text(value));
     for (const auto& [key, value] : s.keys) values.emplace_back("keyboard", key, value);
     for (const auto& [key, value] : s.pad) values.emplace_back("controller", key, value);
 

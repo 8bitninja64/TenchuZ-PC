@@ -97,6 +97,7 @@ add_library(TenchuRuntime OBJECT
     runtime/host/touch_pad.cpp
     runtime/host/overlay.cpp
     runtime/host/native_text.cpp
+    runtime/host/launcher_art.cpp
     runtime/host/recomp_options.cpp
     runtime/host/update_check.cpp
     runtime/kernel/kernel_data.cpp
@@ -128,6 +129,8 @@ add_library(TenchuRuntime OBJECT
     runtime/gpu/gpu_progress.cpp
     runtime/gpu/d3d11/renderer.cpp
     runtime/gpu/d3d11/xenos_backend.cpp
+    runtime/gpu/d3d11/shader_cache.cpp
+    runtime/gpu/effect_shaders.cpp
     runtime/gpu/d3d11/texture_cache.cpp
     runtime/gpu/d3d11/texture_replace.cpp
     runtime/gpu/d3d11/post_effects.cpp

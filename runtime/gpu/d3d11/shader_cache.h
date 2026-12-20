@@ -1,0 +1,40 @@
+#pragma once
+// Compiled shaders on disk (<user>/cache/shaders): what the renderer loads while playing and
+// what TenchuZ --compile-shaders fills before it. Files are named by the translated source, the
+// profile and the compiler flags, so a translator change never reuses stale code.
+#include <windows.h>
+
+#include <d3dcompiler.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace tz::gpu::shader_cache {
+
+// The game's scene composite (hdr.FXO), by microcode hash: it also exists without its depth of field.
+constexpr uint64_t kSceneComposite = 0x7582CB38B8D839B4ull;
+// Its source with the depth of field blend forced to sharp; empty when the blend is not found.
+std::string withoutDepthOfField(const std::string& hlsl);
+
+const std::filesystem::path& directory();
+// FNV-1a over the microcode words: the name of a shader everywhere in the renderer.
+uint64_t microcodeHash(const std::vector<uint32_t>& words);
+UINT compileFlags();
+std::filesystem::path file(const std::string& hlsl, const char* profile);
+// Compiles, or loads the bytecode from the disk. `loaded` tells which.
+ID3DBlob* compile(const std::string& hlsl, const char* profile, ID3DBlob** errors, bool* loaded = nullptr);
+
+// Compiles the shaders of the disc's effect files into the cache, for every vertex layout the
+// title draws with, on all processor cores but one at low priority. read(path, bytes) reads a disc
+// file; progress(done, total) is called from this thread. Shaders already in the cache are kept.
+struct Prepared {
+    int total = 0, compiled = 0, failed = 0;
+    std::string problem;  // why nothing could be prepared
+};
+Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_t>&)>& read,
+                 const std::function<void(int done, int total)>& progress);
+
+}  // namespace tz::gpu::shader_cache

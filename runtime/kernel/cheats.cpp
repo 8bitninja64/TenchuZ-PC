@@ -6,6 +6,8 @@
 
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
+#include "kernel/network.h"
+#include "host/settings.h"
 #include "guest/host.h"
 
 #include <algorithm>
@@ -197,6 +199,22 @@ void set(int cheat, bool on) {
         return;
     }
     if (g_enabled[cheat].exchange(on) != on) logf("[cheats] %s %s", kInfo[cheat].name, on ? "on" : "off");
+}
+
+void choose(int cheat, bool on) {
+    set(cheat, on);
+    if (cheat < 0 || cheat >= kCount || kInfo[cheat].action || net::enabled()) return;
+    host::editableSettings().cheats[kInfo[cheat].id] = on;
+    host::saveSettings();
+}
+
+void loadSaved() {
+    if (net::enabled()) {
+        logf("[cheats] multiplayer: the cheats kept in TenchuZ.ini stay off");
+        return;
+    }
+    for (const auto& [id, on] : host::settings().cheats)
+        if (const int cheat = find(id); on && cheat >= 0 && !kInfo[cheat].action) set(cheat, true);
 }
 
 std::string message() {

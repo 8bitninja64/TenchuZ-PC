@@ -5,6 +5,9 @@
 #   - TenchuZ --prepare --disc=<disc>   checks the disc and compiles the game code once
 #                                        (prints "progress <0-1> <text>"; app/boot.cpp)
 #   - <data>/game_code.ready             written when that build has finished
+#   - TenchuZ --launcher-art --disc=<disc>    makes <data>/launcher: the logo, picture and menu
+#                                        lettering of the player's own disc (host/launcher_art.cpp)
+#   - TenchuZ --compile-shaders --disc=<disc> fills <data>/cache/shaders before playing
 #   - TenchuZ <disc>                     starts the game
 #   - TenchuZ.ini next to the executable the settings the in-game Recomp Options menu also uses
 #                                        (in the data folder when it runs as an AppImage)
@@ -63,19 +66,39 @@ size = 7835492352
 crc32 = "b26af6db"
 
 [prepare]
-args = ["--prepare", "--disc={input:game}"]
-label = "Compiling the game code from your disc (once, a few minutes)"
-done = ["{data}/game_code.ready"]
+label = "Getting the game ready from your disc (once, a few minutes)"
 progress = "lines"
 
+[[prepare.steps]]
+id = "code"
+label = "Compiling the game code"
+args = ["--prepare", "--disc={input:game}"]
+done = ["{data}/game_code.ready"]
+
+# Written also when the disc's pictures could not be read: the launcher then keeps its own look.
+[[prepare.steps]]
+id = "art"
+label = "Reading the title screen"
+args = ["--launcher-art", "--disc={input:game}"]
+done = ["{data}/launcher/ready"]
+
+# Made on the player's PC by the step above; no picture or letter of the game is in a release.
+[artwork.prepared]
+background = "{data}/launcher/background.png"
+logo = "{data}/launcher/logo.png"
+font = "{data}/launcher/menu.ttf"
+
+# As the game's own menus: square, with a stroke beside the chosen entry.
 [theme]
 primary = "#25394F"
 accent = "#D5B277"
+corners = "square"
+selection = "bar"
 
 [features]
 first_time_setup = true
 updates = true
-shader_preparation = false
+shader_preparation = true
 mods = true
 multiplayer = true
 graphics_presets = true
@@ -97,10 +120,17 @@ version_args = ["--version"]
 description = "Starts the game once with file mods and texture packs switched off. Your mod choices are restored afterwards."
 config = { "mods/file_mods" = "false", "mods/texture_packs" = "false" }
 
-# The game builds shaders while it plays and keeps them here; it has no step to build them ahead.
+# The game compiles a shader when it first draws with it and keeps it here. The step compiles those
+# of the disc's effect files ahead of play (gpu/d3d11/shader_cache.cpp): DirectX bytecode, the same
+# for every graphics card and driver.
 [shaders]
 cache = "{data}/cache/shaders"
-driver_sensitive = true
+driver_sensitive = false
+
+[shaders.prepare]
+args = ["--compile-shaders", "--disc={input:game}"]
+label = "Compiling shaders"
+progress = "lines"
 
 [diagnostics]
 issues_url = "https://github.com/8bitninja64/TenchuZ-PC/issues"
@@ -469,6 +499,183 @@ default = "off"
 choices = [
   { id = "off", label = "Off", set = { "input/invert_mouse_y" = "false" } },
   { id = "on", label = "On", set = { "input/invert_mouse_y" = "true" } },
+]
+
+# The switches of the game's Esc > Cheats ([cheats] in TenchuZ.ini; runtime/kernel/cheats.cpp). Its
+# one-time actions (money, skills, items, costumes) change the running game and stay in that menu.
+[[options.categories]]
+id = "cheats"
+label = "Cheats"
+help = "The game's trainer cheats. They stay on until you turn them off, here or in the game, and are always off in multiplayer at the start."
+
+[[options.categories.rows]]
+id = "cheat_health"
+label = "Infinite health"
+help = "You take no damage from attacks or poison (falling into a death zone still kills)."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/health" = "false" } },
+  { id = "on", label = "On", set = { "cheats/health" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_onehit"
+label = "One-hit kills"
+help = "Any hit by you, your weapons or your items kills an enemy (scripted boss phases may differ)."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/onehit" = "false" } },
+  { id = "on", label = "On", set = { "cheats/onehit" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_invisible"
+label = "Invisible to enemies"
+help = "Guards never see you or notice you bumping into them. They still react to noise, bodies and alarms."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/invisible" = "false" } },
+  { id = "on", label = "On", set = { "cheats/invisible" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_silent"
+label = "Silent ninja"
+help = "Enemies hear no noise at all (yours, items, and their own calls for help)."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/silent" = "false" } },
+  { id = "on", label = "On", set = { "cheats/silent" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_items"
+label = "Infinite items"
+help = "Using an item does not use it up."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/items" = "false" } },
+  { id = "on", label = "On", set = { "cheats/items" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_poison"
+label = "Cure poison"
+help = "Poison wears off at once."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/poison" = "false" } },
+  { id = "on", label = "On", set = { "cheats/poison" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_guard"
+label = "Unbreakable guard"
+help = "Blocking never breaks your guard (the gauge stays full)."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/guard" = "false" } },
+  { id = "on", label = "On", set = { "cheats/guard" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_jump"
+label = "Super jump"
+help = "Jumps go twice as high (combine with Soft landing)."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/jump" = "false" } },
+  { id = "on", label = "On", set = { "cheats/jump" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_run"
+label = "Fast run"
+help = "You run 75% faster."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/run" = "false" } },
+  { id = "on", label = "On", set = { "cheats/run" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_gravity"
+label = "Low gravity"
+help = "Falls are half as fast, for everyone."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/gravity" = "false" } },
+  { id = "on", label = "On", set = { "cheats/gravity" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_zip"
+label = "Fast grapple"
+help = "The grappling hook pulls you twice as fast."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/zip" = "false" } },
+  { id = "on", label = "On", set = { "cheats/zip" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_grapple"
+label = "Long grapple"
+help = "The grappling hook reaches twice as far (2200 instead of 1100)."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/grapple" = "false" } },
+  { id = "on", label = "On", set = { "cheats/grapple" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_landing"
+label = "Soft landing"
+help = "No stagger after landing from a great height."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/landing" = "false" } },
+  { id = "on", label = "On", set = { "cheats/landing" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_shopping"
+label = "Free shopping"
+help = "Buying items, skills and costumes costs nothing (you still need the money to afford them)."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/shopping" = "false" } },
+  { id = "on", label = "On", set = { "cheats/shopping" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_rank"
+label = "Grand Master rank"
+help = "Every mission ends with at least the top score (900). It is saved as the mission's best."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/rank" = "false" } },
+  { id = "on", label = "On", set = { "cheats/rank" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_stealth"
+label = "Perfect stealth record"
+help = "Detections and combat time do not count against your mission score."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/stealth" = "false" } },
+  { id = "on", label = "On", set = { "cheats/stealth" = "true" } },
+]
+
+[[options.categories.rows]]
+id = "cheat_nude"
+label = "Nude Ninja"
+help = "Your ninja wears nothing but skin (no hood, bare arms, torso and legs). Takes effect the next time the character appears: start or restart a mission, or go back to the hideout. Your saved costume is not changed."
+default = "off"
+choices = [
+  { id = "off", label = "Off", set = { "cheats/nude" = "false" } },
+  { id = "on", label = "On", set = { "cheats/nude" = "true" } },
 ]
 
 [[options.categories]]
