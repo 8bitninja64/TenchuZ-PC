@@ -1,10 +1,12 @@
 # Makes the release: the runtime (TenchuZ.exe and its DLLs) plus the kit the first start
 # compiles the game module with (the generator, scripts, configuration, headers). It never
 # contains game code or data: the player's own disc provides those.
-#   powershell -ExecutionPolicy Bypass -File tools/package.ps1 [-BuildDir build/windows-clang] [-Out dist/TenchuZ] [-Zip]
+#   powershell -ExecutionPolicy Bypass -File tools/package.ps1 [-BuildDir build/windows-clang] [-Out dist/TenchuZ] [-RecompHub <folder>] [-Zip]
+# -RecompHub: an unpacked Recomp Hub release (recomp-hub.exe, LICENSE, THIRD_PARTY_NOTICES.txt) to include.
 param(
   [string]$BuildDir = "build/windows-clang",
   [string]$Out = "dist/TenchuZ",
+  [string]$RecompHub = "",
   [switch]$Zip
 )
 $ErrorActionPreference = "Stop"
@@ -53,6 +55,16 @@ if (Test-Path -LiteralPath "build/android/android_kit.tar.xz") {
 }
 # RecompLauncher reads this next to the executable at the top of the zip.
 Copy-To "." @("recomplauncher.json")
+# Recomp Hub reads this one; its program is optional and never part of this repository.
+Copy-To "." @("recomp-hub.toml")
+if ($RecompHub) {
+  foreach ($name in "recomp-hub.exe", "LICENSE", "THIRD_PARTY_NOTICES.txt") {
+    if (-not (Test-Path -LiteralPath "$RecompHub/$name" -PathType Leaf)) { throw "Recomp Hub folder: $name is missing." }
+  }
+  Copy-To "." @("$RecompHub/recomp-hub.exe")
+  Copy-Item -Force "$RecompHub/LICENSE" "$Out/LICENSE-recomp-hub.txt"
+  Copy-Item -Force "$RecompHub/THIRD_PARTY_NOTICES.txt" "$Out/THIRD_PARTY_NOTICES-recomp-hub.txt"
+}
 Copy-To "tools" @("tools/launch_system_link.ps1")
 Copy-To "docs" @("docs/multiplayer-guide.md", "docs/multiplayer.md")
 . "$PSScriptRoot/python.ps1"
