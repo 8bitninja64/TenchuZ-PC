@@ -278,6 +278,9 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   of native_text.cpp traced to a TrueType font; <user>/launcher, "ready" last) and
   --compile-shaders (gpu/d3d11/shader_cache.cpp, also the cache the renderer uses). Everything made
   from the disc stays on the player's PC: never commit or package it.
+- Open Launcher (host/launcher_link.cpp; Esc menu and Recomp Settings > Game): writes the file
+  named by RECOMP_HUB_RETURN, which the waiting Recomp Hub looks for after the game, or starts
+  recomp-hub next to the game with --show-hub. Hidden when neither is there.
 - Shaders ahead of play (gpu/effect_shaders.cpp): the title's shaders are in 12 DATA/*.FXO files.
   Pixel shaders are loaded as stored; D3D fills a vertex shader's fetch words from the vertex
   declaration, which bindLayout() repeats for each layout in vertexLayouts(). Check after a change:

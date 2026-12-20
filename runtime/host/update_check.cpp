@@ -2,6 +2,7 @@
 // library; the package is unpacked with the system's tar (Windows 10 1803+ ships bsdtar, which
 // reads .zip). The Linux side follows the NFL Blitz 2003 port's updater.
 #include "host/update_check.h"
+#include "host/launcher_link.h"
 #include "host/release_layout.h"
 
 #include "platform/crypto.h"
@@ -769,6 +770,7 @@ Install installStatus() {
 }
 
 bool restart() {
+    launcher_link::forgetWaitingLauncher();
     const fs::path image = appImage();
     const fs::path exe = image.empty() ? exeDir() / kExe : image;
 #ifndef _WIN32

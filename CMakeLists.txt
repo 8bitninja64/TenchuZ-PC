@@ -98,6 +98,7 @@ add_library(TenchuRuntime OBJECT
     runtime/host/overlay.cpp
     runtime/host/native_text.cpp
     runtime/host/launcher_art.cpp
+    runtime/host/launcher_link.cpp
     runtime/host/recomp_options.cpp
     runtime/host/update_check.cpp
     runtime/kernel/kernel_data.cpp

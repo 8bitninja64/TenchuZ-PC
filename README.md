@@ -227,6 +227,8 @@ RTX 3070 laptop; menus and the hideout run far higher.
   shaders before the first mission (under a minute on a fast PC), so they do not cause stutter while
   playing. Recomp Hub offers it as "Compile Shaders". `TenchuZ --launcher-art --disc=<your disc>`
   makes the logo, background and lettering Recomp Hub shows, from your own disc.
+- **Open Launcher** (a button in the Esc menu, or Options > Recomp Settings > Game): closes the game and opens
+  Recomp Hub, when the game came with it. This also works when Recomp Hub is set to skip its window.
 - **Alt+Enter** or **F11**: toggle borderless fullscreen.
 - **F9**: hide the game's HUD (health, items, on-screen captions) for a clean screen; F9, Start or Back shows it again. Also in Esc > Display.
 - Controller: any pad SDL3 recognizes, buttons by position as on an Xbox pad; the first

@@ -10,6 +10,7 @@
 
 #include "gpu/d3d11/texture_replace.h"
 #include "host/language.h"
+#include "host/launcher_link.h"
 #include "host/touch_pad.h"
 #include "host/update_check.h"
 #include "kernel/cheats.h"
@@ -431,7 +432,7 @@ std::vector<Category> build() {
     }
     out.push_back(extras);
 
-    Category game{"Game", std::string("Language and updates.\nVersion ") + update::version() + ".", {}};
+    Category game{"Game", std::string("Language, updates and launcher.\nVersion ") + update::version() + ".", {}};
     {
         Item language;
         language.label = "Language";
@@ -447,6 +448,21 @@ std::vector<Category> build() {
         game.items.push_back(language);
     }
     game.items.push_back(toggle("Check for Updates", "Look for a newer release when the game starts.", &Settings::updateCheck));
+    if (launcher_link::available()) {
+        Item launcher;
+        launcher.label = "Open Launcher";
+        launcher.help = "Closes the game and opens Recomp Hub.\nProgress since your last save is lost.";
+        launcher.kind = Kind::Action;
+        launcher.confirm = true;
+        launcher.resettable = false;
+        launcher.action = [] {
+            saveSettings();
+            if (launcher_link::open()) ExitProcess(0);
+        };
+        launcher.results = {"The launcher could not be opened."};
+        launcher.result = [] { return std::string("The launcher could not be opened."); };
+        game.items.push_back(launcher);
+    }
     out.push_back(game);
     return out;
 }

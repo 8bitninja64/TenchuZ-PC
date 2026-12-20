@@ -5,6 +5,7 @@
 #include "host/input.h"
 #include "host/settings.h"
 #include "host/aspect.h"
+#include "host/launcher_link.h"
 #include "host/update_check.h"
 #include "host/touch_pad.h"
 #include "gpu/d3d11/texture_replace.h"
@@ -1553,10 +1554,35 @@ void drawMenu() {
     hint("Esc / Back+Start", kGold, "close");
     const ImGuiStyle& style = ImGui::GetStyle();
     auto width = [&](const char* text) { return ImGui::CalcTextSize(text).x + style.FramePadding.x * 2; };
-    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - width("Resume") - width("Quit game") - style.ItemSpacing.x);
+    const bool launcher = launcher_link::available();  // back to Recomp Hub, also when it was skipped
+    ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - width("Resume") - width("Quit game") - style.ItemSpacing.x -
+                         (launcher ? width("Open Launcher") + style.ItemSpacing.x : 0));
     if (ImGui::Button("Resume")) setOpen(false);
     ImGui::SameLine();
+    static bool launcherFailed = false;
+    if (launcher) {
+        if (ImGui::Button("Open Launcher")) {
+            launcherFailed = false;
+            ImGui::OpenPopup("Launcher?");
+        }
+        ImGui::SameLine();
+    }
     if (ImGui::Button("Quit game")) ImGui::OpenPopup("Quit?");
+    if (ImGui::BeginPopupModal("Launcher?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::Text(launcherFailed ? "The launcher could not be opened." : "Close the game and open the launcher?");
+        ImGui::TextDisabled("Progress since your last save is lost.");
+        ImGui::Spacing();
+        if (ImGui::Button("Open Launcher")) {
+            saveSettings();
+            if (launcher_link::open()) ExitProcess(0);
+            launcherFailed = true;
+        }
+        ImGui::SameLine();
+        ImGui::SetItemDefaultFocus();
+        if (ImGui::Button("Cancel", ImVec2(width("Cancel") * 1.6f, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     if (ImGui::BeginPopupModal("Quit?", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
         ImGui::Text("Quit Tenchu Z?");
         ImGui::TextDisabled("Progress since your last save is lost.");
