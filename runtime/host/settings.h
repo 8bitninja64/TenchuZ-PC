@@ -68,6 +68,12 @@ struct Settings {
     bool invertMouseY = false;
     int rumble = 100;             // controller vibration strength, percent (0 = off)
     int buttonPrompts = 0;        // 0 auto (the controller in use), 1 Xbox, 2 PlayStation, 3 Nintendo
+    // Each stick's dead zone (percent, 0-50, 0 = the game's own only) and sensitivity (percent,
+    // 50-200, 100 = the original), host/stick_shape.h (issue #30).
+    int leftStickDeadzone = 0;
+    int rightStickDeadzone = 0;
+    int leftStickSensitivity = 100;
+    int rightStickSensitivity = 100;
     // Android's on-screen touch controls (android/.../TouchControls.java, host/touch_pad.h).
     int touchControls = 0;        // 0 auto (hidden once a controller is used), 1 on, 2 off
     int touchOpacity = 55;        // percent, 20-100

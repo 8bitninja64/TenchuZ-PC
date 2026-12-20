@@ -1,6 +1,7 @@
 #include "host/gamepad.h"
 #include "host/overlay.h"
 #include "host/settings.h"
+#include "host/stick_shape.h"
 #include "host/touch_pad.h"
 #include "kernel/kernel.h"
 
@@ -292,7 +293,13 @@ bool gamepadState(uint32_t user, VirtualPad& out) {
         connected = user < kPads && g.published[user].connected;
         if (connected) out = g.published[user].state;
     }
-    return withTouch(user, connected, out);
+    if (!withTouch(user, connected, out)) return false;
+    // The sticks' dead zone and sensitivity ([input], issue #30): the game's input only; the F1
+    // menu navigates with the raw state.
+    const auto& st = settings();
+    shapeStick(out.thumbs[0], out.thumbs[1], st.leftStickDeadzone, st.leftStickSensitivity);
+    shapeStick(out.thumbs[2], out.thumbs[3], st.rightStickDeadzone, st.rightStickSensitivity);
+    return true;
 }
 
 bool gamepadRawState(uint32_t user, VirtualPad& out) {

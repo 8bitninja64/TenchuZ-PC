@@ -200,6 +200,12 @@ rumble = 100
 ; Buttons shown in the game's hints and tutorials: auto (the controller in use), xbox,
 ; playstation or nintendo.
 button_prompts = auto
+; Each stick's own dead zone (percent, 0-50; 0 = the game's own only) and sensitivity
+; (percent, 50-200; 100 = the original). Also for the touch sticks on Android.
+left_stick_deadzone = 0
+left_stick_sensitivity = 100
+right_stick_deadzone = 0
+right_stick_sensitivity = 100
 ; Android only: on-screen touch controls. auto = shown until a controller is used (back on the
 ; next touch), on, off. touch_opacity = how visible they are, in percent (20-100).
 touch_controls = auto
@@ -363,6 +369,12 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "rumble") settings.rumble = std::clamp(std::stoi(value), 0, 100);
             else if (key == "button_prompts")
                 settings.buttonPrompts = value == "xbox" ? 1 : value == "playstation" ? 2 : value == "nintendo" ? 3 : 0;
+            else if (key == "left_stick_deadzone") settings.leftStickDeadzone = std::clamp(std::stoi(value), 0, 50);
+            else if (key == "right_stick_deadzone") settings.rightStickDeadzone = std::clamp(std::stoi(value), 0, 50);
+            else if (key == "left_stick_sensitivity")
+                settings.leftStickSensitivity = std::clamp(std::stoi(value), 50, 200);
+            else if (key == "right_stick_sensitivity")
+                settings.rightStickSensitivity = std::clamp(std::stoi(value), 50, 200);
             else if (key == "touch_controls") settings.touchControls = value == "on" ? 1 : value == "off" ? 2 : 0;
             else if (key == "touch_opacity") settings.touchOpacity = std::clamp(std::stoi(value), 20, 100);
         } else if (section == "multiplayer") {
@@ -638,6 +650,10 @@ void saveSettings() {
         {"input", "invert_mouse_y", text(s.invertMouseY)},
         {"input", "rumble", std::to_string(s.rumble)},
         {"input", "button_prompts", kButtonPrompts[std::clamp(s.buttonPrompts, 0, 3)]},
+        {"input", "left_stick_deadzone", std::to_string(s.leftStickDeadzone)},
+        {"input", "left_stick_sensitivity", std::to_string(s.leftStickSensitivity)},
+        {"input", "right_stick_deadzone", std::to_string(s.rightStickDeadzone)},
+        {"input", "right_stick_sensitivity", std::to_string(s.rightStickSensitivity)},
         {"input", "touch_controls", s.touchControls == 1 ? "on" : s.touchControls == 2 ? "off" : "auto"},
         {"input", "touch_opacity", std::to_string(s.touchOpacity)},
     };

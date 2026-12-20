@@ -287,6 +287,15 @@ std::vector<Category> build() {
         prompts.set = [](Settings& st, int index) { st.buttonPrompts = index; };
         input.items.push_back(prompts);
     }
+    // [input] left/right_stick_deadzone and _sensitivity (host/stick_shape.h, issue #30).
+    input.items.push_back(list<int>("Left Stick Dead Zone", "Tilt that still counts as centered.\n0%: the game's own only.",
+                                    &Settings::leftStickDeadzone, range(0, 50, 5), percent));
+    input.items.push_back(list<int>("Left Stick Sensitivity", "Above 100%: full speed with less tilt.",
+                                    &Settings::leftStickSensitivity, range(50, 200, 10), percent));
+    input.items.push_back(list<int>("Right Stick Dead Zone", "Tilt that still counts as centered.\n0%: the game's own only.",
+                                    &Settings::rightStickDeadzone, range(0, 50, 5), percent));
+    input.items.push_back(list<int>("Right Stick Sensitivity", "How fast the stick turns the camera.\nAbove 100%: faster.",
+                                    &Settings::rightStickSensitivity, range(50, 200, 10), percent));
 #ifdef __ANDROID__
     {
         // [input] touch_controls / touch_opacity, shared with the Android launcher's Controls page.

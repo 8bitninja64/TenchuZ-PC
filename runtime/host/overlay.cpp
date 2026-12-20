@@ -709,6 +709,12 @@ bool drawControls(Settings& st) {
         static const char* const kPromptStyles[] = {"Auto (the controller in use)", "Xbox", "PlayStation", "Nintendo"};
         changed |= ImGui::Combo("Button prompts", &st.buttonPrompts, kPromptStyles, 4);
     }
+    // Same keys as Options > Recomp Settings > Controls (host/stick_shape.h, issue #30).
+    changed |= ImGui::SliderInt("Left stick dead zone", &st.leftStickDeadzone, 0, 50, "%d%%");
+    changed |= ImGui::SliderInt("Left stick sensitivity", &st.leftStickSensitivity, 50, 200, "%d%%");
+    changed |= ImGui::SliderInt("Right stick dead zone", &st.rightStickDeadzone, 0, 50, "%d%%");
+    changed |= ImGui::SliderInt("Right stick sensitivity", &st.rightStickSensitivity, 50, 200, "%d%%");
+    ImGui::TextDisabled("Dead zone 0%% and sensitivity 100%% = the original feel. The game keeps its own dead zone too.");
 #ifdef __ANDROID__
     {
         // Same keys as Options > Recomp Settings > Controls and the Android launcher.

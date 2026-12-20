@@ -1037,3 +1037,13 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   must look as always; other values are the player's choice).
 - TENCHU_CLOCK_SHIFT=<hours> (developer switch, kernel guestSystemTime): the guest's clock shifted, e.g. -10 at 22:00
   shows the hideout by day. build/live/lights/run.py (local) shoots title/menu/hideout/mission 1 with ini overrides.
+
+## Stick dead zone and sensitivity (2026-12-21, issue #30)
+- [input] left_stick_deadzone / right_stick_deadzone (percent 0-50, default 0 = the game's own only) and
+  left_stick_sensitivity / right_stick_sensitivity (percent 50-200, default 100); F1 > Controls (sliders under Button
+  prompts) and Options > Recomp Settings > Controls. host/stick_shape.h shapeStick: radial dead zone with the rest
+  stretched to full range, then times sensitivity, capped on the unit circle; the defaults return every value
+  unchanged (tools/test_stick_shape.cpp, in test_regressions.ps1).
+- Applied in gamepadState after the touch merge (SDL pads and Android touch sticks), not to gamepadRawState (F1 menu)
+  and not to the control file or keyboard/mouse. Control-file runs therefore cannot test it in game: verified by the
+  unit test, the menu rows (values read from TenchuZ.ini) and builds only; no physical pad test.

@@ -10,7 +10,7 @@ function Check-Exit([string]$step) {
   if ($LASTEXITCODE -ne 0) { throw "$step failed (exit $LASTEXITCODE)." }
 }
 foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language', 'release_layout', 'resolve_watch', 'network',
-                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh', 'achievements', 'native_text') {
+                  'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh', 'achievements', 'native_text', 'stick_shape') {
   $sources = @("tools/test_$test.cpp")
   $includes = @('/Iruntime')
   if ($test -in @('language', 'animation_timing')) { $sources += 'runtime/host/settings.cpp' }
@@ -44,6 +44,8 @@ Check-Exit 'Frame timing'
 Check-Exit 'Animation timing'
 & "$scratch/test_combo_gate.exe"
 Check-Exit 'Back + Start combo gate'
+& "$scratch/test_stick_shape.exe"
+Check-Exit 'Stick dead zone and sensitivity'
 & "$scratch/test_texture_replace.exe"
 Check-Exit 'Texture pack files'
 & "$scratch/test_zip_mods.exe" "$scratch/zip-mods"
