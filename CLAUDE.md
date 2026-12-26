@@ -1081,8 +1081,9 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 ## The game's launcher (Recomp Hub) in the releases (2026-12-26)
 - The user's wish: players see "Tenchu Z Launcher", not a separate product. The Windows zip and the Linux tar.xz carry
   Recomp Hub as launcher(.exe) (+ LICENSE-launcher.txt, THIRD_PARTY_NOTICES.txt, which its About page looks for);
-  recomp-hub.toml sets [game] launcher_name = "Tenchu Z Launcher" (Recomp Hub >= 0.2.0: window title = game name,
-  header/footer/texts use that name, About credits Recomp Hub). Never write "Recomp Hub" in player-facing text
+  Recomp Hub >= 0.2.0 names itself "<game> Launcher" = "Tenchu Z Launcher" by default (window title = game name,
+  header/footer/texts use that name, About credits Recomp Hub; [game] launcher_name would override it). The pinned
+  0.1.0 still says "Recomp Hub" until tools/fetch_recomp_hub.py pins 0.2.0. Never write "Recomp Hub" in player-facing text
   (README install steps, in-game strings); the README credits it once under licenses.
 - TenchuZ(.exe) started with no arguments opens the launcher next to it and exits (launcher_link::openInsteadOfGame,
   app/main.cpp run()); any argument, --no-launcher, or RECOMPLAUNCHER / RECOMP_HUB_RETURN / TENCHU_NO_LAUNCHER /

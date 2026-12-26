@@ -26,8 +26,8 @@ platform = "Xbox 360"
 developer = "Tenchu Z Recomp contributors"
 description = "Native PC port of Tenchu Z by static recompilation. Bring your own disc: no game data is included or downloaded."
 # The packages ship Recomp Hub as launcher(.exe), the game's own launcher: TenchuZ opens it first
-# (runtime/host/launcher_link.cpp) and it goes by this name (needs Recomp Hub 0.2.0 or newer).
-launcher_name = "Tenchu Z Launcher"
+# (runtime/host/launcher_link.cpp). Recomp Hub 0.2.0+ calls itself "Tenchu Z Launcher" from the name
+# above (launcher_name would pick another name).
 
 [launch]
 args = ["{input:game}"]
