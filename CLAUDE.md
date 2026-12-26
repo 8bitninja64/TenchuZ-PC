@@ -1062,3 +1062,19 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Applied in gamepadState after the touch merge (SDL pads and Android touch sticks), not to gamepadRawState (F1 menu)
   and not to the control file or keyboard/mouse. Control-file runs therefore cannot test it in game: verified by the
   unit test, the menu rows (values read from TenchuZ.ini) and builds only; no physical pad test.
+
+## Esc menu in Recomp Hub's look (2026-12-26)
+- The Esc/F1 menu (host/overlay.cpp drawMenu) is laid out like Recomp Hub's pages with Tenchu Z's theme from
+  recomp-hub.toml (primary #25394F, accent #D5B277, square corners, bar selection): the paused game under a navy
+  scrim, the disc's logo top left, a column with a gold Resume button, the sections (bar + fading fill on the
+  chosen one, drawn in a draw-list channel under the words) and Open Launcher / Quit, the page in a bordered card
+  with heading + muted line (kSectionHints), and a prompt bar with key caps and the version. Colors live in
+  host/menu_look.h (Recomp Hub's palette() output for that theme); kGold = accent, kCrimson = its danger red.
+- host/menu_look.cpp: the first opening starts a worker that reads <user>/launcher/logo.png (SDL_LoadPNG) and
+  menu.ttf, the files "TenchuZ --launcher-art" makes; when missing it makes them itself from the mounted disc
+  (launcher_art::write through mods::gameAccess, waiting up to a minute for the mount) and writes "ready". applyLook
+  (render thread) then rebuilds the ImGui font atlas from menu.ttf with the system font merged in for missing
+  characters and uploads the logo; without them the menu keeps Segoe UI / Noto and writes "Tenchu Z". Nothing of it
+  is in the repo or a package. Text size follows the launcher: 22 units per 800 lines of window.
+- recomp-hub.toml's Controls page has the four #30 stick sliders. build/restyle/run.py (local) shoots Esc pages in an
+  isolated data folder; hubshot.py shoots the trial launcher (its "waitN" is seconds).

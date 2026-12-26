@@ -492,6 +492,50 @@ choices = [
 ]
 
 [[options.categories.rows]]
+id = "left_stick_deadzone"
+label = "Left stick dead zone"
+help = "How far the left stick must move before the game sees it, in percent. 0 keeps the game's own."
+kind = "slider"
+key = "input/left_stick_deadzone"
+min = 0
+max = 50
+step = 1
+default = "0"
+
+[[options.categories.rows]]
+id = "left_stick_sensitivity"
+label = "Left stick sensitivity"
+help = "How strongly the left stick acts, in percent. 100 is the original."
+kind = "slider"
+key = "input/left_stick_sensitivity"
+min = 50
+max = 200
+step = 5
+default = "100"
+
+[[options.categories.rows]]
+id = "right_stick_deadzone"
+label = "Right stick dead zone"
+help = "How far the right stick must move before the game sees it, in percent. 0 keeps the game's own."
+kind = "slider"
+key = "input/right_stick_deadzone"
+min = 0
+max = 50
+step = 1
+default = "0"
+
+[[options.categories.rows]]
+id = "right_stick_sensitivity"
+label = "Right stick sensitivity"
+help = "How strongly the right stick acts, in percent. 100 is the original."
+kind = "slider"
+key = "input/right_stick_sensitivity"
+min = 50
+max = 200
+step = 5
+default = "100"
+
+[[options.categories.rows]]
 id = "invert_mouse_y"
 label = "Invert mouse Y"
 help = "Moving the mouse forward looks down."
