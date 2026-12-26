@@ -5,6 +5,7 @@
 #include "boot.h"
 #include "gpu/d3d11/renderer.h"
 #include "host/input.h"
+#include "host/launcher_link.h"
 #include "host/settings.h"
 #include "host/overlay.h"
 #include "host/update_check.h"
@@ -380,6 +381,15 @@ int run(int argc, wchar_t** argv) {
     // Recomp Hub's other steps (recomp-hub.toml): the launcher's pictures and the shader cache.
     if (argc >= 2 && std::wcscmp(argv[1], L"--launcher-art") == 0) return tz::writeLauncherArt(argc, argv);
     if (argc >= 2 && std::wcscmp(argv[1], L"--compile-shaders") == 0) return tz::compileShaders(argc, argv);
+    // The launcher next to the game opens first when the player starts TenchuZ on its own;
+    // --no-launcher (or any argument, such as the disc) starts the game itself.
+    if (argc >= 2 && std::wcscmp(argv[1], L"--no-launcher") == 0) {
+        argv[1] = argv[0];
+        ++argv;
+        --argc;
+    } else if (argc == 1 && tz::host::launcher_link::openInsteadOfGame()) {
+        return 0;
+    }
 #endif
     namespace update = tz::host::update;
     update::cleanup();  // the files the last update replaced

@@ -451,7 +451,7 @@ std::vector<Category> build() {
     if (launcher_link::available()) {
         Item launcher;
         launcher.label = "Open Launcher";
-        launcher.help = "Closes the game and opens Recomp Hub.\nProgress since your last save is lost.";
+        launcher.help = "Closes the game and opens the launcher.\nProgress since your last save is lost.";
         launcher.kind = Kind::Action;
         launcher.confirm = true;
         launcher.resettable = false;

@@ -1078,12 +1078,17 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   is in the repo or a package. Text size follows the launcher: 22 units per 800 lines of window.
 - recomp-hub.toml's Controls page has the four #30 stick sliders. build/restyle/run.py (local) shoots Esc pages in an
   isolated data folder; hubshot.py shoots the trial launcher (its "waitN" is seconds).
-## Recomp Hub ships with the releases (2026-12-26)
-- The Windows zip and the Linux tar.xz carry Recomp Hub as the launcher players start (recomp-hub(.exe) next to
-  TenchuZ(.exe), LICENSE-recomp-hub.txt, THIRD_PARTY_NOTICES-recomp-hub.txt); the game still starts on its own.
-  tools/fetch_recomp_hub.py windows|linux downloads the pinned release (VERSION + SHA-256 per asset; a newer Recomp
-  Hub = change those three lines), CI hands it to package.ps1 -RecompHub / package_linux.sh RECOMP_HUB_DIR and fails
-  without it. The game's AppImage leaves it out (make_appimage.sh). Recomp Hub's own updates never replace itself
-  (it preserves its files); the in-game updater does replace it with the zip's copy.
-- Checked 2026-12-26 from a fresh package in portable mode (recomp-hub.portable + portable.txt): disc step, game
-  code build, launcher art, 430 shaders, Play starts TenchuZ.exe with the disc, Esc menu with the launcher look.
+## The game's launcher (Recomp Hub) in the releases (2026-12-26)
+- The user's wish: players see "Tenchu Z Launcher", not a separate product. The Windows zip and the Linux tar.xz carry
+  Recomp Hub as launcher(.exe) (+ LICENSE-launcher.txt, THIRD_PARTY_NOTICES.txt, which its About page looks for);
+  recomp-hub.toml sets [game] launcher_name = "Tenchu Z Launcher" (Recomp Hub >= 0.2.0: window title = game name,
+  header/footer/texts use that name, About credits Recomp Hub). Never write "Recomp Hub" in player-facing text
+  (README install steps, in-game strings); the README credits it once under licenses.
+- TenchuZ(.exe) started with no arguments opens the launcher next to it and exits (launcher_link::openInsteadOfGame,
+  app/main.cpp run()); any argument, --no-launcher, or RECOMPLAUNCHER / RECOMP_HUB_RETURN / TENCHU_NO_LAUNCHER /
+  TENCHU_CONTROL / TENCHU_DISC / TENCHU_SYSTEM_LINK / TENCHU_HEADLESS / APPIMAGE plays directly. Restarts (update,
+  Restart Now) set TENCHU_NO_LAUNCHER (forgetWaitingLauncher). The launcher is started without --show-hub, so its
+  "Skip the launcher" choice starts the game at once. Open Launcher finds launcher(.exe), then recomp-hub(.exe).
+- tools/fetch_recomp_hub.py windows|linux downloads the pinned release (VERSION + SHA-256 per asset); CI hands it to
+  package.ps1 -RecompHub / package_linux.sh RECOMP_HUB_DIR and fails without it. The game's AppImage leaves it out
+  (make_appimage.sh). Recomp Hub's own updates never replace its running file; the in-game updater does.

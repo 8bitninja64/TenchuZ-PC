@@ -128,12 +128,12 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File tools/build.ps1 -SkipRecomp -Target TenchuZ
       - name: Package
         shell: pwsh
-        # Recomp Hub (the pinned release, tools/fetch_recomp_hub.py) is the launcher players start.
+        # The launcher (the pinned Recomp Hub release, tools/fetch_recomp_hub.py) opens when TenchuZ.exe starts.
         run: |
           $hub = python -I tools/fetch_recomp_hub.py windows
           if ($LASTEXITCODE -ne 0) { exit 1 }
           powershell -ExecutionPolicy Bypass -File tools/package.ps1 -RecompHub $hub -Zip
-          if (-not (Test-Path dist/TenchuZ/recomp-hub.exe) -or -not (Test-Path dist/TenchuZ/recomp-hub.toml)) { throw "Recomp Hub is missing from the package" }
+          if (-not (Test-Path dist/TenchuZ/launcher.exe) -or -not (Test-Path dist/TenchuZ/recomp-hub.toml)) { throw "The launcher is missing from the package" }
       - name: Regression checks (no game data)
         shell: pwsh
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/test_regressions.ps1
@@ -197,7 +197,7 @@ jobs:
         run: |
           RECOMP_HUB_DIR=$(python3 -I tools/fetch_recomp_hub.py linux)
           RECOMP_HUB_DIR="$RECOMP_HUB_DIR" TENCHU_MAX_GLIBC=2.35 sh tools/package_linux.sh build/linux-release
-          test -x dist/TenchuZ/recomp-hub && test -f dist/TenchuZ/recomp-hub.toml
+          test -x dist/TenchuZ/launcher && test -f dist/TenchuZ/recomp-hub.toml
       - name: Verify packaged version
         run: python3 tools/check_build_version.py dist/TenchuZ/TenchuZ "$TENCHU_VERSION"
       - name: Verify multiplayer launch files

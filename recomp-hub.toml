@@ -1,6 +1,6 @@
 # Recomp Hub manifest for Tenchu Z Recomp (https://github.com/8bitninja64/TenchuZ-PC).
 #
-# tools/package.ps1 puts this file next to TenchuZ.exe; Recomp Hub (recomp-hub.exe) reads it there.
+# tools/package.ps1 puts this file next to TenchuZ.exe; the launcher (Recomp Hub, launcher.exe) reads it there.
 # It uses only what the game already offers, so the game still starts on its own:
 #   - TenchuZ --prepare --disc=<disc>   checks the disc and compiles the game code once
 #                                        (prints "progress <0-1> <text>"; app/boot.cpp)
@@ -25,6 +25,9 @@ name = "Tenchu Z"
 platform = "Xbox 360"
 developer = "Tenchu Z Recomp contributors"
 description = "Native PC port of Tenchu Z by static recompilation. Bring your own disc: no game data is included or downloaded."
+# The packages ship Recomp Hub as launcher(.exe), the game's own launcher: TenchuZ opens it first
+# (runtime/host/launcher_link.cpp) and it goes by this name (needs Recomp Hub 0.2.0 or newer).
+launcher_name = "Tenchu Z Launcher"
 
 [launch]
 args = ["{input:game}"]

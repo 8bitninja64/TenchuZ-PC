@@ -13,8 +13,8 @@ src=$1 out=$2 tool=$3 runtime=$4
 tmp=$(mktemp -d)
 appdir="$tmp/TenchuZ.AppDir"
 cp -a "$src" "$appdir"
-# Recomp Hub ships in the tar.xz beside the game; inside a sealed AppImage nothing could start it.
-rm -f "$appdir/recomp-hub" "$appdir/LICENSE-recomp-hub.txt" "$appdir/THIRD_PARTY_NOTICES-recomp-hub.txt"
+# The launcher ships in the tar.xz beside the game; inside a sealed AppImage nothing could start it.
+rm -f "$appdir/launcher" "$appdir/LICENSE-launcher.txt" "$appdir/THIRD_PARTY_NOTICES.txt"
 cat > "$appdir/AppRun" <<'EOF'
 #!/bin/sh
 # Starts the game from wherever this folder is: a mounted AppImage, or a folder it was unpacked to.

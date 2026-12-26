@@ -45,20 +45,24 @@ fs::path hubProgram() {
 #ifdef __ANDROID__
     return {};
 #else
+    // launcher(.exe) in the release packages; recomp-hub(.exe) where it was copied in by hand.
 #ifdef _WIN32
-    const fs::path program = gameFolder() / L"recomp-hub.exe";
+    for (const wchar_t* name : {L"launcher.exe", L"recomp-hub.exe"}) {
 #else
-    const fs::path program = gameFolder() / "recomp-hub";
+    for (const char* name : {"launcher", "recomp-hub"}) {
 #endif
-    std::error_code error;
-    return fs::is_regular_file(program, error) ? program : fs::path();
+        const fs::path program = gameFolder() / name;
+        std::error_code error;
+        if (fs::is_regular_file(program, error)) return program;
+    }
+    return {};
 #endif
 }
 
-bool start(const fs::path& program) {
+bool start(const fs::path& program, bool showHub = true) {
     const fs::path folder = program.parent_path();
 #ifdef _WIN32
-    std::wstring command = L"\"" + program.wstring() + L"\" --show-hub";
+    std::wstring command = L"\"" + program.wstring() + L"\"" + (showHub ? L" --show-hub" : L"");
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, folder.c_str(), &startup, &process))
@@ -72,7 +76,10 @@ bool start(const fs::path& program) {
     if (pid == 0) {
         setsid();
         usleep(500000);  // let this process release the window and audio device first
-        if (chdir(folder.c_str()) == 0) execl(program.c_str(), program.c_str(), "--show-hub", static_cast<char*>(nullptr));
+        if (chdir(folder.c_str()) == 0) {
+            if (showHub) execl(program.c_str(), program.c_str(), "--show-hub", static_cast<char*>(nullptr));
+            else execl(program.c_str(), program.c_str(), static_cast<char*>(nullptr));
+        }
         _exit(127);
     }
     return pid > 0;
@@ -92,21 +99,43 @@ bool open() {
         file << "open\n";
         file.close();
         if (file) {
-            logf("[launcher] Recomp Hub opens when the game has closed");
+            logf("[launcher] the launcher opens when the game has closed");
             return true;
         }
     }
     const fs::path program = hubProgram();
     const bool started = !program.empty() && start(program);
-    logf("[launcher] Recomp Hub %s", started ? "started" : "could not be opened");
+    logf("[launcher] the launcher %s", started ? "started" : "could not be opened");
     return started;
 }
 
 void forgetWaitingLauncher() {
 #ifdef _WIN32
     SetEnvironmentVariableW(L"RECOMP_HUB_RETURN", nullptr);
+    SetEnvironmentVariableW(L"TENCHU_NO_LAUNCHER", L"1");
 #else
     unsetenv("RECOMP_HUB_RETURN");
+    setenv("TENCHU_NO_LAUNCHER", "1", 1);
+#endif
+}
+
+bool openInsteadOfGame() {
+#ifdef __ANDROID__
+    return false;
+#else
+    // Started by a launcher (Recomp Hub sets RECOMPLAUNCHER too), restarted, tested, multiplayer, or
+    // as an AppImage (which carries no launcher): the game itself.
+    for (const char* name : {"RECOMPLAUNCHER", "RECOMP_HUB_RETURN", "TENCHU_NO_LAUNCHER", "TENCHU_CONTROL", "TENCHU_DISC",
+                             "TENCHU_SYSTEM_LINK", "TENCHU_HEADLESS", "APPIMAGE"}) {
+        const char* value = std::getenv(name);
+        if (value && *value) return false;
+    }
+    const fs::path program = hubProgram();
+    if (program.empty()) return false;
+    // Without --show-hub: the launcher's own "Skip the launcher" choice starts the game directly.
+    const bool started = start(program, false);
+    logf("[launcher] started on its own: %s", started ? "the launcher opens" : "the launcher could not be opened, playing");
+    return started;
 #endif
 }
 
