@@ -46,6 +46,18 @@ put README.md README.md
 put COPYING COPYING
 put Multiplayer.sh Multiplayer.sh
 put recomplauncher.json recomplauncher.json   # RecompLauncher: next to the executable
+put recomp-hub.toml recomp-hub.toml           # Recomp Hub's description of the game
+# RECOMP_HUB_DIR: an unpacked Recomp Hub release (tools/fetch_recomp_hub.py linux), the launcher players
+# start. The game never needs it: TenchuZ stays startable on its own.
+if [ -n "$RECOMP_HUB_DIR" ]; then
+  for f in recomp-hub LICENSE THIRD_PARTY_NOTICES.txt; do
+    [ -f "$RECOMP_HUB_DIR/$f" ] || { echo "Recomp Hub folder: $f is missing" >&2; exit 1; }
+  done
+  put "$RECOMP_HUB_DIR/recomp-hub" recomp-hub
+  put "$RECOMP_HUB_DIR/LICENSE" LICENSE-recomp-hub.txt
+  put "$RECOMP_HUB_DIR/THIRD_PARTY_NOTICES.txt" THIRD_PARTY_NOTICES-recomp-hub.txt
+  chmod +x "$out/recomp-hub"
+fi
 put tools/launch_system_link.sh tools/launch_system_link.sh
 # Android: the NDK pieces ./TenchuZ --android-module needs (tools/make_android_kit.py). No game code.
 if [ -f build/android/android_kit.tar.xz ]; then put build/android/android_kit.tar.xz tools/android_kit.tar.xz

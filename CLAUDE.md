@@ -1078,3 +1078,12 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   is in the repo or a package. Text size follows the launcher: 22 units per 800 lines of window.
 - recomp-hub.toml's Controls page has the four #30 stick sliders. build/restyle/run.py (local) shoots Esc pages in an
   isolated data folder; hubshot.py shoots the trial launcher (its "waitN" is seconds).
+## Recomp Hub ships with the releases (2026-12-26)
+- The Windows zip and the Linux tar.xz carry Recomp Hub as the launcher players start (recomp-hub(.exe) next to
+  TenchuZ(.exe), LICENSE-recomp-hub.txt, THIRD_PARTY_NOTICES-recomp-hub.txt); the game still starts on its own.
+  tools/fetch_recomp_hub.py windows|linux downloads the pinned release (VERSION + SHA-256 per asset; a newer Recomp
+  Hub = change those three lines), CI hands it to package.ps1 -RecompHub / package_linux.sh RECOMP_HUB_DIR and fails
+  without it. The game's AppImage leaves it out (make_appimage.sh). Recomp Hub's own updates never replace itself
+  (it preserves its files); the in-game updater does replace it with the zip's copy.
+- Checked 2026-12-26 from a fresh package in portable mode (recomp-hub.portable + portable.txt): disc step, game
+  code build, launcher art, 430 shaders, Play starts TenchuZ.exe with the disc, Esc menu with the launcher look.

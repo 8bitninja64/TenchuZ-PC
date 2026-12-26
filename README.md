@@ -46,10 +46,12 @@ The executable is built with XDK 2.0.4552 and imports `xboxkrnl.exe` and `xam.xe
 1. Download `TenchuZ-<version>-windows-x64.zip` (or the same file as `TenchuZ-windows-x64.zip`)
    from the [Releases](../../releases) page and unzip it
    anywhere you can write to (not Program Files).
-2. Open **TenchuZ.exe** and choose your `Tenchu Z (USA, Europe)` disc image (`.iso`).
-3. Confirm the one-time preparation and wait for the game to start. A console window
-   shows progress; preparation takes a few minutes, depending on your PC. Later starts
-   use the prepared game automatically.
+2. Open **recomp-hub.exe** (Recomp Hub, the launcher that comes with the game), choose your
+   `Tenchu Z (USA, Europe)` disc image (`.iso`) when it asks and let it prepare the game. Preparation
+   takes a few minutes, depending on your PC; later starts go straight to Play. Recomp Hub also has
+   the game's settings, saves backups, mods and updates in one place.
+3. Prefer no launcher? **TenchuZ.exe** works on its own: open it, choose the disc and confirm the
+   one-time preparation (a console window shows progress).
 
 **No Python, Visual Studio, Windows SDK, or other developer tools need to be installed.**
 The Windows release includes everything needed to prepare your disc, works offline,
@@ -85,7 +87,8 @@ in the same user folder. Logs may contain local file paths; review them before s
 1. Download `TenchuZ-<version>-linux-x64.tar.xz` (or the same file as `TenchuZ-linux-x64.tar.xz`)
    from the [Releases](../../releases) page and unpack it anywhere you can write to
    (`tar xf TenchuZ-*linux-x64.tar.xz`).
-2. Run `TenchuZ/TenchuZ` and pick your disc image when asked (a file chooser through
+2. Run `TenchuZ/recomp-hub` (Recomp Hub, the launcher) and choose your disc image there. Or run
+   `TenchuZ/TenchuZ` on its own and pick your disc image when asked (a file chooser through
    `zenity` or `kdialog`; or pass the image's path: `./TenchuZ "path/to/Tenchu Z.iso"`).
 3. On the first start a window asks to compile the game code from your disc and shows the
    progress. Everything it needs comes with the game (including a compiler, so SteamOS works
@@ -93,7 +96,7 @@ in the same user folder. Logs may contain local file paths; review them before s
 
 Needs x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Mint 21, Fedora,
 Arch, SteamOS) and a Vulkan 1.3 driver. On a Steam Deck in Game Mode, add `TenchuZ` as a
-non-Steam game (no Proton). The compiled game code (`tenchu_game.so`), saves and profile
+non-Steam game (no Proton; `recomp-hub` for the launcher). The compiled game code (`tenchu_game.so`), saves and profile
 settings live in `~/.local/share/TenchuZRecomp` (`$XDG_DATA_HOME`). Updates work as on
 Windows (F1 > Update, with the system's `curl`). HDR output is Windows-only for now.
 
@@ -276,3 +279,6 @@ On Linux, Direct3D 11 runs on Vulkan through DXVK-native (zlib), shaders compile
 vkd3d-shader (LGPL 2.1+, with a small patch in `tools/patches`), and the window, input and
 sound use SDL3 (zlib). The Linux release bundles a trimmed Zig toolchain (MIT, with its
 bundled licenses) for the first-start compile.
+The releases include [Recomp Hub](https://github.com/8bitninja64/recomp-hub) (GPL-3.0-or-later),
+unchanged, as the launcher; its license and notices are `LICENSE-recomp-hub.txt` and
+`THIRD_PARTY_NOTICES-recomp-hub.txt`.
