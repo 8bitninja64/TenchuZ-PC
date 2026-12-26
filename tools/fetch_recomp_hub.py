@@ -16,13 +16,13 @@ import tarfile
 import urllib.request
 import zipfile
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 BASE = f"https://github.com/8bitninja64/recomp-hub/releases/download/v{VERSION}/"
 ASSETS = {
     "windows": (f"recomp-hub-{VERSION}-windows-x64.zip",
-                "51b87a9bf4cead53260f7658c268b1f39d0da884845e2c2797862430c62a7e66", "recomp-hub.exe"),
+                "7dc0894d2f6e0210873519a99403094c027d1a85a6192fd553547b6dc168a543", "recomp-hub.exe"),
     "linux": (f"recomp-hub-{VERSION}-linux-x64.tar.gz",
-              "8e31bcfa2109045bcaf0c3cf4aa7d88a266d669bd74f33705d12950b3c657f46", "recomp-hub"),
+              "342f4a9cdae9efe358caf9a186d55acfea546a3f60e6158c7860560cbf973757", "recomp-hub"),
 }
 WANTED = ("LICENSE", "THIRD_PARTY_NOTICES.txt")
 
