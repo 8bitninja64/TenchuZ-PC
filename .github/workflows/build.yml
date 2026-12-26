@@ -7,9 +7,7 @@ name: build
 
 on:
   push:
-    branches: [main, android-dev]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
