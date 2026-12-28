@@ -19,6 +19,7 @@ Launcher (Windows and Linux)
 - From now on, updating from the launcher also updates the launcher itself.
 
 Other changes
+- The Esc menu has the launcher's "Buy me a coffee" button. It is voluntary, and it shows the address and a QR code before anything opens.
 - Some help lines in Options > Recomp Settings were blank. They are all there now.
 
 Updating from v0.6.0: please update this once from inside the game (Esc > Update), or close the game and extract the package over your existing installation. The launcher that came with v0.6.0 cannot replace itself, so updating from it would leave you with the old launcher. Your saves and settings are kept, and nothing has to be prepared again. On Android, install the APK over the previous one and do not uninstall first: that can delete your saves. The tenchu_game.so you already have keeps working. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.

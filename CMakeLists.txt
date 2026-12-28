@@ -79,6 +79,16 @@ if(EXISTS "${TENCHU_GENERATED_DIR}/sources.cmake")
     endif()
 endif()
 
+# The Esc menu's "Buy me a coffee" mug (assets/ko-fi/README.md), built into the program.
+set(TENCHU_MUG "${CMAKE_SOURCE_DIR}/assets/ko-fi/rainbow-mug.png")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${TENCHU_MUG}")
+file(READ "${TENCHU_MUG}" TENCHU_MUG_BYTES HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," TENCHU_MUG_BYTES "${TENCHU_MUG_BYTES}")
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/coffee_mug.cpp" @ONLY CONTENT [[#include <cstddef>
+extern const unsigned char kCoffeeMugPng[] = {@TENCHU_MUG_BYTES@};
+extern const size_t kCoffeeMugPngSize = sizeof(kCoffeeMugPng);
+]])
+
 # Kernel, devices and host integration. An object library: the host functions register
 # themselves by name (runtime/guest/host.h), so no object may be dropped.
 add_library(TenchuRuntime OBJECT
@@ -100,6 +110,7 @@ add_library(TenchuRuntime OBJECT
     runtime/host/launcher_art.cpp
     runtime/host/launcher_link.cpp
     runtime/host/menu_look.cpp
+    "${CMAKE_BINARY_DIR}/coffee_mug.cpp"
     runtime/host/recomp_options.cpp
     runtime/host/update_check.cpp
     runtime/kernel/kernel_data.cpp

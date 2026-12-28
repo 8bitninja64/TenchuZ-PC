@@ -33,6 +33,9 @@
 #include "platform/window_sdl.h"
 #endif
 
+#ifdef _WIN32
+#include <SDL3/SDL.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <atomic>
@@ -55,6 +58,9 @@ void setOutputVolume(float volume);
 void applySpeakers();
 uint32_t outputChannels();
 }
+
+extern const unsigned char kCoffeeMugPng[];  // assets/ko-fi/rainbow-mug.png, built in by CMakeLists.txt
+extern const size_t kCoffeeMugPngSize;
 
 namespace tz::host::overlay {
 namespace {
@@ -111,6 +117,7 @@ ImFont* g_fontTitle = nullptr;
 ID3D11Device* g_device = nullptr;
 ID3D11ShaderResourceView* g_logo = nullptr;  // the disc's logo, once read
 float g_logoAspect = 0;
+ID3D11ShaderResourceView* g_mug = nullptr;  // the coffee button's picture
 bool g_lookApplied = false;
 constexpr float kFontPx = 40.0f;  // rasterized large, scaled down to the window (stays sharp)
 
@@ -214,6 +221,118 @@ void loadFonts() {
     io.FontDefault = g_fontBody;
 }
 
+ID3D11ShaderResourceView* makeTexture(const void* rgba, int width, int height, int pitch) {
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = UINT(width);
+    desc.Height = UINT(height);
+    desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA data{rgba, UINT(pitch), 0};
+    ID3D11Texture2D* texture = nullptr;
+    ID3D11ShaderResourceView* view = nullptr;
+    if (SUCCEEDED(g_device->CreateTexture2D(&desc, &data, &texture))) {
+        g_device->CreateShaderResourceView(texture, nullptr, &view);
+        texture->Release();
+    }
+    return view;
+}
+
+// ---- Buy me a coffee ----------------------------------------------------------------
+// The launcher's button: Ko-fi's mug (assets/ko-fi/README.md), and the address with its QR code
+// before anything opens.
+constexpr const char* kCoffeeUrl = "https://ko-fi.com/8bitninja64";
+constexpr int kMugFrames = 29, kMugColumns = 6, kMugFrame = 72, kMugFrameMs = 40;
+// The address as a QR code: one row per value, the leftmost module in the highest of kQrSide bits.
+constexpr int kQrSide = 29;
+constexpr uint32_t kCoffeeQr[kQrSide] = {
+    0x1FD0E47F, 0x1051EB41, 0x1753C75D, 0x1744685D, 0x1754A65D, 0x1047CD41,
+    0x1FD5557F, 0x00014300, 0x13F5F897, 0x180E4E36, 0x065641E4, 0x1BB46ED9,
+    0x07D3C3E1, 0x002C0C7F, 0x12E36E35, 0x06B2D525, 0x0F632228, 0x1A810E36,
+    0x1AF0DEC9, 0x180AB0EC, 0x1DC78DFE, 0x001C9118, 0x1FD0B358, 0x10539D13,
+    0x1751B7F8, 0x175F5182, 0x174D11B7, 0x1047A4AD, 0x1FDE4F60};
+
+void loadMug() {
+    static bool tried = false;
+    if (tried || !g_device) return;
+    tried = true;
+    SDL_Surface* surface = SDL_LoadPNG_IO(SDL_IOFromConstMem(kCoffeeMugPng, kCoffeeMugPngSize), true);
+    SDL_Surface* rgba = surface ? SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ABGR8888) : nullptr;  // bytes R, G, B, A
+    if (rgba) g_mug = makeTexture(rgba->pixels, rgba->w, rgba->h, rgba->pitch);
+    SDL_DestroySurface(rgba);
+    SDL_DestroySurface(surface);
+}
+
+void openCoffeePage() {
+#ifdef _WIN32
+    ShellExecuteA(nullptr, "open", kCoffeeUrl, nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    if (!SDL_OpenURL(kCoffeeUrl)) logf("[menu] cannot open %s: %s", kCoffeeUrl, SDL_GetError());
+#endif
+}
+
+// The button with its right edge at `right`, centered on `middle`; returns its left edge. `u` is the launcher's unit.
+float drawCoffee(float right, float middle, float u) {
+    loadMug();
+    const char* label = "Buy me a coffee";
+    const float height = 44 * u, mug = 32 * u, left = 50 * u;
+    const float width = left + ImGui::CalcTextSize(label).x + 14 * u;
+    const ImVec2 at(right - width, middle - height * 0.5f);
+    ImGui::SetCursorScreenPos(at);
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(left, 0));
+    if (ImGui::Button(label, ImVec2(width, height))) ImGui::OpenPopup("Buy me a coffee###coffee");
+    ImGui::PopStyleVar(2);
+    if (g_mug) {
+        const int frame = int(SDL_GetTicks() / kMugFrameMs % kMugFrames);
+        const float w = float(kMugColumns * kMugFrame), h = float((kMugFrames + kMugColumns - 1) / kMugColumns * kMugFrame);
+        const float x = float(frame % kMugColumns * kMugFrame), y = float(frame / kMugColumns * kMugFrame);
+        const ImVec2 a(at.x + 10 * u, middle - mug * 0.5f);
+        ImGui::GetWindowDrawList()->AddImage(ImTextureID(g_mug), a, ImVec2(a.x + mug, a.y + mug), ImVec2((x + 0.5f) / w, (y + 0.5f) / h),
+                                             ImVec2((x + kMugFrame - 0.5f) / w, (y + kMugFrame - 0.5f) / h));
+    }
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, rgb(menu_look::kSurface2));
+    if (ImGui::BeginPopupModal("Buy me a coffee###coffee", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::TextUnformatted("This opens the following address in your web browser:");
+        ImGui::TextColored(kGold, "%s", kCoffeeUrl);
+        ImGui::Spacing();
+        // Black on white with the standard's border of four modules, on whole pixels: phone cameras read that best.
+        const float module = (std::max)(2.0f, std::floor(150 * u / (kQrSide + 8)));
+        const float side = module * (kQrSide + 8);
+        const ImVec2 corner(std::floor(ImGui::GetCursorScreenPos().x), std::floor(ImGui::GetCursorScreenPos().y));
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        draw->AddRectFilled(corner, ImVec2(corner.x + side, corner.y + side), IM_COL32_WHITE);
+        for (int y = 0; y < kQrSide; ++y)
+            for (int x = 0; x < kQrSide; ++x)
+                if (kCoffeeQr[y] >> (kQrSide - 1 - x) & 1) {
+                    const ImVec2 p(corner.x + module * (x + 4), corner.y + module * (y + 4));
+                    draw->AddRectFilled(p, ImVec2(p.x + module, p.y + module), IM_COL32_BLACK);
+                }
+        ImGui::Dummy(ImVec2(side, side));
+        ImGui::SameLine(0, 16 * u);
+        ImGui::BeginGroup();
+        ImGui::TextDisabled("Or scan this code with your phone\nto open the page there.");
+        ImGui::Spacing();
+        ImGui::TextDisabled("Voluntary: the game is complete\nwithout it.");
+        ImGui::EndGroup();
+        ImGui::Spacing();
+        if (ImGui::Button("Open in your browser")) {
+            openCoffeePage();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        const bool back = ImGui::Button("Back", ImVec2(140 * u, 0));
+        ImGui::SetItemDefaultFocus();  // opening the page takes a deliberate move, as in the launcher
+        if (back || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleColor();
+    return at.x;
+}
+
 // Once the disc's lettering and logo are read (host/menu_look.h): the menu font becomes the
 // game's, with the system font filling in the characters the game's alphabet lacks.
 void applyLook() {
@@ -252,21 +371,8 @@ void applyLook() {
         ImGui_ImplDX11_InvalidateDeviceObjects();  // the font texture is made again at the next frame
     }
     if (!art->logo.empty() && g_device) {
-        D3D11_TEXTURE2D_DESC desc{};
-        desc.Width = UINT(art->logoWidth);
-        desc.Height = UINT(art->logoHeight);
-        desc.MipLevels = desc.ArraySize = 1;
-        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        desc.SampleDesc.Count = 1;
-        desc.Usage = D3D11_USAGE_IMMUTABLE;
-        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        D3D11_SUBRESOURCE_DATA data{art->logo.data(), UINT(art->logoWidth * 4), 0};
-        ID3D11Texture2D* texture = nullptr;
-        if (SUCCEEDED(g_device->CreateTexture2D(&desc, &data, &texture))) {
-            g_device->CreateShaderResourceView(texture, nullptr, &g_logo);
-            texture->Release();
-            g_logoAspect = float(art->logoWidth) / float(art->logoHeight);
-        }
+        g_logo = makeTexture(art->logo.data(), art->logoWidth, art->logoHeight, art->logoWidth * 4);
+        if (g_logo) g_logoAspect = float(art->logoWidth) / float(art->logoHeight);
     }
 }
 
@@ -1770,7 +1876,10 @@ void drawMenu() {
     char footer[96];
     std::snprintf(footer, sizeof(footer), "Tenchu Z Recomp %s", update::version());
     const ImVec2 footerSize = ImGui::CalcTextSize(footer);
-    draw->AddText(ImVec2(screen.x - margin - footerSize.x, capY - footerSize.y * 0.5f), ImGui::GetColorU32(rgb(kMuted)), footer);
+    const float coffee = drawCoffee(screen.x - margin, capY, u);
+    g_popupOpen = g_popupOpen || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    if (coffee - 24 * u - footerSize.x >= x)  // a narrow window has no room for the version
+        draw->AddText(ImVec2(coffee - 24 * u - footerSize.x, capY - footerSize.y * 0.5f), ImGui::GetColorU32(rgb(kMuted)), footer);
     ImGui::End();
     if (changed) saveSettings();
 }

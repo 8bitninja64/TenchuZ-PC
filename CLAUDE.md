@@ -1076,6 +1076,9 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   (render thread) then rebuilds the ImGui font atlas from menu.ttf with the system font merged in for missing
   characters and uploads the logo; without them the menu keeps Segoe UI / Noto and writes "Tenchu Z". Nothing of it
   is in the repo or a package. Text size follows the launcher: 22 units per 800 lines of window.
+- "Buy me a coffee" (2026-12-28; overlay.cpp drawCoffee): the launcher's button, bottom right of the prompt bar: Ko-fi's animated
+  mug (assets/ko-fi, built in by CMakeLists.txt as coffee_mug.cpp) and a popup with the address and its QR code (a constant,
+  made with the launcher's qrcode crate: make it again if the address changes). The version text hides when it does not fit.
 - recomp-hub.toml's Controls page has the four #30 stick sliders. build/restyle/run.py (local) shoots Esc pages in an
   isolated data folder; hubshot.py shoots the trial launcher (its "waitN" is seconds).
 ## The game's launcher (Recomp Hub) in the releases (2026-12-26)

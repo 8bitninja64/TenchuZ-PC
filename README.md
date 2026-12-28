@@ -287,3 +287,5 @@ bundled licenses) for the first-start compile.
 The launcher (`launcher.exe`) is [Recomp Hub](https://github.com/8bitninja64/recomp-hub)
 (GPL-3.0-or-later), unchanged; its license and notices are `LICENSE-launcher.txt` and
 `THIRD_PARTY_NOTICES.txt`.
+The mug on the Esc menu's "Buy me a coffee" button is Ko-fi's artwork and not under this project's
+license (`assets/ko-fi/README.md`).
