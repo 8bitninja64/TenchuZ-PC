@@ -292,10 +292,40 @@ TZ_OVERRIDE(82309910) {
     __imp__sub_82309910(ctx, base);
 }
 
+namespace {
+
+// A character knocked out by a grab lies in action 122, step 51 (sub_823023F0), and gets up when
+// - +0x10D4, 178.2 s counted down there, runs out;
+// - +0x10E8, 2.97 s counted down while someone touches the body (id at +0x30C), runs out;
+// - a guard who found the body has shaken him awake (flag 0x2000 of +0x143A, set by that guard).
+// [extras] enemies_stay_knocked_out keeps the first two full, so only the guard's way is left; the
+// touch still counts when it is a conscious enemy's.
+constexpr uint32_t kActionGrabbed = 122, kStepUnconscious = 51;
+
+bool touchedByEnemy(uint32_t ai) {
+    const uint32_t id = load32(ai + 0x30C), count = (std::min)(load32(0x82B58E6C), 64u);
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t other = load32(0x82B57930 + i * 4);
+        if (other && other != ai && load32(other + 0x9C) == id)
+            return loadFloat(other + 0x118C) >= 1.0f && load32(other + 0x1220) != kActionGrabbed;
+    }
+    return false;
+}
+
+void keepKnockedOut(uint32_t ai) {
+    if (load32(ai + 0x1220) != kActionGrabbed || load32(ai + 0x1224) != kStepUnconscious) return;
+    storeFloat(ai + 0x10D4, 178200.0f);
+    if (!touchedByEnemy(ai)) storeFloat(ai + 0x10E8, 2970.0f);
+}
+
+}  // namespace
+
 // AI think (r3 AI): a large negative contact timer (+0x1458) keeps bumping into it from
 // alerting it; the game decays it back to 0 afterwards.
 TZ_OVERRIDE(822F2988) {
     if (enabled(kInvisible) && ctx.r3.u32 && !playerType(ctx.r3.u32)) store32(ctx.r3.u32 + 0x1458, 0xCE6E6B28);  // -1e9
+    if (host::settings().enemiesStayKnockedOut && ctx.r3.u32 && !playerType(ctx.r3.u32) && !net::enabled())
+        keepKnockedOut(ctx.r3.u32);
     __imp__sub_822F2988(ctx, base);
 }
 

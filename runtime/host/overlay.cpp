@@ -1380,14 +1380,20 @@ bool drawMods(Settings& st) {
 bool drawExtras(Settings& st) {
     namespace update = tz::host::update;
     namespace playas = tz::playas;
-    bool changed = false;
+    bool changed = false, playAsChanged = false;
     ImGui::TextWrapped("Extras change the game in ways it was not made for.");
+    ImGui::Spacing();
+    ImGui::TextColored(kGold, "Enemies");
+    focusFirstOption();
+    changed |= ImGui::Checkbox("Knocked-out enemies stay down", &st.enemiesStayKnockedOut);
+    wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                "Only another enemy wakes them. Off: as in the original, they also wake on their own after about "
+                "three minutes, or when you stand on them. Multiplayer always plays as the original.");
     ImGui::Spacing();
     ImGui::TextColored(kGold, "Play as");
     ImGui::TextWrapped("Replaces your ninja's model with one of the game's own characters. It moves with your "
                        "ninja's animations and keeps your sword.");
     wrappedText(kCrimson, "Experimental: playing as another character (an NPC) might have glitches.");
-    focusFirstOption();
     const std::string current = st.playAs;
     std::string preview = "Your ninja (off)";
     for (const auto& c : playas::characters())
@@ -1396,20 +1402,20 @@ bool drawExtras(Settings& st) {
     if (ImGui::BeginCombo("##playas", preview.c_str())) {
         if (ImGui::Selectable("Your ninja (off)", current.empty())) {
             st.playAs.clear();
-            changed = true;
+            changed = playAsChanged = true;
         }
         for (const auto& c : playas::characters()) {
             ImGui::PushID(c.id.c_str());
             if (ImGui::Selectable(c.label.c_str(), c.id == current)) {
                 st.playAs = c.id;
-                changed = true;
+                changed = playAsChanged = true;
             }
             if (c.id == current) ImGui::SetItemDefaultFocus();
             ImGui::PopID();
         }
         ImGui::EndCombo();
     }
-    if (changed) playas::prepare();
+    if (playAsChanged) playas::prepare();
     const auto status = playas::status();
     if (!st.playAs.empty() && !status.message.empty())
         wrappedText(status.failed ? kCrimson : kGold, status.message);
@@ -1691,7 +1697,7 @@ void drawMenu() {
         "Mission Select for every mission.",
         "Help for a tough mission. Off in multiplayer.",
         "Texture packs and file mods.",
-        "Play as another character.",
+        "Knocked-out enemies, and playing as another character.",
         "Newer versions of the port.",
         "Version, credits and licences."};
     const float cardX = margin + columnWidth + 36 * u;

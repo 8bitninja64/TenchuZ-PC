@@ -188,6 +188,9 @@ dump_textures = false
 file_mods = true
 
 [extras]
+; Enemies you knock out stay unconscious until another enemy wakes them. false = as in the
+; original, they also wake on their own after about three minutes, or when you stand on them.
+enemies_stay_knocked_out = true
 ; Play as one of the game's own characters (Esc > Extras): EV00 = Rikimaru, EV02, EV01,
 ; TA00-TA12 (mission targets), EN00-EN16 (enemies), NC00-NC05 (villagers), except TA01, TA09
 ; and EN15 (not built on the player's skeleton). Empty = off.
@@ -429,6 +432,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "file_mods") settings.fileMods = parseBool(value);
         } else if (section == "extras") {
             if (key == "play_as") settings.playAs = value;
+            else if (key == "enemies_stay_knocked_out") settings.enemiesStayKnockedOut = parseBool(value);
         } else if (section == "cheats") {
             settings.cheats[key] = parseBool(value);
         } else if (section == "keyboard") {
@@ -696,6 +700,7 @@ void saveSettings() {
         {"mods", "texture_packs", text(s.texturePacks)},
         {"mods", "dump_textures", text(s.dumpTextures)},
         {"mods", "file_mods", text(s.fileMods)},
+        {"extras", "enemies_stay_knocked_out", text(s.enemiesStayKnockedOut)},
         {"extras", "play_as", s.playAs},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},

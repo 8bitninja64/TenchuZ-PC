@@ -846,6 +846,16 @@ id = "game"
 label = "Game"
 
 [[options.categories.rows]]
+id = "enemies_stay_knocked_out"
+label = "Knocked-out enemies stay down"
+help = "Only another enemy wakes them. Off: as in the original, they also wake on their own after about three minutes, or when you stand on them. Multiplayer always plays as the original."
+default = "on"
+choices = [
+  { id = "on", label = "On", set = { "extras/enemies_stay_knocked_out" = "true" } },
+  { id = "off", label = "Off", set = { "extras/enemies_stay_knocked_out" = "false" } },
+]
+
+[[options.categories.rows]]
 id = "language"
 label = "Language"
 help = "The game's text."

@@ -411,6 +411,9 @@ std::vector<Category> build() {
     out.push_back(modList);
 
     Category extras{"Extras", "Changes the game was not made for.", {}};
+    extras.items.push_back(toggle("Knocked-Out Enemies Stay Down",
+                                  "Only another enemy wakes them.\nOff: they also wake after three minutes.",
+                                  &Settings::enemiesStayKnockedOut));
     {
         Item playAs;
         playAs.label = "Play As";

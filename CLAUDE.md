@@ -1096,3 +1096,19 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   recomp-hub.toml; players on v0.6.0 (0.2.0) get both only from the in-game updater or by unpacking a release by hand.
 - Controller buttons: recomp-hub.toml has a kind = "button" row per [controller] key (labels as controlLabel() in
   overlay.cpp); the launcher shows them on their own page. 0.2.0 refuses such a manifest.
+
+## Knocked-out enemies stay down (2026-12-28)
+- [extras] enemies_stay_knocked_out, ON by default (the user asked for it; false = the original). Esc > Extras, Options >
+  Recomp Settings > Extras, the launcher's Game page. Off in multiplayer. cheats.cpp keepKnockedOut, run from the think
+  override sub_822F2988: no new override, so players need not prepare the game again.
+- Grab: sword away (B), X behind a guard = player action 121 (sub_823564F0) / victim action 122 (sub_823023F0); once step 2
+  holds, B knocks him out (motion 386 / 387), X and Y are other moves. Victim step 50 sets the wake timer +0x10D4 =
+  178200 ms and the contact timer +0x10E8 = 2970 ms; step 51 is lying unconscious. He gets up (motion 602, step 10) when
+  the wake timer ends, after 2.97 s of a character standing on him (contact id +0x30C), or when flag 0x2000 of
+  +0x143A is set by a guard who found the body and shook him (guard AI steps 4002 -> 4005). The setting refills the first
+  timer, and the second unless the one touching is a living enemy; the shake is untouched.
+- Checked in mission 1 (Windows): on = still down after 205 s and with the player standing on him for 8 s; a guard who saw
+  the body woke him; off = both timers wake him as before. Action 135 (sub_822FD600, 20 s, standing daze) and
+  naturally dozing guards (action 173) are not knock-outs and are left alone.
+- Options menu words: Atlas::place fills the gaps at row ends; before, the 2048x2048 atlas had run out and some help
+  lines were blank. "[options] no room for" in the log names any word that no longer fits.
