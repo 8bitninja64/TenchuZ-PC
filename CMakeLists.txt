@@ -121,6 +121,7 @@ add_library(TenchuRuntime OBJECT
     runtime/third_party/monocypher/monocypher.c
     runtime/kernel/diagnostics.cpp
     runtime/kernel/native_overrides.cpp
+    runtime/kernel/blood.cpp
     runtime/kernel/cheats.cpp
     runtime/kernel/native_options.cpp
     runtime/kernel/mmio_fault.cpp

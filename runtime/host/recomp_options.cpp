@@ -202,6 +202,8 @@ std::vector<Category> build() {
     graphics.items.push_back(list<int>("Sharpening", "Contrast-adaptive sharpening of the 3D scene.", &Settings::sharpening,
                                        range(0, 100, 10), percentOrOff));
     graphics.items.push_back(toggle("Stable Bloom", "Above 720p: bloom from the original\nfootprint, no sparkle.", &Settings::stableBloom));
+    graphics.items.push_back(toggle("Enhanced Blood", "More and redder blood. Pools of blood\nstay as long as the bodies.",
+                                    &Settings::enhancedBlood));
     graphics.items.push_back(toggle("Character Shadows", "Shadows of characters and objects.\nOff is faster on integrated graphics.",
                                     &Settings::characterShadows));
     graphics.items.push_back(toggle("Depth of Field", "The original blurs distant scenery slightly.\nOff keeps everything sharp.",

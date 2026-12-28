@@ -1123,3 +1123,23 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   to a wall in sub_82363268 shares the timer and keeps its limit.
 - Checked in mission 1 at Ceiling 1 (Windows): on = still hanging after 32 s, moves, drops when RB is let go; off = falls
   by itself. The test lifted the ninja with poke: that room's ceiling is above a normal jump.
+
+## Enhanced blood (2026-12-28)
+- [graphics] enhanced_blood, ON by default (the user asked for it; false = the original). Esc > Graphics, Options >
+  Recomp Settings > Graphics, the launcher. kernel/blood.cpp runs between frames (null_gpu.cpp VdSwap); no new override.
+- Effects: DATA/EFFECT/PARTICLE.EFP = 48-byte header + 240 records of 304 bytes; names at 0x82A17DA8 (240 pointers, "Blood
+  S1"...). In memory: array 0x82BDF820, 240 types x 64 slots x 528 bytes. Slot: +0 type (0 = free), +16 position,
+  +116..+332 the type's parameters (count, least and most life +120/+124, sizes +204.., colors +256 and +272), tracks (value,
+  start, end, age, length) for color +332 and size +400, +500 set until the second half, +516 ticks left. Spawning
+  (sub_8238A2C8) copies slot 0's parameters, so changing slot 0 changes all new blood. Requests: byte per type at 0x82B72788,
+  position 0x82B72A10 + type * 16.
+- Types: 137/139 = a hit (sub_8237E860), 129/131/133/135 + pools 132/136 = a killing blow (sub_82380C68; it finds the floor
+  with sub_823DB290). 133-136 subtract light: less red taken = redder; overlapping layers otherwise turn black. A pool is 4
+  + 6 particles, and grows and fades in for 440 ticks, then out for 440 (14.7 s). Pool types tick twice a frame
+  because sub_82389690's case for them falls through into the next one (so on the console too).
+- Pools are held at their peak, tied to the nearest dead character (AI list), and cleared when it is gone or the stage ends.
+  Room for two new pools is kept free: farther pools are parked in host memory and come back when near.
+- Checked in mission 1 (Windows, on against off): pool still there after 20 s and after nine more kills, 52 of 64 slots at most;
+  turning it off fades the pools and restores the values; Restart Mission starts clean. Not checked: other missions, Linux beyond a syntax check.
+- Wall splatter is not done: ray test sub_823DC650(result, from v1, to v2; hit +0, normal +96); pools are drawn flat
+  (sub_82386C90), so splatter on walls needs its own drawing.

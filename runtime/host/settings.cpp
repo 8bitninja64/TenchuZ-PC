@@ -123,6 +123,9 @@ sharpening = 0
 ; At resolution_scale 2 and above, bloom samples the scene averaged to 720p like the
 ; original, instead of sparkling on small highlights.
 stable_bloom = true
+; More and redder blood, longer sprays, and pools of blood that stay as long as the bodies.
+; false: the original's.
+enhanced_blood = true
 ; Shadows that characters and objects cast on the ground. false: faster on integrated
 ; graphics (about 15-25%), no character shadows.
 character_shadows = true
@@ -385,6 +388,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "indirect_light") settings.indirectLight = parseBool(value);
             else if (key == "sharpening") settings.sharpening = std::clamp(std::stoi(value), 0, 100);
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
+            else if (key == "enhanced_blood") settings.enhancedBlood = parseBool(value);
             else if (key == "character_shadows") settings.characterShadows = parseBool(value);
             else if (key == "depth_of_field") settings.depthOfField = parseBool(value);
             else if (key == "msaa") {
@@ -680,6 +684,7 @@ void saveSettings() {
         {"graphics", "indirect_light", text(s.indirectLight)},
         {"graphics", "sharpening", std::to_string(s.sharpening)},
         {"graphics", "stable_bloom", text(s.stableBloom)},
+        {"graphics", "enhanced_blood", text(s.enhancedBlood)},
         {"graphics", "character_shadows", text(s.characterShadows)},
         {"graphics", "depth_of_field", text(s.depthOfField)},
         {"graphics", "msaa", std::to_string(s.msaa)},

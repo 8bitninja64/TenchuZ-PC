@@ -576,6 +576,8 @@ bool drawGraphics(Settings& st) {
     changed |= ImGui::SliderInt("Sharpening", &st.sharpening, 0, 100, st.sharpening ? "%d%%" : "Off");
     changed |= ImGui::Checkbox("Stable bloom", &st.stableBloom);
     ImGui::TextDisabled("Above 720p internal resolution: bloom from the original footprint, no sparkle.");
+    changed |= ImGui::Checkbox("Enhanced blood", &st.enhancedBlood);
+    ImGui::TextDisabled("More and redder blood; pools stay as long as the bodies. Off is the original.");
     changed |= ImGui::Checkbox("Character shadows", &st.characterShadows);
     ImGui::TextDisabled("Off is faster on integrated graphics.");
     changed |= ImGui::Checkbox("Depth of field", &st.depthOfField);
