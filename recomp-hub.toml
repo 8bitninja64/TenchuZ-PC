@@ -548,6 +548,120 @@ choices = [
   { id = "on", label = "On", set = { "input/invert_mouse_y" = "true" } },
 ]
 
+# Controller buttons ([controller] in TenchuZ.ini, the same as F1 > Controls). The launcher shows
+# them on a page of their own. Needs Recomp Hub 0.3.0 or newer: 0.2.0 refuses kind = "button".
+[[options.categories.rows]]
+id = "button_lt"
+label = "Aid"
+kind = "button"
+key = "controller/lt"
+default = "lt"
+
+[[options.categories.rows]]
+id = "button_lb"
+label = "Use item"
+kind = "button"
+key = "controller/lb"
+default = "lb"
+
+[[options.categories.rows]]
+id = "button_back"
+label = "Back"
+kind = "button"
+key = "controller/back"
+default = "back"
+
+[[options.categories.rows]]
+id = "button_ls"
+label = "Left stick click"
+kind = "button"
+key = "controller/ls"
+default = "ls"
+
+[[options.categories.rows]]
+id = "button_dpad_up"
+label = "D-pad up"
+kind = "button"
+key = "controller/dpad_up"
+default = "dpad_up"
+
+[[options.categories.rows]]
+id = "button_dpad_down"
+label = "D-pad down"
+kind = "button"
+key = "controller/dpad_down"
+default = "dpad_down"
+
+[[options.categories.rows]]
+id = "button_dpad_left"
+label = "D-pad left"
+kind = "button"
+key = "controller/dpad_left"
+default = "dpad_left"
+
+[[options.categories.rows]]
+id = "button_dpad_right"
+label = "D-pad right"
+kind = "button"
+key = "controller/dpad_right"
+default = "dpad_right"
+
+[[options.categories.rows]]
+id = "button_rt"
+label = "Strafe"
+kind = "button"
+key = "controller/rt"
+default = "rt"
+
+[[options.categories.rows]]
+id = "button_rb"
+label = "Crouch"
+kind = "button"
+key = "controller/rb"
+default = "rb"
+
+[[options.categories.rows]]
+id = "button_start"
+label = "Start"
+kind = "button"
+key = "controller/start"
+default = "start"
+
+[[options.categories.rows]]
+id = "button_rs"
+label = "Right stick click"
+kind = "button"
+key = "controller/rs"
+default = "rs"
+
+[[options.categories.rows]]
+id = "button_a"
+label = "Jump"
+kind = "button"
+key = "controller/a"
+default = "a"
+
+[[options.categories.rows]]
+id = "button_b"
+label = "Draw sword"
+kind = "button"
+key = "controller/b"
+default = "b"
+
+[[options.categories.rows]]
+id = "button_x"
+label = "Attack"
+kind = "button"
+key = "controller/x"
+default = "x"
+
+[[options.categories.rows]]
+id = "button_y"
+label = "Reset view"
+kind = "button"
+key = "controller/y"
+default = "y"
+
 # The switches of the game's Esc > Cheats ([cheats] in TenchuZ.ini; runtime/kernel/cheats.cpp). Its
 # one-time actions (money, skills, items, costumes) change the running game and stay in that menu.
 [[options.categories]]

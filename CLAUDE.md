@@ -1082,7 +1082,7 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - The user's wish: players see "Tenchu Z Launcher", not a separate product. The Windows zip and the Linux tar.xz carry
   Recomp Hub as launcher(.exe) (+ LICENSE-launcher.txt, THIRD_PARTY_NOTICES.txt, which its About page looks for);
   Recomp Hub >= 0.2.0 names itself "<game> Launcher" = "Tenchu Z Launcher" by default (window title = game name,
-  header/footer/texts use that name, About credits Recomp Hub; [game] launcher_name would override it). Pinned: 0.2.0
+  header/footer/texts use that name, About credits Recomp Hub; [game] launcher_name would override it). Pinned: 0.3.0
   (tools/fetch_recomp_hub.py; the GitHub release must be published, not a draft, for CI to download it). Never write "Recomp Hub" in player-facing text
   (README install steps, in-game strings); the README credits it once under licenses.
 - TenchuZ(.exe) started with no arguments opens the launcher next to it and exits (launcher_link::openInsteadOfGame,
@@ -1092,4 +1092,7 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   "Skip the launcher" choice starts the game at once. Open Launcher finds launcher(.exe), then recomp-hub(.exe).
 - tools/fetch_recomp_hub.py windows|linux downloads the pinned release (VERSION + SHA-256 per asset); CI hands it to
   package.ps1 -RecompHub / package_linux.sh RECOMP_HUB_DIR and fails without it. The game's AppImage leaves it out
-  (make_appimage.sh). Recomp Hub's own updates never replace its running file; the in-game updater does.
+  (make_appimage.sh). Since 0.3.0 the launcher's updates also replace launcher(.exe) and
+  recomp-hub.toml; players on v0.6.0 (0.2.0) get both only from the in-game updater or by unpacking a release by hand.
+- Controller buttons: recomp-hub.toml has a kind = "button" row per [controller] key (labels as controlLabel() in
+  overlay.cpp); the launcher shows them on their own page. 0.2.0 refuses such a manifest.
