@@ -2,6 +2,7 @@
 #include "gpu/registers.h"
 #include "gpu/d3d11/shader_cache.h"
 #include "gpu/d3d11/texture_cache.h"
+#include "gpu/d3d11/blood_decals.h"
 #include "gpu/d3d11/post_effects.h"
 #include "gpu/d3d11/lava_floor_log.h"
 #include "gpu/d3d11/perf_log.h"
@@ -1175,6 +1176,7 @@ struct XenosBackend::Impl {
         }
         textures.initialize(device, context);
         postEffects.initialize(device, context);
+        bloodDecals.initialize(device, context);
     }
 
     // ---- Indices -------------------------------------------------------------------
@@ -1459,6 +1461,52 @@ struct XenosBackend::Impl {
         std::chrono::steady_clock::time_point start = stamp();
         ~ScopedTime() { addTime(total, start); }
     };
+    // The title's pools of blood and our splats (blood_decals.h), with the state of the draw already set.
+    BloodDecals bloodDecals;
+    template <class Bindings>
+    bool drawBlood(uint64_t vsHash, uint64_t psHash, const Bindings& bindings, uint32_t primitive, uint32_t count,
+                   uint32_t indexSource, const SharedConstants& shared, ID3D11RenderTargetView* const (&colorViews)[4],
+                   const RenderTarget* depthTarget, const D3D11_VIEWPORT& viewport, ID3D11ShaderResourceView* picture) {
+        // The effects' plain shaders; a square's vertices are position (4), color, uv (2) and one unused.
+        static const bool flat = traceEnabled("oldblood");  // as the title draws them (comparisons)
+        if (flat || vsHash != 0x26CD7EF7E3F9015Bull || psHash != 0xC148D5EC3D3F6D33ull || primitive != 13 || indexSource != 2 ||
+            !depthTarget || !depthTarget->depthView || !picture || bindings.empty() || !bloodDecals.ready(depthTarget->samples > 1))
+            return false;
+        const uint32_t base = reg::SHADER_CONSTANT_FETCH_00_0 + bindings[0] * 2;
+        const uint32_t address = (reg(base) & ~3u) + reg(reg::VGT_INDX_OFFSET) * 32, endian = reg(base + 1) & 3;
+        const uint8_t* data = memory->host(Memory::fromPhysical(address));
+        std::vector<BloodDecals::Quad> quads;
+        bool blood = false;
+        for (uint32_t q = 0; q < count / 4; ++q) {
+            BloodDecals::Quad quad{};
+            uint32_t raw[4][8];
+            std::memcpy(raw, data + q * sizeof(raw), sizeof(raw));
+            for (int v = 0; v < 4; ++v) {
+                for (int i = 0; i < 3; ++i) quad.corner[v][i] = asFloat(gpuSwap(raw[v][i], endian));
+                for (int i = 0; i < 2; ++i) quad.uv[v][i] = asFloat(gpuSwap(raw[v][5 + i], endian));
+            }
+            const uint32_t color = gpuSwap(raw[0][4], endian);
+            for (int i = 0; i < 4; ++i) quad.color[i] = float((color >> (i == 3 ? 24 : 16 - i * 8)) & 0xFF) / 255.0f;
+            if (quad.corner[0][0] == quad.corner[2][0] && quad.corner[0][2] == quad.corner[2][2]) continue;  // unused
+            blood = blood || BloodDecals::published(quad);
+            quads.push_back(quad);
+        }
+        if (!blood) return false;
+        float toClip[4][4];
+        for (int row = 0; row < 4; ++row)
+            for (int i = 0; i < 4; ++i) {
+                const float w = asFloat(reg(reg::SHADER_CONSTANT_000_X + 12 + i));
+                toClip[row][i] = row == 3 ? w
+                                          : asFloat(reg(reg::SHADER_CONSTANT_000_X + row * 4 + i)) * shared.positionScale[row] +
+                                                shared.positionOffset[row] * w;
+            }
+        context->OMSetRenderTargets(4, colorViews, nullptr);  // its depth is read
+        const bool drawn = bloodDecals.draw(quads, toClip, viewport.Width, viewport.Height, depthTarget->depthView,
+                                            depthTarget->samples > 1, picture, shared.textureScale[0], shared.textureSwizzle[0]);
+        forgetBoundState();
+        if (traceFrame()) logf("[draw]   blood: %zu squares %s", quads.size(), drawn ? "projected" : "NOT drawn");
+        return true;
+    }
     void draw(const DrawRequest& request, uint64_t vsHash, uint64_t psHash) {
         ScopedTime timed{hostTime[1]};
         gpu::perf::frameBegin(device, context);
@@ -1571,10 +1619,12 @@ struct XenosBackend::Impl {
         }
         const uint32_t depthControl = reg(reg::RB_DEPTHCONTROL);
         ID3D11DepthStencilView* depthView = nullptr;
+        const RenderTarget* depthTarget = nullptr;
         if (depthControl & 7) {
             const uint32_t info = reg(reg::RB_DEPTH_INFO);
             if (auto* target = renderTarget(info & 0xFFF, pitch, (info >> 16) & 1, samples, true)) {
                 depthView = target->depth;
+                depthTarget = target;
                 if (!firstTarget) firstTarget = target;
             }
         }
@@ -1970,6 +2020,9 @@ struct XenosBackend::Impl {
                 }
             }
         }
+        if (drawBlood(vsHash, psHash, vs->info.vertexFetchConstants, primitive, count, indexSource, shared, colorViews, depthTarget,
+                      viewport, pixelViews[0]))
+            return;
         ID3D11Query* statistics = nullptr;
         if (traceFrame()) {
             const D3D11_QUERY_DESC query{D3D11_QUERY_PIPELINE_STATISTICS, 0};

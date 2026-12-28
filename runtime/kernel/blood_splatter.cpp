@@ -26,7 +26,7 @@ constexpr uint32_t kSlots = 0x82BDF820, kSlotSize = 528, kSlotCount = 64, kTypeS
 constexpr uint32_t kDirections = 0x82BDE4E0;  // a vector per type: which way a flat effect faces
 constexpr uint32_t kKill = 132, kHit = 137, kLayer = 136;
 constexpr uint32_t kForever = 0x40000000;
-constexpr size_t kMaxSplats = 384;
+constexpr size_t kMaxSplats = 768;
 constexpr float kOffWall = 2.5f, kSeen = 5000.0f, kPi = 3.14159265f;
 
 struct Vec {
@@ -97,10 +97,20 @@ void axes(Vec normal, Vec& side, Vec& up) {
     side = side * (1.0f / std::sqrt(dot(side, side)));
     up = cross(normal, side);
 }
-// Is there wall or ground behind the whole splat, or does it reach past an edge?
+// Is there wall behind the whole splat, or does it reach past an edge? On the ground half of it is
+// enough: the renderer leaves out what has nothing under it (gpu/d3d11/blood_decals.h).
 bool fits(const Wall& wall, float width, float height) {
     Vec side, up;
     axes(wall.normal, side, up);
+    if (isGround(wall.normal)) {
+        int found = 0;
+        for (int i = 0; i < 4 && found < 2; ++i) {
+            const Vec corner = wall.at + side * (width * (i & 1 ? 0.38f : -0.38f)) + up * (height * (i & 2 ? 0.38f : -0.38f));
+            Wall there;
+            found += castRay(corner + wall.normal * 20.0f, corner - wall.normal * 20.0f, there) && there.fixed && isGround(there.normal);
+        }
+        return found == 2;
+    }
     for (int i = 0; i < 4; ++i) {
         const Vec corner = wall.at + side * (width * (i & 1 ? 0.38f : -0.38f)) + up * (height * (i & 2 ? 0.38f : -0.38f));
         Wall there;
@@ -119,8 +129,9 @@ constexpr Spray kKillSpray[] = {{0, 340},   {-18, 340}, {18, 340},  {-40, 300}, 
 constexpr Spray kHitSpray[] = {{0, 220}, {-28, 200}, {28, 200}};
 // On the ground: how far from the wound it lands. Past the pool, and most of it the way the blow went.
 constexpr Spray kKillDrops[] = {{0, 190},   {-14, 270}, {12, 340},  {-38, 170}, {36, 220},  {-70, 150},
-                                {64, 180},  {-110, 130}, {105, 140}, {160, 120}, {-150, 125}};
-constexpr Spray kHitDrops[] = {{0, 95}, {-22, 150}, {26, 60}};
+                                {64, 180},  {-110, 130}, {105, 140}, {160, 120}, {-150, 125},
+                                {-5, 120},  {22, 130},  {-26, 330}, {30, 400},  {50, 300}, {-55, 260}, {4, 420}};
+constexpr Spray kHitDrops[] = {{0, 95}, {-22, 150}, {26, 60}, {12, 190}, {-40, 80}, {45, 130}};
 
 void addSplat(const Wall& wall, float width, float height, float flight, uint32_t body) {
     if (g_splats.size() >= kMaxSplats) g_splats.erase(g_splats.begin());
@@ -246,7 +257,7 @@ void watch(uint32_t type, std::array<bool, kSlotCount>& live, uint32_t who) {
         g_groundNext.push_back({from, direction, body, again});
     } else {
         splashWalls(wound, direction, kHitSpray, 2, 32, 56, 40, 0);
-        splashGround(wound, 130, direction, kHitDrops, 2, 18, 36, 40, 0);
+        splashGround(wound, 130, direction, kHitDrops, 4, 22, 48, 40, 0);
     }
     TZ_TRACE("blood", "[blood] %s: %zu splats now, found in %.2f ms", type == kKill ? "kill" : "hit", g_splats.size(),
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
@@ -254,22 +265,26 @@ void watch(uint32_t type, std::array<bool, kSlotCount>& live, uint32_t who) {
 
 // ---- Drawing --------------------------------------------------------------------------------
 
+float grown(const Splat& s) { return 0.55f + 0.45f * (std::min)((std::max)(s.age, 0.0f) / 130.0f, 1.0f); }
+// Blood on a wall runs down it for a while: how much longer the splat has become.
+float ranDown(const Splat& s) {
+    const float run = s.ground ? 0.0f : (std::min)((std::max)(s.age, 0.0f) / 5000.0f, 1.0f);
+    return s.height * grown(s) * 0.22f * run * (2.0f - run);
+}
+
 void writeSlot(uint32_t slot, const uint8_t* parameters, const Splat& s) {
     std::memset(memory->host<uint8_t>(slot), 0, kSlotSize);
     std::memcpy(memory->host<uint8_t>(slot + 116), parameters, 216);
-    const float grow = (std::min)(s.age / 130.0f, 1.0f), run = s.ground ? 0.0f : (std::min)(s.age / 5000.0f, 1.0f);
-    const float width = s.width * (0.55f + 0.45f * grow);
-    const float height = s.height * (0.55f + 0.45f * grow) * (1.0f + 0.22f * run * (2.0f - run));
+    const float width = s.width * grown(s), height = s.height * grown(s) + ranDown(s);
     store32(slot, kLayer);
     store32(slot + 4, kForever);
-    const float down = (height - s.height * (0.55f + 0.45f * grow)) * 0.5f;  // it runs down the wall
     for (const uint32_t position : {16u, 32u}) {  // where it started, where it is drawn
         storeFloat(slot + position, s.at.x);
-        storeFloat(slot + position + 4, s.at.y - down);
+        storeFloat(slot + position + 4, s.at.y - ranDown(s) * 0.5f);
         storeFloat(slot + position + 8, s.at.z);
         storeFloat(slot + position + 12, 1.0f);
     }
-    const float color[4] = {0.10f, 1.0f, 1.0f, s.alpha * grow}, turn = s.turned ? -1.0f : 1.0f;
+    const float color[4] = {0.10f, 1.0f, 1.0f, s.alpha * (std::min)(s.age / 130.0f, 1.0f)}, turn = s.turned ? -1.0f : 1.0f;
     const float size[4] = {width * turn, 0.0f, height * turn, 0.0f};
     for (uint32_t k = 0; k < 3; ++k)
         for (uint32_t i = 0; i < 4; ++i) {
@@ -322,7 +337,7 @@ void applySplatter() {
     }
     for (const GroundNext& g : std::exchange(g_groundNext, {})) {
         const auto start = std::chrono::steady_clock::now();
-        splashGround(g.from, 105, g.direction, kKillDrops, g.again ? 3 : 9, 34, g.again ? 60 : 95, 165, g.body);
+        splashGround(g.from, 105, g.direction, kKillDrops, g.again ? 5 : 15, 36, g.again ? 70 : 110, 165, g.body);
         TZ_TRACE("blood", "[blood] ground: %zu splats now, found in %.2f ms", g_splats.size(),
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     }
@@ -330,9 +345,68 @@ void applySplatter() {
     watch(kHit, g_live[1], who);
 }
 
+void addSplatCenters(std::vector<std::array<float, 3>>& centers) {
+    for (const Splat& s : g_splats) centers.push_back({s.at.x, s.at.y - ranDown(s) * 0.5f, s.at.z});
+}
+
+// The title leaves a whole particle out once its middle is out of the picture (sub_823E0E40, which tests a
+// point against the view kept here: eye, rotation, four slopes, near, far). Small ones never show it; large blood
+// on the ground vanished and came back as the camera turned. For the draws made here the eye steps back.
+constexpr uint32_t kView = 0x8340BE10, kEye = 0x8340BD80, kTarget = 0x8340BD50;
+constexpr float kStepBack = 800.0f;
+class WiderView {
+public:
+    WiderView() : eye_(loadVec(kView)) {
+        const Vec way = loadVec(kTarget) - loadVec(kEye);
+        const float length = std::sqrt(dot(way, way));
+        static const bool off = traceEnabled("narrowview");  // as the title tests them (comparisons)
+        if (length > 0.001f && !off) store(eye_ - way * (kStepBack / length));
+    }
+    ~WiderView() { store(eye_); }
+    WiderView(const WiderView&) = delete;
+    WiderView& operator=(const WiderView&) = delete;
+
+private:
+    static void store(Vec v) { storeFloat(kView, v.x), storeFloat(kView + 4, v.y), storeFloat(kView + 8, v.z); }
+    Vec eye_;
+};
+
+// The parts of the pools under the bodies that the title has just left out for that reason.
+void drawLeftOutPools(uint32_t device) {
+    static std::array<uint8_t, kTypeSize> slots;
+    for (const uint32_t type : {kKill, kLayer}) {
+        const uint32_t first = slotAddress(type, 0);
+        if (const uint32_t count = load32(first + 116); count == 0 || count > kSlotCount) continue;  // not loaded
+        std::array<uint32_t, kSlotCount> out;
+        uint32_t left = 0;
+        for (uint32_t s = 0; s < kSlotCount; ++s) {
+            const uint32_t slot = slotAddress(type, s);
+            if (!load32(slot)) continue;
+            const Vec at = loadVec(slot + 32);
+            const float point[1][4] = {{at.x, at.y, at.z, 1.0f}};
+            if (!callGuest(0x823E0E40, {}, point, 1)) out[left++] = s;
+        }
+        if (!left) continue;
+        std::memcpy(slots.data(), memory->host<uint8_t>(first), kTypeSize);
+        for (uint32_t s = 0; s < kSlotCount; ++s) {
+            if (s < left) std::memcpy(memory->host<uint8_t>(slotAddress(type, s)), slots.data() + out[s] * kSlotSize, kSlotSize);
+            else store32(slotAddress(type, s), 0);
+        }
+        {
+            const WiderView wider;
+            callGuest(0x8241C630, {device, 0});
+            callGuest(0x82389690, {type});
+            callGuest(0x8241C630, {device, 3});
+        }
+        std::memcpy(memory->host<uint8_t>(first), slots.data(), kTypeSize);  // drawing also aged them
+    }
+}
+
 void drawSplatter() {
     const uint32_t who = load32(0x82B58A58), device = load32(0x833A26B8);
-    if (g_splats.empty() || !who || !device) return;
+    if (!who || !device) return;
+    if (host::settings().enhancedBlood) drawLeftOutPools(device);
+    if (g_splats.empty()) return;
     const uint32_t first = slotAddress(kLayer, 0);
     if (const uint32_t count = load32(first + 116); count == 0 || count > kSlotCount) return;  // not loaded
     const Vec player = loadVec(who + 0xD80);
@@ -347,6 +421,7 @@ void drawSplatter() {
     std::memcpy(slots.data(), memory->host<uint8_t>(first), kTypeSize);
     std::memcpy(direction.data(), memory->host<uint8_t>(kDirections + kLayer * 16), 16);
     callGuest(0x8241C630, {device, 0});  // the caller has just chosen the first tile: draw in all of them
+    const WiderView wider;
     while (!left.empty()) {
         const Vec normal = left.front()->normal;
         uint32_t used = 0;

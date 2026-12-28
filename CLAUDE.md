@@ -1139,6 +1139,8 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   because sub_82389690's case for them falls through into the next one (so on the console too).
 - Pools are held at their peak, tied to the nearest dead character (AI list), and cleared when it is gone or the stage ends.
   Room for two new pools is kept free: farther pools are parked in host memory and come back when near.
+- Spray toned down after the user's test (way too much in combat): kLooks' count, life, size against the original's are 1.3, 1.6
+  (131/135: 1.4), 1.0 for a kill and 0.6, 1.0, 0.8 for a hit (137-140).
 - Checked in mission 1 (Windows, on against off): pool still there after 20 s and after nine more kills, 52 of 64 slots at most;
   turning it off fades the pools and restores the values; Restart Mission starts clean. Not checked: other missions, Linux beyond a syntax check.
 
@@ -1159,7 +1161,17 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - A flat effect faces the vector at 0x82BDE4E0 + type * 16 (one per type), turned by atan2(z, y) about x after -atan2(x, y) about
   z. Corners are placed from slot +32, not +16. Types 141-144 are NOT spare: a separate pass (class table 0x82B662F0 = 2,
   sub_8237C238) paints them onto the characters.
-- A kill's splats go with its body, a hit's stay until the stage ends; at most 384, the oldest go first.
+- A kill's splats go with its body, a hit's stay until the stage ends; at most 768, the oldest go first. A kill asks for 15
+  ground rays, then 5 (110 and 70 at most in size), a hit for 4.
+- Projection (gpu/d3d11/blood_decals.*, 2026-12-28): splats and pools lay flat on the collision surface, which is not quite the
+  visible ground, so they floated, and hung over ledges. blood.cpp publishes their centers; xenos_backend drawBlood takes the
+  effect draws (vs 26CD7EF7E3F9015B, ps C148D5EC3D3F6D33) holding one and draws a box per square that reads the scene depth and
+  colors the surface seen there. Left out: what is too far off the plane (14-28 units; 9 above the ground, so
+  feet and bodies stay clean) or faces another way. No shader = the title's flat drawing. TENCHU_TRACE=oldblood = flat.
+- Flicker: the title skips a whole particle once its middle is out of the picture (sub_823E0E40, point against the view at
+  0x8340BE10: eye, rotation +12, slopes +28..+40, near +44, far +48), so large blood popped as the camera turned. WiderView moves
+  that eye 800 units back for our draws, and drawLeftOutPools draws the pool parts the title skipped.
+  TENCHU_TRACE=narrowview = the title's test. A trace name containing "flat" turns on another debug mode.
 - Checked in mission 1 (Windows): plaster, wood, a folding screen, a bamboo fence; doors stay clean; toggle; Restart Mission
   clears; ground splats on tatami, stone and dirt;
   setting a dead guard's life above 0 (stands in for his removal) takes his splats away; 191-193 fps with, 194-195 without. The hit effect was triggered by its request

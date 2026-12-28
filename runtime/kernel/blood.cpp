@@ -9,6 +9,7 @@
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
 #include "host/settings.h"
+#include "gpu/d3d11/blood_decals.h"
 #include "guest/host.h"
 
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <utility>
 #include <vector>
 
 namespace tz::blood {
@@ -49,12 +51,12 @@ struct Look {
                        // they take, and little of it keeps overlapping layers from turning black)
 };
 constexpr Look kLooks[] = {
-    {129, 2.0f, 2.2f, 1.1f, 0.50f, 0.50f}, {130, 2.0f, 2.2f, 1.1f, 0.75f, 0.75f},
-    {131, 2.0f, 1.8f, 1.1f, 0.50f, 0.50f}, {132, 1.0f, 1.0f, 1.25f, 0.40f, 0.37f},
-    {133, 2.0f, 2.2f, 1.1f, 0.30f, 0.30f}, {134, 2.0f, 2.2f, 1.1f, 0.25f, 0.25f},
-    {135, 2.0f, 1.8f, 1.1f, 0.25f, 0.25f}, {136, 1.0f, 1.0f, 1.25f, 0.03f, 0.10f},
-    {137, 2.0f, 2.2f, 1.1f, 0.50f, 0.50f}, {138, 1.5f, 2.2f, 1.1f, 0.40f, 0.40f},
-    {139, 2.0f, 1.8f, 1.1f, 0.50f, 0.50f}, {140, 2.0f, 1.8f, 1.1f, 0.55f, 0.55f},
+    {129, 1.3f, 1.6f, 1.0f, 0.50f, 0.50f}, {130, 1.3f, 1.6f, 1.0f, 0.75f, 0.75f},
+    {131, 1.3f, 1.4f, 1.0f, 0.50f, 0.50f}, {132, 1.0f, 1.0f, 1.25f, 0.40f, 0.37f},
+    {133, 1.3f, 1.6f, 1.0f, 0.30f, 0.30f}, {134, 1.3f, 1.6f, 1.0f, 0.25f, 0.25f},
+    {135, 1.3f, 1.4f, 1.0f, 0.25f, 0.25f}, {136, 1.0f, 1.0f, 1.25f, 0.03f, 0.10f},
+    {137, 0.6f, 1.0f, 0.8f, 0.50f, 0.50f}, {138, 0.6f, 1.0f, 0.8f, 0.40f, 0.40f},
+    {139, 0.6f, 1.0f, 0.8f, 0.50f, 0.50f}, {140, 0.6f, 1.0f, 0.8f, 0.55f, 0.55f},
 };
 // Count, life (least, most) and the lengths that go with it: size, color, texture frame.
 constexpr uint32_t kLifeFields[] = {120, 124, 200, 252, 312};
@@ -297,6 +299,10 @@ void applyFrame() {
     applyLooks(on);
     applyPools(on);
     applySplatter();
+    std::vector<std::array<float, 3>> centers;  // for the renderer, which lays them on what the picture shows
+    for (const Pool& p : g_pools) centers.push_back({p.x, p.y, p.z});
+    addSplatCenters(centers);
+    gpu::BloodDecals::publish(std::move(centers));
 }
 
 }  // namespace tz::blood
