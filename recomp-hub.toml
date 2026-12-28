@@ -856,6 +856,16 @@ choices = [
 ]
 
 [[options.categories.rows]]
+id = "ceiling_no_time_limit"
+label = "Hang from ceilings with no time limit"
+help = "Needs the Ceiling skill. Off: as in the original, your ninja lets go after 10, 30 or 90 seconds (Ceiling 1, 2, 3). Multiplayer always plays as the original."
+default = "on"
+choices = [
+  { id = "on", label = "On", set = { "extras/ceiling_no_time_limit" = "true" } },
+  { id = "off", label = "Off", set = { "extras/ceiling_no_time_limit" = "false" } },
+]
+
+[[options.categories.rows]]
 id = "language"
 label = "Language"
 help = "The game's text."

@@ -191,6 +191,9 @@ file_mods = true
 ; Enemies you knock out stay unconscious until another enemy wakes them. false = as in the
 ; original, they also wake on their own after about three minutes, or when you stand on them.
 enemies_stay_knocked_out = true
+; Hang from ceilings (the Ceiling skill) for as long as you hold on. false = as in the original,
+; your ninja lets go after 10, 30 or 90 seconds (Ceiling 1, 2, 3).
+ceiling_no_time_limit = true
 ; Play as one of the game's own characters (Esc > Extras): EV00 = Rikimaru, EV02, EV01,
 ; TA00-TA12 (mission targets), EN00-EN16 (enemies), NC00-NC05 (villagers), except TA01, TA09
 ; and EN15 (not built on the player's skeleton). Empty = off.
@@ -433,6 +436,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
         } else if (section == "extras") {
             if (key == "play_as") settings.playAs = value;
             else if (key == "enemies_stay_knocked_out") settings.enemiesStayKnockedOut = parseBool(value);
+            else if (key == "ceiling_no_time_limit") settings.ceilingNoTimeLimit = parseBool(value);
         } else if (section == "cheats") {
             settings.cheats[key] = parseBool(value);
         } else if (section == "keyboard") {
@@ -701,6 +705,7 @@ void saveSettings() {
         {"mods", "dump_textures", text(s.dumpTextures)},
         {"mods", "file_mods", text(s.fileMods)},
         {"extras", "enemies_stay_knocked_out", text(s.enemiesStayKnockedOut)},
+        {"extras", "ceiling_no_time_limit", text(s.ceilingNoTimeLimit)},
         {"extras", "play_as", s.playAs},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},

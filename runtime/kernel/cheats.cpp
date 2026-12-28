@@ -238,6 +238,10 @@ void applyFrame() {
         if (life >= 1.0f && life < max) storeFloat(p + 0x118C, max);
     }
     if (enabled(kCurePoison) && load32(p + 0x11D8)) storeFloat(p + 0x11CC, 0.0f);  // duration: the game cures it
+    // Clinging to a ceiling (action 101): the game counts 1/30 s ticks here and lets go at the Ceiling
+    // skill's limit (0x82024210: 10, 30 or 90 s). Every player in a multiplayer game keeps the limit.
+    if (host::settings().ceilingNoTimeLimit && load32(p + 0x1220) == 101 && !net::enabled())
+        storeFloat(p + 0x150C, 0.0f);
     if (const bool run = enabled(kFastRun); run != g_runApplied) {
         const float speed = loadFloat(p + 0x14DC);
         storeFloat(p + 0x14DC, run ? speed * kRunScale : speed / kRunScale);

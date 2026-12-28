@@ -1390,6 +1390,12 @@ bool drawExtras(Settings& st) {
                 "Only another enemy wakes them. Off: as in the original, they also wake on their own after about "
                 "three minutes, or when you stand on them. Multiplayer always plays as the original.");
     ImGui::Spacing();
+    ImGui::TextColored(kGold, "Your ninja");
+    changed |= ImGui::Checkbox("Hang from ceilings with no time limit", &st.ceilingNoTimeLimit);
+    wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                "Needs the Ceiling skill. Off: as in the original, your ninja lets go after 10, 30 or 90 seconds "
+                "(Ceiling 1, 2, 3). Multiplayer always plays as the original.");
+    ImGui::Spacing();
     ImGui::TextColored(kGold, "Play as");
     ImGui::TextWrapped("Replaces your ninja's model with one of the game's own characters. It moves with your "
                        "ninja's animations and keeps your sword.");
@@ -1697,7 +1703,7 @@ void drawMenu() {
         "Mission Select for every mission.",
         "Help for a tough mission. Off in multiplayer.",
         "Texture packs and file mods.",
-        "Knocked-out enemies, and playing as another character.",
+        "Knocked-out enemies, ceilings and playing as another character.",
         "Newer versions of the port.",
         "Version, credits and licences."};
     const float cardX = margin + columnWidth + 36 * u;

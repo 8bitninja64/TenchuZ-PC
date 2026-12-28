@@ -1112,3 +1112,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   naturally dozing guards (action 173) are not knock-outs and are left alone.
 - Options menu words: Atlas::place fills the gaps at row ends; before, the 2048x2048 atlas had run out and some help
   lines were blank. "[options] no room for" in the log names any word that no longer fits.
+
+## Ceiling hanging without a time limit (2026-12-28)
+- [extras] ceiling_no_time_limit, ON by default (the user asked for it; false = the original). Esc > Extras, Options >
+  Recomp Settings > Extras, the launcher's Game page. Off in multiplayer. cheats.cpp applyFrame zeroes the timer each frame
+  while the player's action is 101: no new override.
+- Skill Ceiling 1-3 (level byte player+0x14F7; Wall is +0x14F8). Jump (A), then hold RB with the head at a ceiling: action 101
+  (sub_82355208, entered by sub_8234D8E0). player+0x150C counts 1/30 s ticks up while clinging and recovers off the ceiling
+  (sub_8234D830); table 0x82024210 = {warning rumble, limit} per level: 200/300, 600/900, 2400/2700 = 10, 30, 90 s. The cling
+  to a wall in sub_82363268 shares the timer and keeps its limit.
+- Checked in mission 1 at Ceiling 1 (Windows): on = still hanging after 32 s, moves, drops when RB is let go; off = falls
+  by itself. The test lifted the ninja with poke: that room's ceiling is above a normal jump.

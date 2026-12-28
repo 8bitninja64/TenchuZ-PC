@@ -89,6 +89,7 @@ struct Settings {
     bool dumpTextures = false;    // [mods] write every new game texture to mods/dump/textures
     bool fileMods = true;         // [mods] game files replaced from mods/files/<mod>/ (next start)
     bool enemiesStayKnockedOut = true;  // [extras] enemies_stay_knocked_out (kernel/cheats.cpp)
+    bool ceilingNoTimeLimit = true;     // [extras] ceiling_no_time_limit (kernel/cheats.cpp)
     std::string playAs;           // [extras] play_as: a CHAR.bin character for the player model (kernel/play_as.h)
     // Trainer cheats to start with ([cheats]): the id of kernel/cheats.h -> on.
     std::map<std::string, bool> cheats;

@@ -414,6 +414,9 @@ std::vector<Category> build() {
     extras.items.push_back(toggle("Knocked-Out Enemies Stay Down",
                                   "Only another enemy wakes them.\nOff: they also wake after three minutes.",
                                   &Settings::enemiesStayKnockedOut));
+    extras.items.push_back(toggle("No Ceiling Time Limit",
+                                  "Hang from ceilings as long as you like.\nOff: 10, 30 or 90 seconds, by skill.",
+                                  &Settings::ceilingNoTimeLimit));
     {
         Item playAs;
         playAs.label = "Play As";
