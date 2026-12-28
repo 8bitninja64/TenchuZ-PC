@@ -381,16 +381,6 @@ choices = [
 ]
 
 [[options.categories.rows]]
-id = "enhanced_blood"
-label = "Enhanced blood"
-help = "More and redder blood, longer sprays, and pools of blood that stay as long as the bodies. Off is the original."
-default = "on"
-choices = [
-  { id = "on", label = "On", set = { "graphics/enhanced_blood" = "true" } },
-  { id = "off", label = "Off", set = { "graphics/enhanced_blood" = "false" } },
-]
-
-[[options.categories.rows]]
 id = "character_shadows"
 label = "Character shadows"
 help = "Shadows that characters and objects cast on the ground. Off is faster on integrated graphics (about 15-25%)."
@@ -873,6 +863,16 @@ default = "on"
 choices = [
   { id = "on", label = "On", set = { "extras/ceiling_no_time_limit" = "true" } },
   { id = "off", label = "Off", set = { "extras/ceiling_no_time_limit" = "false" } },
+]
+
+[[options.categories.rows]]
+id = "enhanced_blood"
+label = "Enhanced blood"
+help = "More and redder blood, longer sprays, and pools of blood that stay as long as the bodies. Off is the original."
+default = "on"
+choices = [
+  { id = "on", label = "On", set = { "extras/enhanced_blood" = "true" } },
+  { id = "off", label = "Off", set = { "extras/enhanced_blood" = "false" } },
 ]
 
 [[options.categories.rows]]

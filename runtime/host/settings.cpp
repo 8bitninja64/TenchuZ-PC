@@ -123,9 +123,6 @@ sharpening = 0
 ; At resolution_scale 2 and above, bloom samples the scene averaged to 720p like the
 ; original, instead of sparkling on small highlights.
 stable_bloom = true
-; More and redder blood, longer sprays, and pools of blood that stay as long as the bodies.
-; false: the original's.
-enhanced_blood = true
 ; Shadows that characters and objects cast on the ground. false: faster on integrated
 ; graphics (about 15-25%), no character shadows.
 character_shadows = true
@@ -197,6 +194,9 @@ enemies_stay_knocked_out = true
 ; Hang from ceilings (the Ceiling skill) for as long as you hold on. false = as in the original,
 ; your ninja lets go after 10, 30 or 90 seconds (Ceiling 1, 2, 3).
 ceiling_no_time_limit = true
+; More and redder blood, longer sprays, and pools of blood that stay as long as the bodies.
+; false: the original's.
+enhanced_blood = true
 ; Play as one of the game's own characters (Esc > Extras): EV00 = Rikimaru, EV02, EV01,
 ; TA00-TA12 (mission targets), EN00-EN16 (enemies), NC00-NC05 (villagers), except TA01, TA09
 ; and EN15 (not built on the player's skeleton). Empty = off.
@@ -388,7 +388,6 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "indirect_light") settings.indirectLight = parseBool(value);
             else if (key == "sharpening") settings.sharpening = std::clamp(std::stoi(value), 0, 100);
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
-            else if (key == "enhanced_blood") settings.enhancedBlood = parseBool(value);
             else if (key == "character_shadows") settings.characterShadows = parseBool(value);
             else if (key == "depth_of_field") settings.depthOfField = parseBool(value);
             else if (key == "msaa") {
@@ -441,6 +440,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             if (key == "play_as") settings.playAs = value;
             else if (key == "enemies_stay_knocked_out") settings.enemiesStayKnockedOut = parseBool(value);
             else if (key == "ceiling_no_time_limit") settings.ceilingNoTimeLimit = parseBool(value);
+            else if (key == "enhanced_blood") settings.enhancedBlood = parseBool(value);
         } else if (section == "cheats") {
             settings.cheats[key] = parseBool(value);
         } else if (section == "keyboard") {
@@ -684,7 +684,6 @@ void saveSettings() {
         {"graphics", "indirect_light", text(s.indirectLight)},
         {"graphics", "sharpening", std::to_string(s.sharpening)},
         {"graphics", "stable_bloom", text(s.stableBloom)},
-        {"graphics", "enhanced_blood", text(s.enhancedBlood)},
         {"graphics", "character_shadows", text(s.characterShadows)},
         {"graphics", "depth_of_field", text(s.depthOfField)},
         {"graphics", "msaa", std::to_string(s.msaa)},
@@ -711,6 +710,7 @@ void saveSettings() {
         {"mods", "file_mods", text(s.fileMods)},
         {"extras", "enemies_stay_knocked_out", text(s.enemiesStayKnockedOut)},
         {"extras", "ceiling_no_time_limit", text(s.ceilingNoTimeLimit)},
+        {"extras", "enhanced_blood", text(s.enhancedBlood)},
         {"extras", "play_as", s.playAs},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},

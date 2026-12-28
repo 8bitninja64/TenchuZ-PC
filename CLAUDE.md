@@ -1125,8 +1125,8 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   by itself. The test lifted the ninja with poke: that room's ceiling is above a normal jump.
 
 ## Enhanced blood (2026-12-28)
-- [graphics] enhanced_blood, ON by default (the user asked for it; false = the original). Esc > Graphics, Options >
-  Recomp Settings > Graphics, the launcher. kernel/blood.cpp runs between frames (null_gpu.cpp VdSwap); no new override.
+- [extras] enhanced_blood, ON by default (the user asked for it; false = the original). Esc > Extras, Options >
+  Recomp Settings > Extras, the launcher's Game page. kernel/blood.cpp runs between frames (null_gpu.cpp VdSwap); no new override.
 - Effects: DATA/EFFECT/PARTICLE.EFP = 48-byte header + 240 records of 304 bytes; names at 0x82A17DA8 (240 pointers, "Blood
   S1"...). In memory: array 0x82BDF820, 240 types x 64 slots x 528 bytes. Slot: +0 type (0 = free), +16 position,
   +116..+332 the type's parameters (count, least and most life +120/+124, sizes +204.., colors +256 and +272), tracks (value,

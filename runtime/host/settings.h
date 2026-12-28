@@ -42,7 +42,7 @@ struct Settings {
     int sharpening = 0;           // contrast-adaptive sharpening, percent (0 = off)
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
     bool stableBloom = true;      // bloom from the 720p footprint at resolution scales above 1
-    bool enhancedBlood = true;    // [graphics] enhanced_blood (kernel/blood.cpp)
+    bool enhancedBlood = true;    // [extras] enhanced_blood (kernel/blood.cpp)
     bool characterShadows = true; // the game's shadow maps (characters and objects on the ground)
     bool depthOfField = false;    // the game's depth of field (distant scenery slightly blurred); off: sharpest
     // Color & lighting ([color]): graded at presentation, on the 3D scene only (not the HUD)

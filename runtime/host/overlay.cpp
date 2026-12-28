@@ -576,8 +576,6 @@ bool drawGraphics(Settings& st) {
     changed |= ImGui::SliderInt("Sharpening", &st.sharpening, 0, 100, st.sharpening ? "%d%%" : "Off");
     changed |= ImGui::Checkbox("Stable bloom", &st.stableBloom);
     ImGui::TextDisabled("Above 720p internal resolution: bloom from the original footprint, no sparkle.");
-    changed |= ImGui::Checkbox("Enhanced blood", &st.enhancedBlood);
-    ImGui::TextDisabled("More and redder blood; pools stay as long as the bodies. Off is the original.");
     changed |= ImGui::Checkbox("Character shadows", &st.characterShadows);
     ImGui::TextDisabled("Off is faster on integrated graphics.");
     changed |= ImGui::Checkbox("Depth of field", &st.depthOfField);
@@ -1398,6 +1396,11 @@ bool drawExtras(Settings& st) {
                 "Needs the Ceiling skill. Off: as in the original, your ninja lets go after 10, 30 or 90 seconds "
                 "(Ceiling 1, 2, 3). Multiplayer always plays as the original.");
     ImGui::Spacing();
+    ImGui::TextColored(kGold, "Blood");
+    changed |= ImGui::Checkbox("Enhanced blood", &st.enhancedBlood);
+    wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                "More and redder blood, and pools that stay as long as the bodies. Off: the original.");
+    ImGui::Spacing();
     ImGui::TextColored(kGold, "Play as");
     ImGui::TextWrapped("Replaces your ninja's model with one of the game's own characters. It moves with your "
                        "ninja's animations and keeps your sword.");
@@ -1705,7 +1708,7 @@ void drawMenu() {
         "Mission Select for every mission.",
         "Help for a tough mission. Off in multiplayer.",
         "Texture packs and file mods.",
-        "Knocked-out enemies, ceilings and playing as another character.",
+        "Knocked-out enemies, ceilings, blood and playing as another character.",
         "Newer versions of the port.",
         "Version, credits and licences."};
     const float cardX = margin + columnWidth + 36 * u;
