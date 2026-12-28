@@ -1488,7 +1488,7 @@ struct XenosBackend::Impl {
             const uint32_t color = gpuSwap(raw[0][4], endian);
             for (int i = 0; i < 4; ++i) quad.color[i] = float((color >> (i == 3 ? 24 : 16 - i * 8)) & 0xFF) / 255.0f;
             if (quad.corner[0][0] == quad.corner[2][0] && quad.corner[0][2] == quad.corner[2][2]) continue;  // unused
-            blood = blood || BloodDecals::published(quad);
+            blood |= BloodDecals::published(quad);
             quads.push_back(quad);
         }
         if (!blood) return false;

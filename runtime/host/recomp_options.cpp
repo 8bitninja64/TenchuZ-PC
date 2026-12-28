@@ -421,6 +421,8 @@ std::vector<Category> build() {
                                   &Settings::enhancedBlood));
     extras.items.push_back(toggle("Blood Splatter", "Hits and kills leave splatters of blood\non walls and on the ground.",
                                   &Settings::bloodSplatter));
+    extras.items.push_back(toggle("Bloody Footprints", "Walk through blood and leave footprints\nfor a short while.",
+                                  &Settings::bloodyFootprints));
     {
         Item playAs;
         playAs.label = "Play As";

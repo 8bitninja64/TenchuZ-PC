@@ -299,10 +299,10 @@ void applyFrame() {
     applyLooks(on);
     applyPools(on);
     applySplatter();
-    std::vector<std::array<float, 3>> centers;  // for the renderer, which lays them on what the picture shows
-    for (const Pool& p : g_pools) centers.push_back({p.x, p.y, p.z});
-    addSplatCenters(centers);
-    gpu::BloodDecals::publish(std::move(centers));
+    std::vector<gpu::BloodPlace> places;  // for the renderer, which lays them on what the picture shows
+    for (const Pool& p : g_pools) places.push_back({{p.x, p.y, p.z}});
+    addSplatCenters(places);
+    gpu::BloodDecals::publish(std::move(places));
 }
 
 }  // namespace tz::blood

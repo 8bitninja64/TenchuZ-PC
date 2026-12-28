@@ -1403,6 +1403,9 @@ bool drawExtras(Settings& st) {
     changed |= ImGui::Checkbox("Blood splatter", &st.bloodSplatter);
     wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
                 "Hits and kills leave splatters on walls and on the ground. Off: the original, which has none.");
+    changed |= ImGui::Checkbox("Bloody footprints", &st.bloodyFootprints);
+    wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                "Your ninja leaves footprints for some steps after walking through blood. They fade within 20 seconds.");
     ImGui::Spacing();
     ImGui::TextColored(kGold, "Play as");
     ImGui::TextWrapped("Replaces your ninja's model with one of the game's own characters. It moves with your "

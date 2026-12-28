@@ -65,6 +65,8 @@ struct Splat {
     uint32_t body = 0;   // the dead character it belongs to; 0: stays until the stage ends
     float age = 0;       // ms; below 0 the blood is still flying
     bool ground = false, turned = false;  // turned: the picture half a turn round
+    float foot = 0;      // a footprint: 1 right, -1 left (the renderer draws its shape)
+    Vec heading;         // of a footprint: where the toes point
 };
 std::vector<Splat> g_splats;
 std::array<bool, kSlotCount> g_live[2];  // the slots of kKill and kHit that were in use in the last frame
@@ -75,12 +77,15 @@ struct Wall {
     Vec at, normal;
     bool fixed = false;  // part of the stage, not a door or another thing that moves
 };
+// Kinds of surface (result + 112) a ray passes through: ones characters walk through and nobody sees, such as
+// a sheet 15 units over the floor of mission 1's kitchen.
+constexpr uint32_t kUnseen = 4;
 bool castRay(Vec from, Vec to, Wall& wall) {
     // Room for the result in the part of the stack callGuest leaves free.
     const uint32_t result = (currentContext().r1.u32 - 0x1E0) & ~15u;
     std::memset(memory->host<uint8_t>(result), 0, 0x120);
     const float vectors[2][4] = {{from.x, from.y, from.z, 1.0f}, {to.x, to.y, to.z, 1.0f}};
-    if (!(callGuest(0x823DC650, {result, 0, 1, 0}, vectors, 2) & 0xFF)) return false;
+    if (!(callGuest(0x823DC650, {result, 0, 1, kUnseen}, vectors, 2) & 0xFF)) return false;
     wall.at = loadVec(result);
     wall.normal = loadVec(result + 96);
     wall.fixed = load32(result + 36) < 0x10000000;  // a triangle of the stage; things that move have a high bit
@@ -263,9 +268,102 @@ void watch(uint32_t type, std::array<bool, kSlotCount>& live, uint32_t who) {
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
+// ---- Footprints -----------------------------------------------------------------------------
+
+// The player's feet get bloody where they stand in a pool or a splat, and leave prints for some steps.
+constexpr uint32_t kAnkles[2] = {5, 2};  // bones: left, right
+constexpr float kPrintSquare = 32.0f, kAnkleToMiddle = 8.0f, kPrintsPerFoot = 7.0f, kDryAfter = 25000.0f;
+constexpr float kPrintFades = 12000.0f, kPrintGone = 20000.0f;  // ms
+struct Foot {
+    Vec last, stood, heading, print;  // print: where the last one is
+    float rest = 0, wet = 0;
+    bool known = false, standing = false;
+};
+std::array<Foot, 2> g_feet;
+std::vector<Splat> g_prints;
+float g_sinceFeet = 0;
+
+float fade(const Splat& s) {
+    return s.foot ? std::clamp((kPrintGone - s.age) / (kPrintGone - kPrintFades), 0.0f, 1.0f) : (std::min)(s.age / 130.0f, 1.0f);
+}
+bool inBlood(Vec at) {
+    auto within = [&](Vec middle, float radius) {
+        const Vec way = middle - at;
+        return std::fabs(way.y) < 15.0f && way.x * way.x + way.z * way.z < radius * radius;
+    };
+    for (const Splat& s : g_splats)
+        if (s.ground && s.age > 0.0f && within(s.at, 0.32f * (std::min)(s.width, s.height))) return true;
+    for (uint32_t s = 0; s < kSlotCount; ++s)
+        if (const uint32_t slot = slotAddress(kKill, s); load32(slot) == kKill && loadFloat(slot + 332 + 12) > 0.15f &&
+                                                         within(loadVec(slot + 32), 0.32f * std::fabs(loadFloat(slot + 400))))
+            return true;
+    return false;
+}
+// A bone's place and the way its -z axis points: virtual function 45 of a character, (result, this, bone).
+Vec bone(uint32_t who, uint32_t index, Vec& heading) {
+    const uint32_t matrix = (currentContext().r1.u32 - 0x1E0) & ~15u;
+    std::memset(memory->host<uint8_t>(matrix), 0, 64);
+    callGuest(load32(load32(who) + 180), {matrix, who, index});
+    heading = loadVec(matrix + 32) * -1.0f, heading.y = 0;
+    return loadVec(matrix + 48);
+}
+void leavePrint(Foot& foot, float side) {
+    const Vec moved = foot.stood - foot.print;
+    const float length = std::sqrt(dot(foot.heading, foot.heading));
+    if (dot(moved, moved) < 20.0f * 20.0f || length < 0.3f) return;
+    Wall ground;
+    if (!castRay(foot.stood + Vec{0, 10, 0}, foot.stood - Vec{0, 26, 0}, ground) || !ground.fixed || !isGround(ground.normal)) return;
+    if (inBlood(ground.at)) {
+        foot.wet = 1.0f;
+        return;
+    }
+    Splat print;
+    print.foot = side, print.heading = foot.heading * (1.0f / length);
+    print.normal = ground.normal, print.at = ground.at + ground.normal * kOffWall + print.heading * kAnkleToMiddle;
+    print.at.y -= dot(print.heading, ground.normal) * kAnkleToMiddle / ground.normal.y;  // along the slope
+    print.width = print.height = kPrintSquare, print.alpha = 0.85f * foot.wet, print.ground = true;
+    print.age = 1.0f;
+    g_prints.push_back(print);
+    foot.print = foot.stood, foot.wet -= 1.0f / kPrintsPerFoot;
+    TZ_TRACE("blood", "[blood] %s footprint at %.0f %.0f %.0f, blood left %.2f", side > 0 ? "right" : "left", print.at.x,
+             print.at.y, print.at.z, foot.wet);
+}
+void walk(uint32_t who, float ms) {
+    for (Splat& s : g_prints) s.age += ms;
+    std::erase_if(g_prints, [](const Splat& s) { return s.age >= kPrintGone; });
+    // Speeds need a little time between two looks: at a high frame rate, not every frame.
+    if ((g_sinceFeet += ms) < 15.0f) return;
+    const float seconds = std::exchange(g_sinceFeet, 0.0f) / 1000.0f;
+    for (int i = 0; i < 2; ++i) {
+        Foot& foot = g_feet[i];
+        Vec heading;
+        const Vec at = bone(who, kAnkles[i], heading), step = at - foot.last;
+        const float speed = std::sqrt(dot(step, step)) / seconds;
+        // The best moment for a print: still, and with the heel down.
+        const float rest = speed + 10.0f * (at.y - loadFloat(who + 0xD84));
+        foot.last = at;
+        foot.wet = (std::max)(foot.wet - seconds * 1000.0f / kDryAfter, 0.0f);
+        if (!std::exchange(foot.known, true)) continue;
+        // On the ground a foot is all but still; swinging forward it does 400 to 1700 units a second. The
+        // print shows once the foot has left the place.
+        if (foot.standing) {
+            const Vec away = at - foot.stood;
+            if (rest < foot.rest) foot.rest = rest, foot.stood = at, foot.heading = heading;
+            else if (dot(away, away) > 10.0f * 10.0f) {
+                foot.standing = false;
+                if (foot.wet > 0.05f) leavePrint(foot, i ? 1.0f : -1.0f);
+            }
+        } else if (speed < 140.0f) {
+            foot.standing = true, foot.rest = rest, foot.stood = at, foot.heading = heading;
+        }
+        // The ankle is 9 units above the sole. Running, a foot rarely lands in the blood itself: low over it will do.
+        if (at.y - loadFloat(who + 0xD84) < 20.0f && foot.wet < 0.95f && inBlood(at - Vec{0, 9, 0})) foot.wet = 1.0f;
+    }
+}
+
 // ---- Drawing --------------------------------------------------------------------------------
 
-float grown(const Splat& s) { return 0.55f + 0.45f * (std::min)((std::max)(s.age, 0.0f) / 130.0f, 1.0f); }
+float grown(const Splat& s) { return s.foot ? 1.0f : 0.55f + 0.45f * (std::min)((std::max)(s.age, 0.0f) / 130.0f, 1.0f); }
 // Blood on a wall runs down it for a while: how much longer the splat has become.
 float ranDown(const Splat& s) {
     const float run = s.ground ? 0.0f : (std::min)((std::max)(s.age, 0.0f) / 5000.0f, 1.0f);
@@ -284,7 +382,7 @@ void writeSlot(uint32_t slot, const uint8_t* parameters, const Splat& s) {
         storeFloat(slot + position + 8, s.at.z);
         storeFloat(slot + position + 12, 1.0f);
     }
-    const float color[4] = {0.10f, 1.0f, 1.0f, s.alpha * (std::min)(s.age / 130.0f, 1.0f)}, turn = s.turned ? -1.0f : 1.0f;
+    const float color[4] = {0.10f, 1.0f, 1.0f, s.alpha * fade(s)}, turn = s.turned ? -1.0f : 1.0f;
     const float size[4] = {width * turn, 0.0f, height * turn, 0.0f};
     for (uint32_t k = 0; k < 3; ++k)
         for (uint32_t i = 0; i < 4; ++i) {
@@ -321,6 +419,8 @@ void storeDirection(Vec n) {
 void applySplatter() {
     const uint32_t who = load32(0x82B58A58);
     if (!who || !host::settings().bloodSplatter) g_splats.clear(), g_groundNext.clear();
+    const bool prints = who && load32(0x82B58E6C) && host::settings().bloodyFootprints;
+    if (!prints) g_prints.clear(), g_feet = {};
     if (!who) {
         for (auto& live : g_live) live.fill(false);
         return;
@@ -343,10 +443,12 @@ void applySplatter() {
     }
     watch(kKill, g_live[0], who);
     watch(kHit, g_live[1], who);
+    if (prints) walk(who, ms);
 }
 
-void addSplatCenters(std::vector<std::array<float, 3>>& centers) {
-    for (const Splat& s : g_splats) centers.push_back({s.at.x, s.at.y - ranDown(s) * 0.5f, s.at.z});
+void addSplatCenters(std::vector<gpu::BloodPlace>& places) {
+    for (const Splat& s : g_splats) places.push_back({{s.at.x, s.at.y - ranDown(s) * 0.5f, s.at.z}});
+    for (const Splat& s : g_prints) places.push_back({{s.at.x, s.at.y, s.at.z}, {s.heading.x, s.heading.z, s.foot}});
 }
 
 // The title leaves a whole particle out once its middle is out of the picture (sub_823E0E40, which tests a
@@ -406,14 +508,15 @@ void drawSplatter() {
     const uint32_t who = load32(0x82B58A58), device = load32(0x833A26B8);
     if (!who || !device) return;
     if (host::settings().enhancedBlood) drawLeftOutPools(device);
-    if (g_splats.empty()) return;
+    if (g_splats.empty() && g_prints.empty()) return;
     const uint32_t first = slotAddress(kLayer, 0);
     if (const uint32_t count = load32(first + 116); count == 0 || count > kSlotCount) return;  // not loaded
     const Vec player = loadVec(who + 0xD80);
     std::vector<const Splat*> left;
-    for (const Splat& s : g_splats)
-        if (const Vec way = s.at - player; s.age > 0.0f && dot(way, way) < kSeen * kSeen) left.push_back(&s);
-    TZ_TRACE("blooddraw", "[blood] %zu of %zu splats drawn", left.size(), g_splats.size());
+    for (const auto* list : {&g_splats, &g_prints})
+        for (const Splat& s : *list)
+            if (const Vec way = s.at - player; s.age > 0.0f && dot(way, way) < kSeen * kSeen) left.push_back(&s);
+    TZ_TRACE("blooddraw", "[blood] %zu of %zu splats drawn", left.size(), g_splats.size() + g_prints.size());
     if (left.empty()) return;
 
     static std::array<uint8_t, kTypeSize> slots;

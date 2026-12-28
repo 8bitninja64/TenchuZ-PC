@@ -5,8 +5,9 @@
 // the renderer draws a flat box around each one instead: every pixel in it looks up the scene's depth,
 // finds the point that is visible there, and takes the blood from that point's place in the square.
 // Points too far off the square's plane, or on surfaces turned away from it, get none.
+#include "gpu/blood_place.h"
+
 #include <d3d11.h>
-#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -18,10 +19,12 @@ public:
         float corner[4][3];
         float color[4];
         float uv[4][2];
+        float foot[3];  // as in Place
     };
-    // Any thread: the centers of this frame's pools and splats (replaces the last list).
-    static void publish(std::vector<std::array<float, 3>> centers);
-    static bool published(const Quad& quad);
+    using Place = BloodPlace;
+    // Any thread: this frame's pools, splats and footprints (replaces the last list).
+    static void publish(std::vector<Place> places);
+    static bool published(Quad& quad);  // fills in quad.foot
 
     void initialize(ID3D11Device* device, ID3D11DeviceContext* context);
     // The caller has bound the color targets (no depth), the viewport, the scissor and the blend state,

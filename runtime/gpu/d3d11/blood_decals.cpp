@@ -20,6 +20,7 @@ struct Decal {
     float normal[4];     // w: how far from the plane a surface may be
     float color[4];
     float uv[4];         // at corner 0, and the way to the opposite corner
+    float foot[4];       // BloodDecals::Place::foot
 };
 struct Constants {
     float toClip[4][4];    // rows
@@ -31,7 +32,7 @@ struct Constants {
 };
 
 const char* kShader = R"(
-struct Decal { float4 origin, side, up, normal, color, uv; };
+struct Decal { float4 origin, side, up, normal, color, uv, foot; };
 cbuffer Blood : register(b0) {
     float4 toClip[4], fromClip[4];
     float4 target;
@@ -73,6 +74,24 @@ float3 Place(int2 at) {  // the point of the scene seen in a pixel
 }
 float3 Shorter(float3 a, float3 b) { return dot(a, a) < dot(b, b) ? a : b; }
 
+float Hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float Noise(float2 p) {
+    float2 cell = floor(p), f = p - cell;
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(Hash(cell), Hash(cell + float2(1, 0)), f.x), lerp(Hash(cell + float2(0, 1)), Hash(cell + 1.0), f.x), f.y);
+}
+// The sole of a split-toed tabi, 26 units long. x: to the outer side of the foot, y: to the toes.
+float Sole(float2 p, float soft) {
+    static const float4 kParts[5] = {float4(0.0, -8.4, 4.1, 4.6), float4(0.9, -2.0, 3.4, 6.8), float4(0.2, 4.0, 5.3, 4.8),
+                                     float4(-2.8, 10.0, 2.2, 3.1), float4(2.0, 9.3, 3.0, 2.9)};
+    float covered = 0.0;
+    [unroll] for (int i = 0; i < 5; ++i) {
+        float reach = length((p - kParts[i].xy) / kParts[i].zw);
+        covered = max(covered, 1.0 - smoothstep(0.85 - soft, 1.1 + soft, reach));
+    }
+    return covered;
+}
+
 float4 ps(Varying input) : SV_Target {
     Decal d = decals[input.decal];
     int2 pixel = int2(input.position.xy);
@@ -89,6 +108,16 @@ float4 ps(Varying input) : SV_Target {
     float towards = abs(dot(facing, d.normal.xyz)) / max(length(facing), 1e-9);
     float shown = smoothstep(0.45, 0.65, towards) * (1.0 - smoothstep(0.7, 1.0, off));
     if (shown <= 0.0) discard;
+    if (d.foot.z != 0.0) {
+        float2 at = (from - 0.5 * (d.side.xyz + d.up.xyz)).xz, toes = d.foot.xy;
+        float2 sole = float2(dot(at, float2(toes.y, -toes.x)) * d.foot.z, dot(at, toes));
+        float print = Sole(sole, min(max(length(across), length(down)) * 0.15, 0.6));
+        // Patchy, and more so with little blood left. Every print has patches of its own.
+        float patches = 0.65 * Noise(sole * 0.55 + d.foot.w) + 0.35 * Noise(sole * 1.7 + d.foot.w);
+        print *= smoothstep(-0.05, 0.3, patches - lerp(0.42, 0.12, saturate(d.color.a)));
+        if (print <= 0.0) discard;
+        return float4(d.color.rgb, d.color.a * print * shown);
+    }
     float width, height;
     picture.GetDimensions(width, height);
     float2 texels = abs(d.uv.zw) * pictureScale * float2(width, height);
@@ -109,7 +138,7 @@ float4 ps(Varying input) : SV_Target {
 )";
 
 std::mutex g_mutex;
-std::vector<std::array<float, 3>> g_centers;
+std::vector<BloodDecals::Place> g_places;
 
 void subtract(const float (&a)[3], const float (&b)[3], float* out) {
     for (int i = 0; i < 3; ++i) out[i] = a[i] - b[i];
@@ -143,18 +172,22 @@ bool invert(const double (&m)[4][4], float (&out)[4][4]) {
 
 }  // namespace
 
-void BloodDecals::publish(std::vector<std::array<float, 3>> centers) {
+void BloodDecals::publish(std::vector<Place> places) {
     std::lock_guard lock(g_mutex);
-    g_centers.swap(centers);
+    g_places.swap(places);
 }
 
-bool BloodDecals::published(const Quad& quad) {
+bool BloodDecals::published(Quad& quad) {
     float center[3];
     for (int i = 0; i < 3; ++i) center[i] = (quad.corner[0][i] + quad.corner[2][i]) * 0.5f;
     std::lock_guard lock(g_mutex);
-    return std::any_of(g_centers.begin(), g_centers.end(), [&](const std::array<float, 3>& c) {
-        return std::fabs(c[0] - center[0]) < 1.0f && std::fabs(c[1] - center[1]) < 1.0f && std::fabs(c[2] - center[2]) < 1.0f;
+    const auto place = std::find_if(g_places.begin(), g_places.end(), [&](const Place& p) {
+        return std::fabs(p.center[0] - center[0]) < 1.0f && std::fabs(p.center[1] - center[1]) < 1.0f &&
+               std::fabs(p.center[2] - center[2]) < 1.0f;
     });
+    if (place == g_places.end()) return false;
+    std::memcpy(quad.foot, place->foot, sizeof(quad.foot));
+    return true;
 }
 
 void BloodDecals::initialize(ID3D11Device* device, ID3D11DeviceContext* context) {
@@ -240,6 +273,8 @@ bool BloodDecals::draw(const std::vector<Quad>& quads, const float (&toClip)[4][
         std::memcpy(d.color, q.color, sizeof(d.color));
         d.uv[0] = q.uv[0][0], d.uv[1] = q.uv[0][1];
         d.uv[2] = q.uv[2][0] - q.uv[0][0], d.uv[3] = q.uv[2][1] - q.uv[0][1];
+        std::memcpy(d.foot, q.foot, sizeof(q.foot));
+        d.foot[3] = std::fmod(std::fabs(q.corner[0][0] * 0.37f + q.corner[0][2] * 0.71f), 97.0f);
         ++used;
     }
     if (!used) return true;

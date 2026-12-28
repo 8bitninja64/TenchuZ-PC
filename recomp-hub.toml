@@ -886,6 +886,16 @@ choices = [
 ]
 
 [[options.categories.rows]]
+id = "bloody_footprints"
+label = "Bloody footprints"
+help = "Your ninja leaves footprints for some steps after walking through blood. They fade within 20 seconds. Off is the original, which has none."
+default = "on"
+choices = [
+  { id = "on", label = "On", set = { "extras/bloody_footprints" = "true" } },
+  { id = "off", label = "Off", set = { "extras/bloody_footprints" = "false" } },
+]
+
+[[options.categories.rows]]
 id = "language"
 label = "Language"
 help = "The game's text."

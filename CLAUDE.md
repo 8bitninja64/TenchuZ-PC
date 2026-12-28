@@ -1176,3 +1176,19 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   clears; ground splats on tatami, stone and dirt;
   setting a dead guard's life above 0 (stands in for his removal) takes his splats away; 191-193 fps with, 194-195 without. The hit effect was triggered by its request
   flag, not by an open sword fight. Not checked: a body really being removed, other missions, slanted walls or ground, water, ultrawide, Linux beyond a syntax check.
+
+## Bloody footprints (2026-12-28)
+- [extras] bloody_footprints, ON by default (the user asked for the feature; false = the original, none). Under Blood splatter in
+  the three menus, works without it (pools). kernel/blood_splatter.cpp walk(): the player only.
+- Bones: virtual function 45 of a character (vtable +180): (r3 result matrix, r4 this, r5 bone), rows of 16 bytes, place at +48.
+  Ankles: 5 left, 2 right, 9 units above the sole; toes point along the matrix's -z. A planted foot does under 140 units a
+  second, a swinging one 400-1700. Right of a heading (x, z) is (z, -x).
+- A foot low over a pool (type 132 slots) or a ground splat gets bloody, leaves about 7 prints, each fainter, and dries in 25 s; a
+  print shows when the foot leaves the place, and fades between 12 and 20 s. The shape is a formula in blood_decals.cpp
+  (Sole), handed over by gpu/blood_place.h; with the flat fallback a print is a small splat.
+- Ray test: surfaces of kind 4 (result +112) are unseen and walked through (a sheet 15 units over mission 1's kitchen floor). r6
+  is the mask of kinds to skip; castRay passes 4 now. Before, splats landed on that sheet: floating, and not drawn at all
+  once they were projected.
+- Never include d3d11.h in kernel headers: rpcndr.h defines `small`.
+- Checked in mission 1 (Windows): walking at 30 fps, running at 120, tatami and stone, on/off, blood splatter off, both in-game
+  menus, same fps. Not checked: slopes, stairs, crouching, water (blood is not washed off), other missions, Linux beyond a syntax check.
