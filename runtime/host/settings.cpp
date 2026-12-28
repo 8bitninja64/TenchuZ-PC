@@ -103,8 +103,10 @@ hdr_highlights = 100
 ; An internal resolution above the window size is always averaged down (no shimmer).
 upscale_filter = bicubic
 ; The brightness curve the game sets for the console's video output (dark areas a little
-; brighter, as on a TV with a console). false: the picture without it, as before v0.5.4.
-console_gamma = true
+; brighter, as on a TV with a console, but black turns grey on a PC display). Off by default.
+console_gamma = false
+; Internal: v0.6.0 had console_gamma on by default; it is turned off once, then your choice is kept.
+console_gamma_revision = 1
 
 [graphics]
 ; Ambient occlusion: soft shadows in corners, under eaves and around objects standing on
@@ -369,6 +371,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "hdr_highlights") settings.hdrHighlights = std::clamp(std::stoi(value), 0, 200);
             else if (key == "upscale_filter") settings.upscaleBicubic = value != "bilinear";
             else if (key == "console_gamma") settings.consoleGamma = parseBool(value);
+            else if (key == "console_gamma_revision") settings.consoleGammaRevision = std::stoi(value);
         } else if (section == "graphics") {
             if (key == "ambient_occlusion") settings.ambientOcclusion = parseBool(value);
             else if (key == "ao_strength") settings.aoStrength = std::clamp(std::stoi(value), 0, 200);
@@ -471,12 +474,20 @@ Settings& instance() {
         const auto path = settingsPath();
         if (std::ifstream file{path}) {
             result.revision = 0;  // a file without settings_revision predates revision 1
+            result.consoleGammaRevision = 0;
             parse(result, file);
             // Revision 2 (v0.4.3): depth of field off by default, for the sharpest picture. Files
             // written by earlier versions all said true (the old default), so turn it off once.
             if (result.revision < 2) {
                 result.depthOfField = false;
                 result.revision = 2;
+                migrated = true;
+            }
+            // v0.6.0 had the console's brightness curve on by default: black looked grey on PC displays.
+            // Its own marker, because the launcher's graphics presets write settings_revision.
+            if (result.consoleGammaRevision < 1) {
+                result.consoleGamma = false;
+                result.consoleGammaRevision = 1;
                 migrated = true;
             }
         } else {
@@ -654,6 +665,7 @@ void saveSettings() {
         {"display", "hdr_highlights", std::to_string(s.hdrHighlights)},
         {"display", "upscale_filter", s.upscaleBicubic ? "bicubic" : "bilinear"},
         {"display", "console_gamma", text(s.consoleGamma)},
+        {"display", "console_gamma_revision", std::to_string(s.consoleGammaRevision)},
         {"graphics", "ambient_occlusion", text(s.ambientOcclusion)},
         {"graphics", "ao_strength", std::to_string(s.aoStrength)},
         {"graphics", "ao_radius", std::to_string(s.aoRadius)},

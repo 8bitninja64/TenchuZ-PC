@@ -314,14 +314,16 @@ choices = [
   { id = "bilinear", label = "Bilinear", set = { "display/upscale_filter" = "bilinear" } },
 ]
 
+# The game turns console gamma off once in a TenchuZ.ini without console_gamma_revision = 1 (v0.6.0
+# had it on by default), so both choices write the marker too.
 [[options.categories.rows]]
 id = "console_gamma"
 label = "Console gamma"
-help = "The brightness curve the game sets for the console's video output: dark areas a little brighter, as on a TV."
-default = "on"
+help = "The brightness curve the game sets for the console's video output: brighter dark areas, as on a TV, but black turns grey."
+default = "off"
 choices = [
-  { id = "on", label = "On (original)", set = { "display/console_gamma" = "true" } },
-  { id = "off", label = "Off", set = { "display/console_gamma" = "false" } },
+  { id = "off", label = "Off", set = { "display/console_gamma" = "false", "display/console_gamma_revision" = "1" } },
+  { id = "on", label = "On", set = { "display/console_gamma" = "true", "display/console_gamma_revision" = "1" } },
 ]
 
 [[options.categories]]

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 F1_ONLY = {
     "game/disc": "picked at start (file chooser or the launcher)",
     "game/settings_revision": "internal: default changes of older files",
+    "display/console_gamma_revision": "internal: console gamma turned off once after v0.6.0",
     "display/window_width": "the window's size: dragged, not chosen",
     "display/window_height": "the window's size: dragged, not chosen",
     "color/haze_color": "a color picker",

@@ -1029,7 +1029,7 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - null_gpu.cpp writeDisplayRamp captures it (both registers are excluded from the bulk register runs);
   gpu/display_ramp.h hands it to the renderer, which uploads a 256x1 R16G16B16A16 texture when the generation
   changes and applies it last in the present blit (kBlitShader Display(): psScaled/psMasked/psGraded), so HDR,
-  grading and screenshots see it. [display] console_gamma = true (F1 > Display, Options > Recomp Settings >
+  grading and screenshots see it. [display] console_gamma, OFF by default since 2026-12-28 (user: black looked grey; v0.6.0 had it on, instance() turns it off once, marker console_gamma_revision = 1) (F1 > Display, Options > Recomp Settings >
   Display); false gives the old picture (mission 1 mean 39.2 -> 60.1 with it, darkest 1% 11 -> 34).
   TENCHU_TRACE=dclut logs every display register write.
 
