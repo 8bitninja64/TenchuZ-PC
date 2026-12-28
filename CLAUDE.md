@@ -1094,6 +1094,9 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   package.ps1 -RecompHub / package_linux.sh RECOMP_HUB_DIR and fails without it. The game's AppImage leaves it out
   (make_appimage.sh). Since 0.3.0 the launcher's updates also replace launcher(.exe) and
   recomp-hub.toml; players on v0.6.0 (0.2.0) get both only from the in-game updater or by unpacking a release by hand.
+- The launcher refuses a recomp-hub.toml with more than 64 rows in all ("No game found"): the three blood switches pushed it to
+  66 before v1.0.0, found by opening the packaged launcher. They share one row there now (64: full); check_options_menu.py
+  counts them. Always open the packaged launcher once before a release (portable.txt + a user folder keep it isolated).
 - Controller buttons: recomp-hub.toml has a kind = "button" row per [controller] key (labels as controlLabel() in
   overlay.cpp); the launcher shows them on their own page. 0.2.0 refuses such a manifest.
 

@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # section/key (or section/*) -> why the native page leaves it to F1/Esc.
+LAUNCHER_ROWS = 64  # Recomp Hub's MAX_OPTION_ROWS
 F1_ONLY = {
     "game/disc": "picked at start (file chooser or the launcher)",
     "game/settings_revision": "internal: default changes of older files",
@@ -102,6 +103,10 @@ def main() -> int:
     if stale:
         ok = False
         print("F1_ONLY lists keys the default TenchuZ.ini no longer has: " + ", ".join(stale))
+    rows = len(re.findall(r"(?m)^\[\[options\.categories\.rows\]\]", (ROOT / "recomp-hub.toml").read_text(encoding="utf-8")))
+    if rows > LAUNCHER_ROWS:
+        ok = False
+        print(f"recomp-hub.toml has {rows} options rows; the launcher takes {LAUNCHER_ROWS} and refuses the game with more.")
     if ok:
         print(f"Options menu covers every setting: {len(keys)} keys checked.")
     return 0 if ok else 1

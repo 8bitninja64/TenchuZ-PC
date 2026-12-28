@@ -865,34 +865,17 @@ choices = [
   { id = "off", label = "Off", set = { "extras/ceiling_no_time_limit" = "false" } },
 ]
 
+# One row for the three switches of the Esc menu: the launcher takes at most 64 rows in all (tools/check_options_menu.py).
 [[options.categories.rows]]
-id = "enhanced_blood"
-label = "Enhanced blood"
-help = "More and redder blood, longer sprays, and pools of blood that stay as long as the bodies. Off is the original."
-default = "on"
+id = "blood"
+label = "Blood"
+help = "Everything: more and redder blood, pools that stay as long as the bodies, splatter on walls and the ground, and bloody footprints. The game's own menu (Esc > Extras) has a switch for each."
+default = "all"
 choices = [
-  { id = "on", label = "On", set = { "extras/enhanced_blood" = "true" } },
-  { id = "off", label = "Off", set = { "extras/enhanced_blood" = "false" } },
-]
-
-[[options.categories.rows]]
-id = "blood_splatter"
-label = "Blood splatter"
-help = "Hits and kills leave splatters of blood on walls and on the ground. Off is the original, which has none."
-default = "on"
-choices = [
-  { id = "on", label = "On", set = { "extras/blood_splatter" = "true" } },
-  { id = "off", label = "Off", set = { "extras/blood_splatter" = "false" } },
-]
-
-[[options.categories.rows]]
-id = "bloody_footprints"
-label = "Bloody footprints"
-help = "Your ninja leaves footprints for some steps after walking through blood. They fade within 20 seconds. Off is the original, which has none."
-default = "on"
-choices = [
-  { id = "on", label = "On", set = { "extras/bloody_footprints" = "true" } },
-  { id = "off", label = "Off", set = { "extras/bloody_footprints" = "false" } },
+  { id = "all", label = "Everything", set = { "extras/enhanced_blood" = "true", "extras/blood_splatter" = "true", "extras/bloody_footprints" = "true" } },
+  { id = "no_footprints", label = "Without footprints", set = { "extras/enhanced_blood" = "true", "extras/blood_splatter" = "true", "extras/bloody_footprints" = "false" } },
+  { id = "pools", label = "Without splatter", set = { "extras/enhanced_blood" = "true", "extras/blood_splatter" = "false", "extras/bloody_footprints" = "false" } },
+  { id = "original", label = "Original", set = { "extras/enhanced_blood" = "false", "extras/blood_splatter" = "false", "extras/bloody_footprints" = "false" } },
 ]
 
 [[options.categories.rows]]

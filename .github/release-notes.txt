@@ -4,12 +4,12 @@ New: the blood overhaul (on by default, each part has its own switch)
 - Enhanced Blood: more and redder blood, sprays that last a little longer, and pools that stay as long as the bodies do instead of fading after about 15 seconds.
 - Blood Splatter: hits and kills leave splatters on walls and on the ground.
 - Bloody Footprints: walk through blood and your ninja leaves footprints that get fainter with every step and fade away within 20 seconds.
-- The switches are in Esc > Extras, in Options > Recomp Settings > Extras, and on the launcher's Game page. With all three off, the blood is the original's.
+- Each has a switch in Esc > Extras and in Options > Recomp Settings > Extras. The launcher's Game page has one Blood setting for all three, including Original.
 
 New: gameplay options (on by default)
 - Knocked-out enemies stay down until another enemy wakes them. In the original they also woke on their own after about three minutes, or when you stood on them.
 - No time limit for hanging from ceilings with the Ceiling skill. In the original your ninja let go after 10, 30 or 90 seconds, depending on the skill's level.
-- Both can be turned off in the same three places to play as in the original. Multiplayer always plays as the original.
+- Both can be turned off in the same places to play as in the original. Multiplayer always plays as the original.
 
 Picture
 - Black is black again: v0.6.0 turned on the console's brightness curve, which made black look grey on PC displays. Console Gamma is now off by default, and it is turned off once for everybody who updates. If you liked the brighter picture, turn it back on in Esc > Display or Options > Recomp Settings > Display; your choice is kept from then on.
