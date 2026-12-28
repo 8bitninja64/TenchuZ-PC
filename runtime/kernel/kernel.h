@@ -95,7 +95,9 @@ PPCContext& currentContext();
 
 // Calls a guest function on the current thread with up to eight integer
 // arguments. Volatile guest registers are saved and restored around the call.
-uint32_t callGuest(uint32_t function, std::initializer_list<uint64_t> arguments = {});
+// `vectors` go into v1, v2, ... (x, y, z, w each).
+uint32_t callGuest(uint32_t function, std::initializer_list<uint64_t> arguments = {},
+                   const float (*vectors)[4] = nullptr, int vectorCount = 0);
 
 // Kernel objects reachable through handles.
 struct KernelObject {

@@ -1,5 +1,6 @@
 // Temporary investigation hooks (enabled with TENCHU_TRACE=heap).
 #include "kernel.h"
+#include "kernel/blood.h"
 #include "host/settings.h"
 #include "guest/host.h"
 #include <set>
@@ -56,7 +57,13 @@ TZ_OVERRIDE(82413CB0) {
         __imp__sub_##address(ctx, base);                                                         \
     }
 TZ_TRACE_WRAP(8241BF50)
-TZ_TRACE_WRAP(8241D770)
+TZ_OVERRIDE(8241D770) {
+    TZ_TRACE("d3dwait", "[d3d] sub_8241D770 r3=%08X r4=%08X r5=%08X r6=%08X lr=%08X",
+             ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32, uint32_t(ctx.lr));
+    // sub_8239F358 copies the finished scene, tile by tile (r28), right after the effects are drawn.
+    if (uint32_t(ctx.lr) == 0x8239F3EC && ctx.r28.u32 == 0) tz::blood::drawWalls();
+    __imp__sub_8241D770(ctx, base);
+}
 TZ_TRACE_WRAP(8241E768)
 TZ_TRACE_WRAP(82426498)
 TZ_TRACE_WRAP(8242AC58)

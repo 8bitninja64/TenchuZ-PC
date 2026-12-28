@@ -337,7 +337,8 @@ PPCContext& currentContext() {
     return tlsThread->context;
 }
 
-uint32_t callGuest(uint32_t function, std::initializer_list<uint64_t> arguments) {
+uint32_t callGuest(uint32_t function, std::initializer_list<uint64_t> arguments, const float (*vectors)[4],
+                   int vectorCount) {
     auto& ctx = currentContext();
     if (arguments.size() > 8) fatal("callGuest supports eight arguments");
     PPCFunc* host = (function & 3) == 0 && function >= PPC_CODE_BASE && function < PPC_CODE_BASE + PPC_CODE_SIZE
@@ -349,6 +350,10 @@ uint32_t callGuest(uint32_t function, std::initializer_list<uint64_t> arguments)
     int index = 0;
     PPCRegister* registers[] = {&ctx.r3, &ctx.r4, &ctx.r5, &ctx.r6, &ctx.r7, &ctx.r8, &ctx.r9, &ctx.r10};
     for (uint64_t argument : arguments) registers[index++]->u64 = argument;
+    PPCVRegister* vectorRegisters[] = {&ctx.v1, &ctx.v2, &ctx.v3, &ctx.v4};
+    if (vectorCount > 4) fatal("callGuest supports four vectors");
+    for (int i = 0; i < vectorCount; ++i)
+        for (int k = 0; k < 4; ++k) vectorRegisters[i]->f32[3 - k] = vectors[i][k];
     host(ctx, memory->base());
     const uint32_t result = ctx.r3.u32;
     ctx = saved;

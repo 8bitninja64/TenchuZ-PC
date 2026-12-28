@@ -876,6 +876,16 @@ choices = [
 ]
 
 [[options.categories.rows]]
+id = "wall_blood"
+label = "Blood on walls"
+help = "Hits and kills near a wall leave splatters of blood on it. Off is the original, which has none."
+default = "on"
+choices = [
+  { id = "on", label = "On", set = { "extras/wall_blood" = "true" } },
+  { id = "off", label = "Off", set = { "extras/wall_blood" = "false" } },
+]
+
+[[options.categories.rows]]
 id = "language"
 label = "Language"
 help = "The game's text."

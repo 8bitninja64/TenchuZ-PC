@@ -1400,6 +1400,9 @@ bool drawExtras(Settings& st) {
     changed |= ImGui::Checkbox("Enhanced blood", &st.enhancedBlood);
     wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
                 "More and redder blood, and pools that stay as long as the bodies. Off: the original.");
+    changed |= ImGui::Checkbox("Blood on walls", &st.wallBlood);
+    wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                "Hits and kills near a wall leave splatters on it. Off: the original, which has none.");
     ImGui::Spacing();
     ImGui::TextColored(kGold, "Play as");
     ImGui::TextWrapped("Replaces your ninja's model with one of the game's own characters. It moves with your "

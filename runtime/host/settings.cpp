@@ -197,6 +197,8 @@ ceiling_no_time_limit = true
 ; More and redder blood, longer sprays, and pools of blood that stay as long as the bodies.
 ; false: the original's.
 enhanced_blood = true
+; Blood splatters on the walls near a hit or a kill. false: the original's (none).
+wall_blood = true
 ; Play as one of the game's own characters (Esc > Extras): EV00 = Rikimaru, EV02, EV01,
 ; TA00-TA12 (mission targets), EN00-EN16 (enemies), NC00-NC05 (villagers), except TA01, TA09
 ; and EN15 (not built on the player's skeleton). Empty = off.
@@ -441,6 +443,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "enemies_stay_knocked_out") settings.enemiesStayKnockedOut = parseBool(value);
             else if (key == "ceiling_no_time_limit") settings.ceilingNoTimeLimit = parseBool(value);
             else if (key == "enhanced_blood") settings.enhancedBlood = parseBool(value);
+            else if (key == "wall_blood") settings.wallBlood = parseBool(value);
         } else if (section == "cheats") {
             settings.cheats[key] = parseBool(value);
         } else if (section == "keyboard") {
@@ -711,6 +714,7 @@ void saveSettings() {
         {"extras", "enemies_stay_knocked_out", text(s.enemiesStayKnockedOut)},
         {"extras", "ceiling_no_time_limit", text(s.ceilingNoTimeLimit)},
         {"extras", "enhanced_blood", text(s.enhancedBlood)},
+        {"extras", "wall_blood", text(s.wallBlood)},
         {"extras", "play_as", s.playAs},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},

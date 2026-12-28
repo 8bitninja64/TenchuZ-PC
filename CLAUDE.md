@@ -1141,5 +1141,22 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   Room for two new pools is kept free: farther pools are parked in host memory and come back when near.
 - Checked in mission 1 (Windows, on against off): pool still there after 20 s and after nine more kills, 52 of 64 slots at most;
   turning it off fades the pools and restores the values; Restart Mission starts clean. Not checked: other missions, Linux beyond a syntax check.
-- Wall splatter is not done: ray test sub_823DC650(result, from v1, to v2; hit +0, normal +96); pools are drawn flat
-  (sub_82386C90), so splatter on walls needs its own drawing.
+
+## Blood on walls (2026-12-28)
+- [extras] wall_blood, ON by default (part of the blood overhaul the user asked for; false = the original, none). Beside
+  Enhanced blood in the three menus, independent of it. kernel/wall_blood.cpp; TENCHU_TRACE=blood logs rays, splats, cost.
+- Finding walls (applyWalls, after applyPools): a new particle of type 132 (a kill, asked for twice per kill) or 137 (a
+  hit) sends rays away from the player with the title's ray test sub_823DC650(result, r4 0, r5 1, r6 mask 0, v1 from, v2 to):
+  result 144 bytes, +0 point, +96 normal, +36 = triangle index of the stage, or 0x10000000 / 0x20000000 / 0x40000000 /
+  0x80000000 for things that move (r5 = 0 leaves out the first kind). Splats go on fixed walls only, not on sliding doors
+  (they would hang in the air), and only where four more rays find wall behind the corners. callGuest takes vectors now.
+- Drawing (drawWalls): splats are host data. sub_8239F358 copies the scene right after sub_8238A2C8 drew the effects; its first
+  sub_8241D770 call (existing override, lr 0x8239F3EC, r28 = 0) lends type 136's 64 slots to one wall direction at a time, draws
+  with sub_82389690(136) and restores them. sub_8241C630(device, 0) before (draw in every tile), (device, 3) after.
+- A flat effect faces the vector at 0x82BDE4E0 + type * 16 (one per type), turned by atan2(z, y) about x after -atan2(x, y) about
+  z. Corners are placed from slot +32, not +16. Types 141-144 are NOT spare: a separate pass (class table 0x82B662F0 = 2,
+  sub_8237C238) paints them onto the characters.
+- A kill's splats go with its body, a hit's stay until the stage ends; at most 256, the oldest go first.
+- Checked in mission 1 (Windows): plaster, wood, a folding screen, a bamboo fence; doors stay clean; toggle; Restart Mission
+  clears; 0.2-3 ms once per hit or kill, no fps change (185-198 with, 186-191 without). The hit effect was triggered by its request
+  flag, not by an open sword fight. Not checked: a body being removed, other missions, slanted walls, ultrawide, Linux beyond a syntax check.

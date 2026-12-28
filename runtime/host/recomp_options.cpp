@@ -419,6 +419,8 @@ std::vector<Category> build() {
                                   &Settings::ceilingNoTimeLimit));
     extras.items.push_back(toggle("Enhanced Blood", "More and redder blood. Pools of blood\nstay as long as the bodies.",
                                   &Settings::enhancedBlood));
+    extras.items.push_back(toggle("Blood on Walls", "Hits and kills near a wall leave\nsplatters of blood on it.",
+                                  &Settings::wallBlood));
     {
         Item playAs;
         playAs.label = "Play As";
