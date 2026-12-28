@@ -108,10 +108,16 @@ const text::Atlas* atlas() {
             logf("[options] no font found: Options > Recomp Settings is not offered (F1/Esc has every setting)");
             return std::unique_ptr<text::Atlas>();
         }
-        bool fits = result->add(text::Style::Heading, options::entryLabel(), 250);
-        for (const std::string& row : options::rowTexts()) fits &= result->add(text::Style::Row, row, 300);
-        for (const std::string& line : options::helpLines()) fits &= result->add(text::Style::Help, line, 500);
-        for (char direction : {'<', '>', '^', 'v'}) fits &= result->addArrow(direction, 22);
+        // A word that does not fit is drawn as nothing: name each one in the log.
+        bool fits = true;
+        auto need = [&](bool placed, const std::string& what) {
+            if (!placed) logf("[options] no room for \"%s\"", what.c_str());
+            fits &= placed;
+        };
+        for (char direction : {'<', '>', '^', 'v'}) need(result->addArrow(direction, 22), std::string(1, direction));
+        need(result->add(text::Style::Heading, options::entryLabel(), 250), options::entryLabel());
+        for (const std::string& row : options::rowTexts()) need(result->add(text::Style::Row, row, 300), row);
+        for (const std::string& line : options::helpLines()) need(result->add(text::Style::Help, line, 500), line);
         logf("[options] menu words from %s%s", letters ? "the game's alphabet (pausemenu_lobby.xpr save3)" : result->fontPath().c_str(),
              fits ? "" : " (atlas full: words missing)");
         return result;

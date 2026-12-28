@@ -354,11 +354,18 @@ bool Atlas::loadFont() {
 bool Atlas::place(int w, int h, Glyphs& out) {
     constexpr int kPad = 4;  // keeps neighbours out of each other's DXT blocks and filtering
     if (w + kPad > kSize) return false;
-    if (shelfX_ + w + kPad > kSize) shelfX_ = 0, shelfY_ += shelfH_, shelfH_ = 0;
-    if (shelfY_ + h + kPad > kSize) return false;
-    out = {shelfX_, shelfY_, w, h};
-    shelfX_ += (w + kPad + 3) & ~3;
-    shelfH_ = std::max(shelfH_, (h + kPad + 3) & ~3);
+    const int height = (h + kPad + 3) & ~3;
+    // The first row of this height with room left at its end: short words fill the gaps long
+    // help lines leave (always starting a new row ran out of atlas and dropped words).
+    auto shelf = std::find_if(shelves_.begin(), shelves_.end(),
+                              [&](const Shelf& s) { return s.h == height && s.x + w + kPad <= kSize; });
+    if (shelf == shelves_.end()) {
+        const int y = shelves_.empty() ? 0 : shelves_.back().y + shelves_.back().h;
+        if (y + height > kSize) return false;
+        shelf = shelves_.insert(shelves_.end(), Shelf{0, y, height});
+    }
+    out = {shelf->x, shelf->y, w, h};
+    shelf->x += (w + kPad + 3) & ~3;
     return true;
 }
 

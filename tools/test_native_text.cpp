@@ -4,8 +4,11 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
 #include <set>
+#include <string>
+#include <vector>
 
 using namespace tz::host::native_text;
 
@@ -64,6 +67,29 @@ int main() {
     CHECK(!atlas.find(Style::Row, "Recomp Settings"));  // per style
     CHECK(atlas.add(Style::Row, "Frame Rate Limit", 300));  // again: same place
     CHECK(atlas.find(Style::Row, "Frame Rate Limit")->x == row->x);
+    {
+        // Short words go into the gaps long lines leave, and no two words overlap.
+        Atlas packed;
+        packed.loadFont();
+        std::vector<Glyphs> placed;
+        for (int i = 0; i < 40; ++i) {
+            const std::string line = "A long help line number " + std::to_string(100 + i) + " that is wider than the box allows";
+            CHECK(packed.add(Style::Help, line, 500));
+            placed.push_back(*packed.find(Style::Help, line));
+        }
+        int bottom = 0;
+        for (const Glyphs& g : placed) bottom = std::max(bottom, g.y + g.h);
+        for (int i = 0; i < 8; ++i) {
+            const std::string word = std::to_string(i);
+            CHECK(packed.add(Style::Help, word, 500));
+            placed.push_back(*packed.find(Style::Help, word));
+            CHECK(placed.back().y + placed.back().h <= bottom);
+        }
+        for (size_t a = 0; a < placed.size(); ++a)
+            for (size_t b = a + 1; b < placed.size(); ++b)
+                CHECK(placed[a].x + placed[a].w <= placed[b].x || placed[b].x + placed[b].w <= placed[a].x ||
+                      placed[a].y + placed[a].h <= placed[b].y || placed[b].y + placed[b].h <= placed[a].y);
+    }
     // The words have ink inside their cells.
     int ink = 0;
     for (int y = row->y; y < row->y + row->h; ++y)

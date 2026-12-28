@@ -70,7 +70,10 @@ private:
     std::string fontPath_;
     std::vector<uint8_t> alpha_ = std::vector<uint8_t>(size_t(kSize) * kSize);
     std::map<std::string, Glyphs> entries_;
-    int shelfX_ = 0, shelfY_ = 0, shelfH_ = 0;
+    struct Shelf {
+        int x = 0, y = 0, h = 0;  // where the next word goes, and the row's height
+    };
+    std::vector<Shelf> shelves_;
 };
 
 // Exposed for tests: the Xenos 2D tiled block offset (same as gpu/d3d11/texture_cache.cpp).
