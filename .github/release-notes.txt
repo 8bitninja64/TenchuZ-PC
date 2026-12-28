@@ -1,28 +1,28 @@
-v0.6.0: the Tenchu Z Launcher, brighter night scenes like on a TV, and button prompts for your controller.
+v1.0.0: more blood, knocked-out enemies that stay down, and hanging from ceilings for as long as you like.
 
-New: the Tenchu Z Launcher (Windows and Linux)
-- Opening TenchuZ.exe (Linux: TenchuZ) now opens the Tenchu Z Launcher first. It sets the game up step by step (your disc, preparing the game, controller, a graphics preset and the shaders), then gives you Play, the game's settings, mods and updates in one place. It uses the logo, picture and lettering of your own disc, made on your PC.
-- The first time, it walks you through setup once. A game you already prepared is not prepared again: its Prepare step finishes in a few seconds.
-- Compile Shaders (in setup, or Setup & Repair later) compiles the game's shaders before you play, so they no longer cause stutter the first time you see an effect.
-- Prefer to go straight to the game? Turn on "Skip the launcher" in the launcher, or start TenchuZ.exe --no-launcher (or with your disc image: TenchuZ.exe "path/to/Tenchu Z.iso").
-- Steam Deck and other Steam shortcuts: a TenchuZ shortcut now opens the launcher. It is made to be used with a controller, but it has not been tried with a physical controller or on a Steam Deck yet; if it gives you trouble, add --no-launcher to the shortcut's launch options.
-- Open Launcher (Esc menu, and Options > Recomp Settings > Game) closes the game and takes you back to the launcher.
-- The AppImage and RecompLauncher players are not affected: both start the game directly as before.
+New: the blood overhaul (on by default, each part has its own switch)
+- Enhanced Blood: more and redder blood, sprays that last a little longer, and pools that stay as long as the bodies do instead of fading after about 15 seconds.
+- Blood Splatter: hits and kills leave splatters on walls and on the ground.
+- Bloody Footprints: walk through blood and your ninja leaves footprints that get fainter with every step and fade away within 20 seconds.
+- The switches are in Esc > Extras, in Options > Recomp Settings > Extras, and on the launcher's Game page. With all three off, the blood is the original's.
+
+New: gameplay options (on by default)
+- Knocked-out enemies stay down until another enemy wakes them. In the original they also woke on their own after about three minutes, or when you stood on them.
+- No time limit for hanging from ceilings with the Ceiling skill. In the original your ninja let go after 10, 30 or 90 seconds, depending on the skill's level.
+- Both can be turned off in the same three places to play as in the original. Multiplayer always plays as the original.
 
 Picture
-- Dark areas now look as they did on a TV (#27): the game sets a brightness curve for the Xbox 360's video output, which the port did not apply, so night skies, lanes and shadows were darker than intended. To get the old, darker picture back, turn off Console Gamma in Esc > Display (or Options > Recomp Settings > Display).
-- New: Light Sources (Esc > Color, or Options > Recomp Settings > Color & Lighting) dims or brightens the glow of lanterns, candles and lamps on walls and floors. At 100% (the default) the picture is unchanged.
+- Black is black again: v0.6.0 turned on the console's brightness curve, which made black look grey on PC displays. Console Gamma is now off by default, and it is turned off once for everybody who updates. If you liked the brighter picture, turn it back on in Esc > Display or Options > Recomp Settings > Display; your choice is kept from then on.
 
-Controls
-- Button prompts follow your controller: PlayStation symbols, Nintendo letters, or Xbox buttons (Options > Recomp Settings > Controls > Button Prompts; Auto follows the controller you last used). Applies to the menus' hints and the tutorial text.
-- New: dead zone and sensitivity for each stick (#30), in Esc > Controls and Options > Recomp Settings > Controls. The defaults leave the sticks exactly as before.
+Launcher (Windows and Linux)
+- New version of the Tenchu Z Launcher, with a page for changing what each controller button does.
+- From now on, updating from the launcher also updates the launcher itself.
 
 Other changes
-- The Esc menu has a new look matching the launcher: the game's logo and lettering, with the same sections as before.
-- Play As (#26): a character chosen after loading a save now shows a Restart notice with a Restart Now button. The game loads the player model only once per session, so the choice used to never take effect. A choice made at the title, before loading, still applies right away.
-- Cheat switches are remembered between sessions (they stay off in multiplayer).
-- Android: a speed line is written to TenchuZ.log every 10 seconds (frame rate, GPU time, busiest threads), which helps with reports of slow maps.
+- Some help lines in Options > Recomp Settings were blank. They are all there now.
 
-Updating: use the in-game updater, or close the game and extract the package over your existing installation, keeping your saves and settings. After updating, the game opens the launcher's setup once. The game code does not change in this release, so nothing is prepared again. On Android, install the APK over the previous one and do not uninstall first: that can delete your saves. The tenchu_game.so you already have keeps working. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
+Updating from v0.6.0: please update this once from inside the game (Esc > Update), or close the game and extract the package over your existing installation. The launcher that came with v0.6.0 cannot replace itself, so updating from it would leave you with the old launcher. Your saves and settings are kept, and nothing has to be prepared again. On Android, install the APK over the previous one and do not uninstall first: that can delete your saves. The tenchu_game.so you already have keeps working. The Linux packages target glibc 2.35 for Ubuntu 22.04 and newer, including SteamOS.
+
+The new blood was tested on Windows in the first mission. If it looks wrong somewhere else, please open an issue with a screenshot and the mission's name.
 
 The launcher is Recomp Hub (github.com/8bitninja64/recomp-hub, GPL-3.0-or-later); its license and notices are in the package. No game data is included.

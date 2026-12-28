@@ -13,7 +13,7 @@ linked against a native runtime: no emulation at runtime.
 ## Status
 
 The game boots, plays its movies, music and sound, and runs the menus, the
-hideout and missions with D3D11 rendering at the original 30 fps.
+hideout and missions with D3D11 rendering, at 60 fps by default (30 as on the console, or higher).
 
 | Stage | State |
 | --- | --- |
@@ -222,6 +222,10 @@ RTX 3070 laptop; menus and the hideout run far higher.
   Rikimaru, a mission target, an enemy or a villager. Their model comes from your disc and
   moves with your ninja's animations; it applies when the hideout or a mission loads, and your
   own outfit returns when you switch it off. See [docs/MODDING.md](docs/MODDING.md#play-as-esc--extras).
+- **Extras** (Esc > Extras; on by default, turn them off to play as in the original): more and redder blood with
+  pools that stay as long as the bodies, blood splatter on walls and on the ground, bloody footprints,
+  knocked-out enemies that stay down until another enemy wakes them, and no time limit for hanging from
+  ceilings. The last two are always off in multiplayer.
 - **Cheats** (F1 > Cheats; they stay on until you turn them off, and multiplayer starts with all of them off): infinite health, one-hit kills, invisible
   to enemies, silent ninja, infinite items, cure poison, unbreakable guard, super jump, fast
   run, low gravity, fast and long grapple, soft landing, free shopping, Grand Master rank,
