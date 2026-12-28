@@ -4,8 +4,9 @@
 namespace tz::blood {
 void applyFrame();
 
-// Blood on the walls ([extras] wall_blood; wall_blood.cpp): applyFrame() finds the walls, drawWalls() draws
-// the splats, called when the title has drawn its effects and starts copying the finished scene.
-void applyWalls();
-void drawWalls();
+// Blood on walls and the ground ([extras] blood_splatter; blood_splatter.cpp): applyFrame() finds the
+// places, drawSplatter() draws the splats, called when the title has drawn its effects and starts
+// copying the finished scene.
+void applySplatter();
+void drawSplatter();
 }

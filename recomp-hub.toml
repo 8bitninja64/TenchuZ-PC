@@ -876,13 +876,13 @@ choices = [
 ]
 
 [[options.categories.rows]]
-id = "wall_blood"
-label = "Blood on walls"
-help = "Hits and kills near a wall leave splatters of blood on it. Off is the original, which has none."
+id = "blood_splatter"
+label = "Blood splatter"
+help = "Hits and kills leave splatters of blood on walls and on the ground. Off is the original, which has none."
 default = "on"
 choices = [
-  { id = "on", label = "On", set = { "extras/wall_blood" = "true" } },
-  { id = "off", label = "Off", set = { "extras/wall_blood" = "false" } },
+  { id = "on", label = "On", set = { "extras/blood_splatter" = "true" } },
+  { id = "off", label = "Off", set = { "extras/blood_splatter" = "false" } },
 ]
 
 [[options.categories.rows]]

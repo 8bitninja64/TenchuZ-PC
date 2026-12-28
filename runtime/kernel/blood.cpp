@@ -296,7 +296,7 @@ void applyFrame() {
     const bool on = host::settings().enhancedBlood;
     applyLooks(on);
     applyPools(on);
-    applyWalls();
+    applySplatter();
 }
 
 }  // namespace tz::blood

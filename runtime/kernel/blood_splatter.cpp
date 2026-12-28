@@ -1,8 +1,8 @@
-// Blood on the walls ([extras] wall_blood, blood.h). The title only lays its pools of blood flat on the
-// floor. Here every killing blow and hit sends a few rays from the wound to the walls (the title's own
-// ray test, sub_823DC650) and leaves a splat where they land. The splats live in host memory. Once the
-// title has drawn its effects, drawWalls() lends one of its effect types, the darkening layer of a pool
-// (136), one wall's splats at a time with that wall's direction, lets the title draw it
+// Blood splatter on walls and the ground ([extras] blood_splatter, blood.h). The title only lays a pool
+// of blood under a body. Here every killing blow and hit sends a few rays from the wound to the walls and
+// down to the ground around (the title's own ray test, sub_823DC650) and leaves a splat where they land. The splats live in host memory. Once the
+// title has drawn its effects, drawSplatter() lends one of its effect types, the darkening layer of a pool
+// (136), one wall's (or the ground's) splats at a time with its direction, lets the title draw it
 // (sub_82389690), and puts the type back as it was. See blood.cpp for the layout of an effect slot.
 #include "kernel/blood.h"
 
@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace tz::blood {
@@ -25,7 +26,7 @@ constexpr uint32_t kSlots = 0x82BDF820, kSlotSize = 528, kSlotCount = 64, kTypeS
 constexpr uint32_t kDirections = 0x82BDE4E0;  // a vector per type: which way a flat effect faces
 constexpr uint32_t kKill = 132, kHit = 137, kLayer = 136;
 constexpr uint32_t kForever = 0x40000000;
-constexpr size_t kMaxSplats = 256;
+constexpr size_t kMaxSplats = 384;
 constexpr float kOffWall = 2.5f, kSeen = 5000.0f, kPi = 3.14159265f;
 
 struct Vec {
@@ -35,6 +36,7 @@ Vec operator+(Vec a, Vec b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 Vec operator-(Vec a, Vec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 Vec operator*(Vec a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 float dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+Vec cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
 float loadFloat(uint32_t address) {
     const uint32_t bits = load32(address);
@@ -62,11 +64,12 @@ struct Splat {
     uint32_t frame = 0;  // of the pool's six pictures
     uint32_t body = 0;   // the dead character it belongs to; 0: stays until the stage ends
     float age = 0;       // ms; below 0 the blood is still flying
+    bool ground = false, turned = false;  // turned: the picture half a turn round
 };
 std::vector<Splat> g_splats;
 std::array<bool, kSlotCount> g_live[2];  // the slots of kKill and kHit that were in use in the last frame
 
-// ---- Finding the walls ----------------------------------------------------------------------
+// ---- Finding walls and ground ----------------------------------------------------------------------
 
 struct Wall {
     Vec at, normal;
@@ -87,15 +90,19 @@ bool castRay(Vec from, Vec to, Wall& wall) {
     if (dot(wall.normal, to - from) > 0.0f) wall.normal = wall.normal * -1.0f;
     return true;
 }
-Vec alongWall(Vec normal) {
-    const float length = std::sqrt(normal.x * normal.x + normal.z * normal.z);
-    return {normal.z / length, 0.0f, -normal.x / length};
+bool isGround(Vec normal) { return normal.y > 0.75f; }
+// The two directions a splat's width and height lie in.
+void axes(Vec normal, Vec& side, Vec& up) {
+    side = isGround(normal) ? Vec{normal.y, -normal.x, 0.0f} : Vec{normal.z, 0.0f, -normal.x};
+    side = side * (1.0f / std::sqrt(dot(side, side)));
+    up = cross(normal, side);
 }
-// Is there wall behind the whole splat, or does it reach past an edge?
+// Is there wall or ground behind the whole splat, or does it reach past an edge?
 bool fits(const Wall& wall, float width, float height) {
-    const Vec side = alongWall(wall.normal);
+    Vec side, up;
+    axes(wall.normal, side, up);
     for (int i = 0; i < 4; ++i) {
-        const Vec corner = wall.at + side * (width * (i & 1 ? 0.38f : -0.38f)) + Vec{0, height * (i & 2 ? 0.38f : -0.38f), 0};
+        const Vec corner = wall.at + side * (width * (i & 1 ? 0.38f : -0.38f)) + up * (height * (i & 2 ? 0.38f : -0.38f));
         Wall there;
         if (!castRay(corner + wall.normal * 8.0f, corner - wall.normal * 8.0f, there) || !there.fixed ||
             dot(there.normal, wall.normal) < 0.97f)
@@ -110,6 +117,10 @@ struct Spray {
 constexpr Spray kKillSpray[] = {{0, 340},   {-18, 340}, {18, 340},  {-40, 300},  {40, 300}, {-65, 240},
                                 {65, 240},  {-95, 160}, {95, 160},  {-135, 130}, {135, 130}};
 constexpr Spray kHitSpray[] = {{0, 220}, {-28, 200}, {28, 200}};
+// On the ground: how far from the wound it lands. Past the pool, and most of it the way the blow went.
+constexpr Spray kKillDrops[] = {{0, 190},   {-14, 270}, {12, 340},  {-38, 170}, {36, 220},  {-70, 150},
+                                {64, 180},  {-110, 130}, {105, 140}, {160, 120}, {-150, 125}};
+constexpr Spray kHitDrops[] = {{0, 95}, {-22, 150}, {26, 60}};
 
 void addSplat(const Wall& wall, float width, float height, float flight, uint32_t body) {
     if (g_splats.size() >= kMaxSplats) g_splats.erase(g_splats.begin());
@@ -119,12 +130,41 @@ void addSplat(const Wall& wall, float width, float height, float flight, uint32_
     splat.width = width, splat.height = height, splat.alpha = random(0.55f, 0.8f);
     splat.frame = uint32_t(random(0.0f, 5.99f)), splat.body = body;
     splat.age = -flight;
+    splat.ground = isGround(wall.normal), splat.turned = splat.ground && random(0.0f, 1.0f) < 0.5f;
     g_splats.push_back(splat);
 }
 
+// A splat where a ray landed, smaller if there is no room, with drops around it.
+bool land(const Wall& wall, float size, float tall, int drops, float flight, uint32_t body) {
+    bool room = false;
+    for (int attempt = 0; attempt < 3 && !(room = fits(wall, size, size * tall)); ++attempt) size *= 0.65f;
+    TZ_TRACE("blood", "[blood]   %s, size %.0f", room ? "splat" : "no room", size);
+    if (!room) return false;
+    addSplat(wall, size, size * tall, flight, body);
+    Vec side, up;
+    axes(wall.normal, side, up);
+    // All around on the ground; on a wall more of them above and beside than below.
+    const bool ground = isGround(wall.normal);
+    const float least = ground ? 0.0f : -0.5f, most = ground ? 2.0f * kPi : kPi + 0.5f;
+    for (; drops > 0; --drops) {
+        const float around = random(least, most), away = size * random(0.55f, ground ? 1.4f : 1.0f);
+        const float small = size * random(0.2f, 0.45f);
+        Wall drop = wall;
+        drop.at = wall.at + side * (std::cos(around) * away) + up * (std::sin(around) * away);
+        if (fits(drop, small, small)) addSplat(drop, small, small * random(0.9f, 1.5f), flight + random(0.0f, 90.0f), body);
+    }
+    return true;
+}
+
+void trace(const char* what, float angle, bool hit, const Wall& wall) {
+    TZ_TRACE("blood", "[blood] %s ray %.0f deg: %s %.0f %.0f %.0f normal %.2f %.2f %.2f", what, angle,
+             !hit ? "nothing" : wall.fixed ? "stage" : "moving thing", wall.at.x, wall.at.y, wall.at.z, wall.normal.x,
+             wall.normal.y, wall.normal.z);
+}
+
 template <size_t N>
-void splash(Vec from, float direction, const Spray (&spray)[N], size_t most, float least, float largest, float delay,
-            uint32_t body) {
+void splashWalls(Vec from, float direction, const Spray (&spray)[N], size_t most, float least, float largest, float delay,
+                 uint32_t body) {
     size_t made = 0;
     for (const Spray& s : spray) {
         if (made == most) return;
@@ -132,32 +172,43 @@ void splash(Vec from, float direction, const Spray (&spray)[N], size_t most, flo
         const float rise = random(-0.22f, 0.30f);
         Wall wall;
         const bool hit = castRay(from, from + Vec{std::sin(angle), rise, std::cos(angle)} * s.range, wall);
-        TZ_TRACE("blood", "[blood] ray %.0f deg from %.0f %.0f %.0f: %s %.0f %.0f %.0f normal %.2f %.2f %.2f", s.angle,
-                 from.x, from.y, from.z, !hit ? "nothing" : wall.fixed ? "wall" : "moving thing", wall.at.x, wall.at.y,
-                 wall.at.z, wall.normal.x, wall.normal.y, wall.normal.z);
-        if (!hit) continue;
-        if (!wall.fixed || wall.normal.y < -0.1f || wall.normal.y > 0.35f) continue;
+        trace("wall", s.angle, hit, wall);
+        if (!hit || !wall.fixed || wall.normal.y < -0.1f || wall.normal.y > 0.35f) continue;
         const Vec way = wall.at - from;
         const float distance = std::sqrt(dot(way, way));
-        float size = random(least, largest) * (1.0f - 0.4f * distance / s.range);
-        const float tall = random(0.85f, 1.45f);
-        bool room = false;
-        for (int attempt = 0; attempt < 3 && !(room = fits(wall, size, size * tall)); ++attempt) size *= 0.65f;
-        TZ_TRACE("blood", "[blood]   %s, size %.0f", room ? "splat" : "no room", size);
-        if (!room) continue;
-        const float flight = delay + distance * 0.6f;
-        addSplat(wall, size, size * tall, flight, body);
-        // Drops around it, more of them above and beside than below.
-        const Vec side = alongWall(wall.normal);
-        for (int i = int(random(1.0f, 3.99f)); i > 0; --i) {
-            const float around = random(-0.5f, kPi + 0.5f), away = size * random(0.55f, 1.0f), small = size * random(0.2f, 0.45f);
-            Wall drop = wall;
-            drop.at = wall.at + side * (std::cos(around) * away) + Vec{0, std::sin(around) * away, 0};
-            if (fits(drop, small, small)) addSplat(drop, small, small * random(0.9f, 1.5f), flight + random(0.0f, 90.0f), body);
-        }
-        ++made;
+        const float size = random(least, largest) * (1.0f - 0.4f * distance / s.range);
+        made += land(wall, size, random(0.85f, 1.45f), int(random(1.0f, 3.99f)), delay + distance * 0.6f, body);
     }
 }
+
+// `height`: of the wound above the ground.
+template <size_t N>
+void splashGround(Vec from, float height, float direction, const Spray (&drops)[N], size_t most, float least, float largest,
+                  float delay, uint32_t body) {
+    size_t made = 0;
+    for (const Spray& s : drops) {
+        if (made == most) return;
+        const float angle = direction + (s.angle + random(-10.0f, 10.0f)) * kPi / 180.0f, away = s.range * random(0.85f, 1.2f);
+        Wall ground;
+        // A little further than the ground is, for a step or a slope down; a wall in between stops it.
+        const Vec way{std::sin(angle) * away, -height, std::cos(angle) * away};
+        const bool hit = castRay(from, from + way * 1.4f, ground);
+        trace("ground", s.angle, hit, ground);
+        if (!hit || !ground.fixed || !isGround(ground.normal)) continue;
+        // The further it flies, the smaller it is.
+        const float size = random(least, largest) * (1.15f - 0.45f * (std::min)(away / 340.0f, 1.0f));
+        made += land(ground, size, random(0.8f, 1.25f), int(random(1.0f, 3.99f)), delay + away * 0.8f, body);
+    }
+}
+
+// A kill's walls and ground are found in two frames: together they can take 5 ms.
+struct GroundNext {
+    Vec from;
+    float direction;
+    uint32_t body;
+    bool again;
+};
+std::vector<GroundNext> g_groundNext;
 
 template <class F>
 void forEachCharacter(F f) {
@@ -177,7 +228,7 @@ void watch(uint32_t type, std::array<bool, kSlotCount>& live, uint32_t who) {
         if (now && !live[s] && !found && load32(slot + 516) < 0x10000) found = true, wound = loadVec(slot + 16);
         live[s] = now;
     }
-    if (!found || !host::settings().wallBlood) return;
+    if (!found || !host::settings().bloodSplatter) return;
     const Vec player = loadVec(who + 0xD80);
     const float direction = std::atan2(wound.x - player.x, wound.z - player.z);
     const auto start = std::chrono::steady_clock::now();
@@ -190,11 +241,14 @@ void watch(uint32_t type, std::array<bool, kSlotCount>& live, uint32_t who) {
         });
         // The title asks for a kill's pool twice, some frames apart: less the second time.
         const bool again = body && std::any_of(g_splats.begin(), g_splats.end(), [&](const Splat& s) { return s.body == body; });
-        splash(wound + Vec{0, 105, 0}, direction, kKillSpray, again ? 2 : 5, 60, again ? 90 : 125, 180, body);
+        const Vec from = wound + Vec{0, 105, 0};
+        splashWalls(from, direction, kKillSpray, again ? 2 : 5, 60, again ? 90 : 125, 180, body);
+        g_groundNext.push_back({from, direction, body, again});
     } else {
-        splash(wound, direction, kHitSpray, 2, 32, 56, 40, 0);
+        splashWalls(wound, direction, kHitSpray, 2, 32, 56, 40, 0);
+        splashGround(wound, 130, direction, kHitDrops, 2, 18, 36, 40, 0);
     }
-    TZ_TRACE("blood", "[blood] %s: %zu splats now, walls found in %.2f ms", type == kKill ? "kill" : "hit", g_splats.size(),
+    TZ_TRACE("blood", "[blood] %s: %zu splats now, found in %.2f ms", type == kKill ? "kill" : "hit", g_splats.size(),
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
 }
 
@@ -203,7 +257,7 @@ void watch(uint32_t type, std::array<bool, kSlotCount>& live, uint32_t who) {
 void writeSlot(uint32_t slot, const uint8_t* parameters, const Splat& s) {
     std::memset(memory->host<uint8_t>(slot), 0, kSlotSize);
     std::memcpy(memory->host<uint8_t>(slot + 116), parameters, 216);
-    const float grow = (std::min)(s.age / 130.0f, 1.0f), run = (std::min)(s.age / 5000.0f, 1.0f);
+    const float grow = (std::min)(s.age / 130.0f, 1.0f), run = s.ground ? 0.0f : (std::min)(s.age / 5000.0f, 1.0f);
     const float width = s.width * (0.55f + 0.45f * grow);
     const float height = s.height * (0.55f + 0.45f * grow) * (1.0f + 0.22f * run * (2.0f - run));
     store32(slot, kLayer);
@@ -215,7 +269,8 @@ void writeSlot(uint32_t slot, const uint8_t* parameters, const Splat& s) {
         storeFloat(slot + position + 8, s.at.z);
         storeFloat(slot + position + 12, 1.0f);
     }
-    const float color[4] = {0.10f, 1.0f, 1.0f, s.alpha * grow}, size[4] = {width, 0.0f, height, 0.0f};
+    const float color[4] = {0.10f, 1.0f, 1.0f, s.alpha * grow}, turn = s.turned ? -1.0f : 1.0f;
+    const float size[4] = {width * turn, 0.0f, height * turn, 0.0f};
     for (uint32_t k = 0; k < 3; ++k)
         for (uint32_t i = 0; i < 4; ++i) {
             storeFloat(slot + 332 + k * 16 + i * 4, color[i]);
@@ -248,9 +303,9 @@ void storeDirection(Vec n) {
 
 }  // namespace
 
-void applyWalls() {
+void applySplatter() {
     const uint32_t who = load32(0x82B58A58);
-    if (!who || !host::settings().wallBlood) g_splats.clear();
+    if (!who || !host::settings().bloodSplatter) g_splats.clear(), g_groundNext.clear();
     if (!who) {
         for (auto& live : g_live) live.fill(false);
         return;
@@ -265,11 +320,17 @@ void applyWalls() {
             return stageGone || (s.body && std::find(bodies.begin(), bodies.end(), s.body) == bodies.end());
         });
     }
+    for (const GroundNext& g : std::exchange(g_groundNext, {})) {
+        const auto start = std::chrono::steady_clock::now();
+        splashGround(g.from, 105, g.direction, kKillDrops, g.again ? 3 : 9, 34, g.again ? 60 : 95, 165, g.body);
+        TZ_TRACE("blood", "[blood] ground: %zu splats now, found in %.2f ms", g_splats.size(),
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
     watch(kKill, g_live[0], who);
     watch(kHit, g_live[1], who);
 }
 
-void drawWalls() {
+void drawSplatter() {
     const uint32_t who = load32(0x82B58A58), device = load32(0x833A26B8);
     if (g_splats.empty() || !who || !device) return;
     const uint32_t first = slotAddress(kLayer, 0);

@@ -43,7 +43,7 @@ struct Settings {
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
     bool stableBloom = true;      // bloom from the 720p footprint at resolution scales above 1
     bool enhancedBlood = true;    // [extras] enhanced_blood (kernel/blood.cpp)
-    bool wallBlood = true;        // [extras] wall_blood (kernel/wall_blood.cpp)
+    bool bloodSplatter = true;    // [extras] blood_splatter (kernel/blood_splatter.cpp)
     bool characterShadows = true; // the game's shadow maps (characters and objects on the ground)
     bool depthOfField = false;    // the game's depth of field (distant scenery slightly blurred); off: sharpest
     // Color & lighting ([color]): graded at presentation, on the 3D scene only (not the HUD)
