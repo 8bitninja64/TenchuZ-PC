@@ -130,6 +130,9 @@ put "$deps/dxvk/LICENSE" licenses/dxvk/LICENSE
 put "$deps/vkd3d/COPYING" licenses/vkd3d/COPYING
 put tools/setup_linux_deps.sh licenses/vkd3d/setup_linux_deps.sh
 put build/deps/imgui/LICENSE.txt licenses/imgui/LICENSE.txt
+# Shaders inside the program: SMAA and AMD FSR 1 (both MIT).
+put runtime/third_party/smaa/LICENSE.txt licenses/smaa/LICENSE.txt
+put third_party_licenses/FidelityFX-FSR1.txt licenses/fsr1/FidelityFX-FSR1.txt
 put "$xenon/LICENSE.md" licenses/xenonrecomp/LICENSE.md
 put "$xenon/thirdparty/xxHash/LICENSE" licenses/xenonrecomp/xxHash-LICENSE
 put "$xenon/thirdparty/tomlplusplus/LICENSE" licenses/xenonrecomp/tomlplusplus-LICENSE

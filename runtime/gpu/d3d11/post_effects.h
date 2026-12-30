@@ -1,8 +1,9 @@
 #pragma once
 // Scene effects the original does not have ("enhanced lighting"), applied where the title
 // composites its 3D scene, before the HUD is drawn: ambient occlusion (a simplified GTAO,
-// after Intel's XeGTAO, MIT) from the resolved depth, and contrast-adaptive sharpening
-// (after AMD FidelityFX CAS, MIT). The composite then reads the processed copy instead of
+// after Intel's XeGTAO, MIT) from the resolved depth, SMAA 1x (third_party/smaa, MIT) and
+// contrast-adaptive sharpening (after AMD FidelityFX CAS, MIT). SMAA comes earlier, where the
+// title copies the finished scene. The composite then reads the processed copy instead of
 // the scene resolve; guest memory and every other draw are untouched. Also the steadier
 // bloom source for internal resolutions above 720p. Runs on the command processor thread,
 // which owns the context.
@@ -37,6 +38,11 @@ public:
     ID3D11ShaderResourceView* processScene(ID3D11Texture2D* scene, ID3D11ShaderResourceView* sceneView,
                                            ID3D11Texture2D* depth, ID3D11ShaderResourceView* depthView,
                                            uint64_t generation);
+    // SMAA ([graphics] post_antialiasing): the finished RGBA8 scene with its edges smoothed, or
+    // nullptr when it is off. The title then copies the scene with a full-screen draw whose pixel
+    // centers lie on texel corners (Direct3D 9's half-pixel offset): the copy the composite reads is
+    // half a pixel soft, and SMAA finds almost none of its edges there. So this runs before it.
+    ID3D11ShaderResourceView* smoothScene(ID3D11Texture2D* scene, ID3D11ShaderResourceView* sceneView);
     // Stable bloom at resolution scales above 1: the bloom shrink's 16 taps sample the scaled
     // scene at fixed UV offsets, so each covers 1/scale^2 of its original footprint and small
     // highlights sparkle. It reads this instead: the scene averaged back to its guest size
@@ -64,11 +70,22 @@ private:
     void pass(ID3D11PixelShader* shader, const Target& target, ID3D11ShaderResourceView* const* inputs, UINT count,
               const Target* second = nullptr);
     const Projection* projection() const;
+    // SMAA: the shaders and lookup textures are made when it is first turned on (compiling them
+    // takes a moment).
+    bool prepareSmaa();
     void logStatus();
 
     ID3D11Device* device_ = nullptr;
     ID3D11DeviceContext* context_ = nullptr;
     bool ready_ = false;  // shaders compiled
+    bool smaaTried_ = false;
+    ID3D11PixelShader* smaaEdges_ = nullptr;
+    ID3D11PixelShader* smaaWeights_ = nullptr;
+    ID3D11PixelShader* smaaBlend_ = nullptr;
+    ID3D11ShaderResourceView* smaaArea_ = nullptr;
+    ID3D11ShaderResourceView* smaaSearch_ = nullptr;
+    Target smaaEdgesTarget_, smaaWeightsTarget_, smaaScene_;
+    uint32_t smoothed_ = 0;  // scenes since the last status line
     ID3D11VertexShader* vertex_ = nullptr;
     ID3D11PixelShader* prepass_ = nullptr;  // half-res view depth
     ID3D11PixelShader* gtao_ = nullptr;     // half-res (visibility, view depth)

@@ -1248,3 +1248,13 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   sub_823E1810 is the title's ceiling-strain shake (camera mode 12), not an impact shake. TENCHU_TRACE=shake,cheats logs both.
 - Parallel test runs: RECOMPLAUNCHER_DATA=<folder with a copy of the save and TenchuZ.ini> gives each run its own settings and save, so
   several run at once and the player's files are never touched.
+
+## Third graphics batch: FSR 1, SMAA (2026-12-30)
+- FSR 1 (renderer.cpp filter 3, fsr1_shader.h): psEasu enlarges sceneOnly (the copy before the HUD) into a window-size R10G10B10A2 target; Scaled()
+  returns RCAS of it where SceneMask() says scene, Catmull-Rom elsewhere. wantsSceneOnly() asks for the copy while fsrScaling_. It must stay off
+  when the window is not larger than the picture.
+- SMAA (post_effects smoothScene): hooked at the scene COPY draw (vs 327A2EFDD3DAD0BD, ps C148D5EC3D3F6D33), not at the composite. That copy
+  samples on texel corners (PA_SU_VTX_CNTL = 0, D3D9 half-pixel rule; authentic console softness), so anything looking for edges must run before it.
+  Shaders compile when it is first turned on (100-250 ms). SMAA.hlsl becomes a header through cmake/SmaaShader.cmake.
+- An effect that "runs" may still do nothing: compare its input and output (dumpframe: build/resolved), not only on/off shots with a moving player.
+- Control command `set <section> <key> <value>` switches any live setting: one run can shoot or time every state.

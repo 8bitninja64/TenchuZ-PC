@@ -15,6 +15,9 @@ std::filesystem::path userDataDirectory();
 
 namespace tz::host {
 
+// [display] upscale_filter: how the game's picture is enlarged to a larger window.
+enum class UpscaleFilter { Bicubic, Bilinear, Fsr };
+
 struct Settings {
     int revision = 0;             // [game] settings_revision: one-time default changes (instance())
     // Display
@@ -31,7 +34,7 @@ struct Settings {
     int hdrPeakNits = 0;          // brightest highlights (0 = the display's peak brightness)
     int hdrPaperWhiteNits = 0;    // mid tones and the menu (0 = Windows' SDR content brightness)
     int hdrHighlights = 100;      // highlight expansion of the 3D scene, percent (0 = none)
-    bool upscaleBicubic = true;   // upscale_filter: bicubic (Catmull-Rom) or bilinear
+    UpscaleFilter upscaleFilter = UpscaleFilter::Bicubic;  // upscale_filter: bicubic (Catmull-Rom), bilinear or fsr
     int consoleGammaRevision = 0; // [display] console_gamma_revision: turned off once after v0.6.0 (instance())
     bool consoleGamma = false;    // apply the display ramp the game gives the video output (gpu::displayRamp)
     // Graphics: effects the original does not have, on the 3D scene only (post_effects.h)
@@ -40,6 +43,7 @@ struct Settings {
     int aoRadius = 80;            // game units (about centimeters)
     bool indirectLight = false;   // experimental color bleeding with the ambient occlusion
     int sharpening = 0;           // contrast-adaptive sharpening, percent (0 = off)
+    bool smaa = false;            // [graphics] post_antialiasing: SMAA on the scene before the HUD
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
     bool smoothCutouts = false;   // cut-out edges (foliage, fences) smoothed over the MSAA samples
     bool stableBloom = true;      // bloom from the 720p footprint at resolution scales above 1

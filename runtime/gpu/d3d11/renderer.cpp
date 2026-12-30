@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "fsr1_shader.h"
 #include "perf_log.h"
 #include "host/overlay.h"
 #include "kernel/kernel.h"
@@ -45,7 +46,7 @@ Texture2D sceneOnly : register(t1);
 cbuffer Blit : register(b0) {
     uint hasScene;        // HDR: sceneOnly holds the image before the HUD
     uint swapRedBlue;     // the front buffer resolve swapped red and blue
-    uint filter;          // 0 bilinear, 1 Catmull-Rom (upscaling), 2 box (downscaling)
+    uint filter;          // 0 bilinear, 1 Catmull-Rom (upscaling), 2 box (downscaling), 3 FSR 1 (upscaling)
     uint taps;            // box: samples per axis
     float2 sourceSize;    // texels
     float2 footprint;     // source texels per window pixel
@@ -62,7 +63,10 @@ cbuffer Blit : register(b0) {
     uint hasDepth;
     uint hasRamp;         // apply the game's display ramp (gpu/display_ramp.h) last
     float rolloff;        // 0 = off: the brightest channel above 1 - 0.6 * rolloff approaches white
+    float rcasStrength;   // FSR 1: the sharpening after the upscale
+    int4 picture;         // FSR 1: first and last window pixel of the picture
 };
+Texture2D upscaled : register(t4);  // FSR 1: the scene without the HUD, enlarged by psEasu
 // The display ramp, as the console's video output applies it to every pixel it sends.
 Texture1D<float4> displayRamp : register(t3);
 float3 Display(float3 c) {
@@ -100,27 +104,37 @@ float3 Box(float2 uv) {
         for (uint x = 0; x < taps; ++x) sum += source.SampleLevel(linearSampler, start + step * float2(x, y), 0).rgb;
     return sum / (taps * taps);
 }
-float3 Scaled(float2 uv) {
+// The 3D scene (1) or the HUD, menus and movies (0): scene pixels still match the copy of the
+// target taken right after the scene composite, before the HUD was drawn over it (both compared
+// with the same bilinear samples, whatever the scaling filter).
+float SceneMask(float2 uv) {
+    if (!hasScene) return 0.0;
+    float3 shown = source.SampleLevel(linearSampler, uv, 0).rgb;
+    if (swapRedBlue) shown = shown.bgr;  // the front buffer resolve may swap red and blue, the copy does not
+    return all(abs(shown - sceneOnly.SampleLevel(linearSampler, uv, 0).rgb) <= 2.0 / 255.0) ? 1.0 : 0.0;
+}
+// FSR 1, first pass: the scene before the HUD at the window's size.
+float4 psEasu(Output i) : SV_Target { return float4(Easu(sceneOnly, i.uv * sourceSize - 0.5, int2(sourceSize)), 1.0); }
+// With FSR 1 the scene is read from psEasu's picture, sharpened; the HUD, menus and movies over it
+// keep the bicubic filter (they are flat art: FSR's sharpening would only harden their edges).
+float3 Scaled(Output i, float scene) {
+    [branch] if (filter == 3 && scene > 0.0) return Rcas(upscaled, int2(i.position.xy), picture, rcasStrength);
+    float2 uv = i.uv;
     float3 color;
-    if (filter == 1) color = CatmullRom(uv);
+    if (filter == 1 || filter == 3) color = CatmullRom(uv);
     else if (filter == 2) color = Box(uv);
     else color = source.SampleLevel(linearSampler, uv, 0).rgb;
     return swapRedBlue ? color.bgr : color;
 }
-float4 psScaled(Output i) : SV_Target { return float4(Display(Scaled(i.uv)), 1.0); }
+float4 psScaled(Output i) : SV_Target {
+    return float4(Display(Scaled(i, filter == 3 ? SceneMask(i.uv) : 0.0)), 1.0);
+}
 
 // HDR: alpha marks the 3D scene (1: highlights are expanded) apart from the HUD, menus and
-// movies (0: they stay at paper white). Scene pixels still match the copy of the target
-// taken right after the scene composite, before the HUD was drawn over it (both compared
-// with the same bilinear samples, whatever the scaling filter).
+// movies (0: they stay at paper white).
 float4 psMasked(Output i) : SV_Target {
-    float scene = 0.0;
-    if (hasScene) {
-        float3 shown = source.SampleLevel(linearSampler, i.uv, 0).rgb;
-        if (swapRedBlue) shown = shown.bgr;  // the front buffer resolve may swap red and blue, the copy does not
-        scene = all(abs(shown - sceneOnly.SampleLevel(linearSampler, i.uv, 0).rgb) <= 2.0 / 255.0) ? 1.0 : 0.0;
-    }
-    return float4(Display(Scaled(i.uv)), scene);
+    float scene = SceneMask(i.uv);
+    return float4(Display(Scaled(i, scene)), scene);
 }
 
 // Color grading of the 3D scene: the pixels that still match the copy taken before the HUD
@@ -159,13 +173,8 @@ float3 Grade(float3 color, float2 uv) {
     return pow(saturate(c), 1.0 / 2.2);
 }
 float4 psGraded(Output i) : SV_Target {
-    float3 color = Scaled(i.uv);
-    float scene = 0.0;
-    if (hasScene) {
-        float3 shown = source.SampleLevel(linearSampler, i.uv, 0).rgb;
-        if (swapRedBlue) shown = shown.bgr;
-        scene = all(abs(shown - sceneOnly.SampleLevel(linearSampler, i.uv, 0).rgb) <= 2.0 / 255.0) ? 1.0 : 0.0;
-    }
+    float scene = SceneMask(i.uv);
+    float3 color = Scaled(i, scene);
     return float4(Display(scene > 0.0 ? Grade(color, i.uv) : color), scene);
 }
 )";
@@ -207,6 +216,9 @@ template <typename T> void release(T*& object) {
     object = nullptr;
 }
 
+// FSR 1's sharpening in stops below its maximum: AMD's recommended default.
+constexpr float kRcasStops = 0.2f;
+
 // Layout of cbuffer Blit in kBlitShader.
 struct BlitConstants {
     uint32_t hasScene, swapRedBlue, filter, taps;
@@ -216,10 +228,10 @@ struct BlitConstants {
     float hazeColor[3], hazeInvDistance;
     float projA, projB, depthScale, depthOffset;
     uint32_t hasDepth, hasRamp;
-    float rolloff;
-    uint32_t unused;
+    float rolloff, rcasStrength;
+    int32_t picture[4];
 };
-static_assert(sizeof(BlitConstants) == 112, "Blit layout");
+static_assert(sizeof(BlitConstants) == 128, "Blit layout");
 
 // The color grading of kBlitShader's psGraded from the [color] settings.
 void gradingConstants(const host::Settings& s, BlitConstants& k) {
@@ -451,21 +463,27 @@ bool D3D11Renderer::initialize(HWND target) {
         return false;
     }
     host::overlay::initialize(window_, device_, context_);
-    ID3DBlob* vs = compile(kBlitShader, "vs", "vs_5_0");
-    ID3DBlob* ps = compile(kBlitShader, "ps", "ps_5_0");
-    ID3DBlob* swapped = compile(kBlitShader, "psSwapped", "ps_5_0");
+    const std::string blitSource = std::string(kFsr1Shader) + kBlitShader;
+    const char* blit = blitSource.c_str();
+    ID3DBlob* vs = compile(blit, "vs", "vs_5_0");
+    ID3DBlob* ps = compile(blit, "ps", "ps_5_0");
+    ID3DBlob* swapped = compile(blit, "psSwapped", "ps_5_0");
     if (!vs || !ps || !swapped) return false;
     device_->CreatePixelShader(swapped->GetBufferPointer(), swapped->GetBufferSize(), nullptr, &blitSwappedPixelShader_);
     release(swapped);
-    if (ID3DBlob* masked = compile(kBlitShader, "psMasked", "ps_5_0")) {
+    if (ID3DBlob* masked = compile(blit, "psMasked", "ps_5_0")) {
         device_->CreatePixelShader(masked->GetBufferPointer(), masked->GetBufferSize(), nullptr, &blitMaskedPixelShader_);
         release(masked);
     }
-    if (ID3DBlob* graded = compile(kBlitShader, "psGraded", "ps_5_0")) {
+    if (ID3DBlob* graded = compile(blit, "psGraded", "ps_5_0")) {
         device_->CreatePixelShader(graded->GetBufferPointer(), graded->GetBufferSize(), nullptr, &blitGradedPixelShader_);
         release(graded);
     }
-    if (ID3DBlob* scaled = compile(kBlitShader, "psScaled", "ps_5_0")) {
+    if (ID3DBlob* easu = compile(blit, "psEasu", "ps_5_0")) {
+        device_->CreatePixelShader(easu->GetBufferPointer(), easu->GetBufferSize(), nullptr, &easuPixelShader_);
+        release(easu);
+    }
+    if (ID3DBlob* scaled = compile(blit, "psScaled", "ps_5_0")) {
         device_->CreatePixelShader(scaled->GetBufferPointer(), scaled->GetBufferSize(), nullptr, &blitScaledPixelShader_);
         release(scaled);
     }
@@ -712,6 +730,37 @@ void D3D11Renderer::resizeIfNeeded() {
     if (hdr_) createHdrTextures();
 }
 
+// FSR 1's intermediate picture, at the window's size (10 bits: sharpening and grading follow).
+bool D3D11Renderer::ensureUpscaled() {
+    if (!easuPixelShader_) return false;
+    if (upscaledView_ && upscaledWidth_ == width_ && upscaledHeight_ == height_) return true;
+    releaseUpscaled();
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width_;
+    desc.Height = height_;
+    desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    ID3D11Texture2D* texture = nullptr;
+    if (FAILED(device_->CreateTexture2D(&desc, nullptr, &texture))) return false;
+    device_->CreateRenderTargetView(texture, nullptr, &upscaledTarget_);
+    device_->CreateShaderResourceView(texture, nullptr, &upscaledView_);
+    release(texture);  // the views hold it
+    if (!upscaledTarget_ || !upscaledView_) {
+        releaseUpscaled();
+        return false;
+    }
+    upscaledWidth_ = width_;
+    upscaledHeight_ = height_;
+    return true;
+}
+
+void D3D11Renderer::releaseUpscaled() {
+    release(upscaledTarget_);
+    release(upscaledView_);
+}
+
 void D3D11Renderer::present(ID3D11ShaderResourceView* source, bool swapRedBlue, ID3D11ShaderResourceView* sceneOnly,
                             const SceneDepth* depth) {
     presentFrame(source, swapRedBlue, sceneOnly, depth, false);
@@ -723,7 +772,7 @@ void D3D11Renderer::presentAgain() {
 }
 
 bool D3D11Renderer::wantsSceneOnly() const {
-    return hdr_ || (blitGradedPixelShader_ && host::colorGradingActive(host::settings()));
+    return hdr_ || fsrScaling_ || (blitGradedPixelShader_ && host::colorGradingActive(host::settings()));
 }
 
 void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedBlue, ID3D11ShaderResourceView* sceneOnly,
@@ -782,10 +831,21 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
         if (footprint > 1.001f) {
             constants.filter = 2;
             constants.taps = std::clamp(uint32_t(std::ceil(footprint - 0.001f)), 2u, 8u);
-        } else if (footprint < 0.999f && host::settings().upscaleBicubic) {
+        } else if (footprint < 0.999f && host::settings().upscaleFilter != host::UpscaleFilter::Bilinear) {
             constants.filter = 1;
         }
         if (!blitScaledPixelShader_) constants.filter = 0;
+        // FSR 1 enlarges the scene alone, from the copy before the HUD (wantsSceneOnly asks for it):
+        // an extra pass at the window's size, which the picture below reads where the scene shows.
+        fsrScaling_ = constants.filter == 1 && host::settings().upscaleFilter == host::UpscaleFilter::Fsr;
+        if (fsrScaling_ && sceneOnly && ensureUpscaled()) {
+            constants.filter = 3;
+            constants.rcasStrength = std::exp2(-kRcasStops);
+            constants.picture[0] = int32_t(std::ceil(viewport.TopLeftX - 0.5f));
+            constants.picture[1] = int32_t(std::ceil(viewport.TopLeftY - 0.5f));
+            constants.picture[2] = int32_t(std::ceil(viewport.TopLeftX + width - 0.5f)) - 1;
+            constants.picture[3] = int32_t(std::ceil(viewport.TopLeftY + height - 0.5f)) - 1;
+        }
         // Color grading needs the scene mask too: frames without a scene (menus, movies) stay as drawn.
         const host::Settings& settings = host::settings();
         const bool grade = sceneOnly && blitGradedPixelShader_ && host::colorGradingActive(settings);
@@ -822,25 +882,35 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
             }
             constants.hasRamp = displayRampActive_ ? 1u : 0u;
         }
+        context_->PSSetSamplers(0, 1, &linearSampler_);
+        context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+        context_->OMSetDepthStencilState(nullptr, 0);
+        context_->RSSetState(nullptr);
         if (hdr || constants.filter || grade || constants.hasRamp) {
             // The scene mask goes into alpha in HDR mode (kBlitShader psMasked, psGraded).
             writeBuffer(context_, blitConstants_, &constants, sizeof(constants));
+            if (constants.filter == 3) {
+                context_->OMSetRenderTargets(1, &upscaledTarget_, nullptr);
+                context_->PSSetShader(easuPixelShader_, nullptr, 0);
+                context_->PSSetConstantBuffers(0, 1, &blitConstants_);
+                context_->PSSetShaderResources(1, 1, &sceneOnly);
+                context_->Draw(3, 0);
+                context_->OMSetRenderTargets(1, &target, nullptr);
+            }
             context_->PSSetShader(grade ? blitGradedPixelShader_ : hdr ? blitMaskedPixelShader_ : blitScaledPixelShader_,
                                   nullptr, 0);
             context_->PSSetConstantBuffers(0, 1, &blitConstants_);
         } else {
             context_->PSSetShader(swapRedBlue ? blitSwappedPixelShader_ : blitPixelShader_, nullptr, 0);
         }
-        ID3D11ShaderResourceView* views[4] = {source, hdr || grade ? sceneOnly : nullptr, haze ? depth->view : nullptr,
-                                              constants.hasRamp ? displayRampView_ : nullptr};
-        context_->PSSetShaderResources(0, 4, views);
-        context_->PSSetSamplers(0, 1, &linearSampler_);
-        context_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
-        context_->OMSetDepthStencilState(nullptr, 0);
-        context_->RSSetState(nullptr);
+        ID3D11ShaderResourceView* views[5] = {source, hdr || grade || constants.filter == 3 ? sceneOnly : nullptr,
+                                              haze ? depth->view : nullptr,
+                                              constants.hasRamp ? displayRampView_ : nullptr,
+                                              constants.filter == 3 ? upscaledView_ : nullptr};
+        context_->PSSetShaderResources(0, 5, views);
         context_->Draw(3, 0);
-        ID3D11ShaderResourceView* none[4] = {};
-        context_->PSSetShaderResources(0, 4, none);
+        ID3D11ShaderResourceView* none[5] = {};
+        context_->PSSetShaderResources(0, 5, none);
     } else {
         // Nothing resolved yet: a slowly cycling color shows frame pacing.
         const float t = float(frame_) / 60.0f;

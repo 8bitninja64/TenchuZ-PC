@@ -307,11 +307,12 @@ choices = [
 [[options.categories.rows]]
 id = "upscale_filter"
 label = "Upscaling filter"
-help = "How the picture is enlarged to a larger window: bicubic is sharper, bilinear softer. A resolution above the window size is always averaged down."
+help = "How the picture is enlarged to a larger window: bicubic is sharper, bilinear softer, FSR 1 best for a resolution below the window size. A resolution above the window size is always averaged down."
 default = "bicubic"
 choices = [
   { id = "bicubic", label = "Bicubic (sharper)", set = { "display/upscale_filter" = "bicubic" } },
   { id = "bilinear", label = "Bilinear", set = { "display/upscale_filter" = "bilinear" } },
+  { id = "fsr", label = "FSR 1", set = { "display/upscale_filter" = "fsr" } },
 ]
 
 # The game turns console gamma off once in a TenchuZ.ini without console_gamma_revision = 1 (v0.6.0

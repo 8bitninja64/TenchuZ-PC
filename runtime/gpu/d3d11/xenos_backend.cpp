@@ -242,6 +242,8 @@ D3D11_COMPARISON_FUNC comparison(uint32_t function) {
 constexpr uint64_t kSceneCompositeShader = shader_cache::kSceneComposite;
 // The bloom chain's first step: 16 taps of the 1280x720 scene (fetch constant 1) into 320x180.
 constexpr uint64_t kBloomShrinkShader = 0x723D9B291D342106ull;
+// Copies the finished 3D scene to the target the composite reads, one full-screen rectangle.
+constexpr uint64_t kSceneCopyVertexShader = 0x327A2EFDD3DAD0BDull, kSceneCopyShader = 0xC148D5EC3D3F6D33ull;
 
 }  // namespace
 
@@ -1398,6 +1400,19 @@ struct XenosBackend::Impl {
         }
     }
 
+    // SMAA ([graphics] post_antialiasing): the copy of the finished scene reads it smoothed.
+    void substituteCopiedScene(const xenos::ShaderInfo& info, ID3D11ShaderResourceView** views, UINT count,
+                               const RenderTarget& target) {
+        ResolvedTexture* scene = count ? resolvedBinding(info, 0) : nullptr;
+        if (!scene || scene->depth || views[0] != scene->view || target.samples != 1 || scene->width != 1280 ||
+            scene->height != 720)
+            return;
+        if (auto* view = postEffects.smoothScene(scene->texture, scene->view)) {
+            views[0] = view;
+            forgetBoundState();  // the passes bound their own pipeline
+        }
+    }
+
     // Stable bloom ([graphics] stable_bloom): at resolution scales above 1 the bloom shrink
     // reads the scene box-filtered back to its guest size, the footprint its taps were made
     // for (post_effects.h). Normalized UVs, so the binding's texture scale stays right.
@@ -1849,6 +1864,8 @@ struct XenosBackend::Impl {
         } else if (ps && psHash == kBloomShrinkShader) {
             if (renderScale >= 2 && host::settings().stableBloom)
                 substituteBloomSource(ps->info, pixelViews, pixelViewCount);
+        } else if (ps && rectangles && vsHash == kSceneCopyVertexShader && psHash == kSceneCopyShader) {
+            if (host::settings().smaa) substituteCopiedScene(ps->info, pixelViews, pixelViewCount, *firstTarget);
         } else if (ps && rectangles && tracePostFx && firstTarget->samples == 1 && pixelViewCount >= 2) {
             noteCompositeCandidate(psHash, ps->info, pixelViewCount);
         }

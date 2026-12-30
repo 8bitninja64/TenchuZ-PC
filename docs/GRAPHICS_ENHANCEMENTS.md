@@ -23,8 +23,8 @@ Windows and Linux.
 | # | Enhancement | Fit for Tenchu Z | Effort | Risk | Verdict |
 |---|---|---|---|---|---|
 | 1 | Alpha-to-coverage for alpha-tested surfaces | Trees, leaves and hair: about 50 draws in a mission 1 frame (nearly all other draws have the test on but are solid) | Low-medium | Low: off uses the exact alpha test | **Shipped 2026-12-30** as `smooth_cutouts` (below) |
-| 2 | Render scale below 1 + FSR 1 upscaling | Weak GPUs (#9: Radeon Vega 3 at ~14 fps) and Steam Deck battery: render 540p-720p, upscale with AMD FSR 1 (MIT, spatial, no motion vectors needed). FSR 1 can also replace bicubic for scale 1-1.5 to big screens | Medium (scale < 1 through every scaled() path, FSR EASU+RCAS pass) | Medium: resolves and small targets at fractional scale need checking | Render scale below 1 **shipped**; FSR 1 still open |
-| 3 | Post-process AA (SMAA 1x) | Cheap AA for weak GPUs that turn MSAA off; also catches shader aliasing. MIT-licensed reference implementation | Medium | Low (scene only, before the HUD) | Recommended after 1-2 |
+| 2 | Render scale below 1 + FSR 1 upscaling | Weak GPUs (#9: Radeon Vega 3 at ~14 fps) and Steam Deck battery: render 540p-720p, upscale with AMD FSR 1 (MIT, spatial, no motion vectors needed). FSR 1 can also replace bicubic for scale 1-1.5 to big screens | Medium (scale < 1 through every scaled() path, FSR EASU+RCAS pass) | Medium: resolves and small targets at fractional scale need checking | **Shipped**: render scale below 1, and FSR 1 on 2026-12-30 (below) |
+| 3 | Post-process AA (SMAA 1x) | Cheap AA for weak GPUs that turn MSAA off; also catches shader aliasing. MIT-licensed reference implementation | Medium | Low (scene only, before the HUD) | **Shipped 2026-12-30** as `post_antialiasing` (below) |
 | 4 | Field of view slider (16:9) | Wider view in third person; needs the camera's FOV (camera vtable 0x821DB970) found and patched render-side; game culling follows the same projection | Medium (RE) | Medium: must not change AI or detection | Worth doing |
 | 5 | Texture dump and replacement packs | Proven pattern (Dolphin, PCSX2, RT64). Texture cache already hashes contents; needs stable hashing of Xenos tiled/DXT data, async loading, dump mode | Medium-high | Low when off | **Shipped** (`texture_packs`) |
 | 6 | Ultrawide (21:9, 32:9) | The game renders 1280x720 guest targets with a 16:9 HUD; widening needs the device size, EDRAM tiling, projection, culling and HUD anchoring patched | High | High | **Shipped** (ultrawide) |
@@ -94,3 +94,32 @@ Checked:
   720p 25.1, 23.8 and 23.8. One round each.
 - Linux: builds, and vkd3d-shader compiles all shaders with the new variants. The picture was not looked at there.
   Android: not tested.
+
+## Third batch of the audit: FSR 1 upscaling and SMAA
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[display] upscale_filter = fsr` | bicubic | AMD FSR 1 (EASU, then RCAS at AMD's default of 0.2 stops) enlarges the 3D scene. Only when the window is larger than the internal resolution. At once |
+| `[graphics] post_antialiasing = smaa` | off | SMAA 1x on the finished 3D scene, alone or on top of MSAA. At once |
+
+**FSR and the HUD.** The game draws its HUD into the scene's own target, so it cannot simply be drawn after the upscale.
+FSR reads the copy of the scene taken before the HUD, and the HUD, menus and movies keep the bicubic filter. During
+full-screen fades the scene no longer matches that copy, and those frames are bicubic too.
+
+**SMAA runs earlier than the other effects.** The game copies its finished scene with a full-screen draw that follows
+Direct3D 9's pixel rule: every pixel lands between four texels, so the copy is half a pixel soft, on the console as well.
+SMAA after that copy changed 0.13% of the pixels, because the stair steps were already blurred. Before it, it changes
+1.0% and the railings and roof lines come out smooth. Its edge threshold is 0.05 instead of 0.1: at 0.1 half as many
+pixels changed in this dark scenery.
+
+Checked:
+
+- Mission 1: FSR from 540p in a 1900-wide window and from 360p at 21:9, with color grading and haze; the HUD is the
+  bicubic one. SMAA at 720p without MSAA and at 1440p with 2x, with ambient occlusion and sharpening, and with FSR.
+- The HDR path with FSR on, forced on a monitor without HDR (only the picture before the HDR conversion was looked at).
+- Defaults: the presentation shaders before and after give identical bytes in 30 combinations of filter, mask and grading.
+- Speed, mission 1, unlimited, two rounds each in one run. SMAA: RTX 3070 at 4K 9.0 to 9.6 ms a frame, Intel UHD at 720p
+  36.0 to 37.3 ms. FSR on the Intel UHD, 1900-wide window: 540p with bicubic 34 fps, 540p with FSR 30, 720p with
+  bicubic 24, 720p with FSR 22.
+- Linux: builds; vkd3d-shader compiles all the new shaders, and SMAA run through DXVK gives the Windows picture. The game
+  itself was not looked at there. Android: not tested.

@@ -636,15 +636,17 @@ bool drawDisplay(Settings& st) {
         changed |= ImGui::SliderInt("Highlights", &st.hdrHighlights, 0, 200, "%d%%");
     }
     // Enlarging the image to a bigger window (an internal resolution above it is averaged).
-    static const char* const filters[] = {"Bicubic (sharper)", "Bilinear"};
-    if (ImGui::BeginCombo("Upscaling filter", filters[st.upscaleBicubic ? 0 : 1])) {
-        for (int i = 0; i < 2; ++i)
-            if (ImGui::Selectable(filters[i], st.upscaleBicubic == (i == 0))) {
-                st.upscaleBicubic = i == 0;
+    static const char* const filters[] = {"Bicubic (sharper)", "Bilinear", "FSR 1 (AMD)"};
+    if (ImGui::BeginCombo("Upscaling filter", filters[int(st.upscaleFilter)])) {
+        for (int i = 0; i < 3; ++i)
+            if (ImGui::Selectable(filters[i], int(st.upscaleFilter) == i)) {
+                st.upscaleFilter = UpscaleFilter(i);
                 changed = true;
             }
         ImGui::EndCombo();
     }
+    if (st.upscaleFilter == UpscaleFilter::Fsr)
+        ImGui::TextDisabled("For an internal resolution below the window size. The HUD stays bicubic.");
     // The display ramp the game loads into the video output (gpu::displayRamp): shadows as on a console.
     changed |= ImGui::Checkbox("Console gamma (as on a TV; black turns grey)", &st.consoleGamma);
     ImGui::Spacing();
@@ -712,6 +714,12 @@ bool drawGraphics(Settings& st) {
         changed |= ImGui::Checkbox("Indirect light (experimental)", &st.indirectLight);
     }
     ImGui::TextDisabled("Soft shadows in corners, under eaves and around objects on the ground.");
+    int postAntialiasing = st.smaa ? 1 : 0;
+    if (ImGui::Combo("Post anti-aliasing", &postAntialiasing, "Off\0SMAA\0")) {
+        st.smaa = postAntialiasing == 1;
+        changed = true;
+    }
+    ImGui::TextDisabled("Smooths the edges left in the 3D scene, alone or on top of MSAA.");
     changed |= ImGui::SliderInt("Sharpening", &st.sharpening, 0, 100, st.sharpening ? "%d%%" : "Off");
     changed |= ImGui::Checkbox("Stable bloom", &st.stableBloom);
     ImGui::TextDisabled("Above 720p internal resolution: bloom from the original footprint, no sparkle.");

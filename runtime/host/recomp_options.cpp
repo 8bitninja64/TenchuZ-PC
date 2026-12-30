@@ -137,10 +137,10 @@ std::vector<Category> build() {
     {
         Item filter;
         filter.label = "Upscaling Filter";
-        filter.help = "How the picture is enlarged to a bigger window.";
-        filter.choices = {"Bicubic", "Bilinear"};
-        filter.current = [](const Settings& st) { return st.upscaleBicubic ? 0 : 1; };
-        filter.set = [](Settings& st, int index) { st.upscaleBicubic = index == 0; };
+        filter.help = "Enlarges the picture to a bigger window.\nFSR 1: for low internal resolutions.";
+        filter.choices = {"Bicubic", "Bilinear", "FSR 1"};
+        filter.current = [](const Settings& st) { return int(st.upscaleFilter); };
+        filter.set = [](Settings& st, int index) { st.upscaleFilter = UpscaleFilter(index); };
         display.items.push_back(filter);
     }
     display.items.push_back(toggle("Console Gamma", "The brightness curve the game sets for the\nconsole's video output. Black turns grey.",
@@ -201,6 +201,15 @@ std::vector<Category> build() {
                                        &Settings::aoRadius, range(10, 400, 10), [](int v) { return std::to_string(v); }));
     graphics.items.push_back(toggle("Indirect Light", "Experimental, with ambient occlusion:\nlight bounced off nearby surfaces.",
                                     &Settings::indirectLight));
+    {
+        Item smoothing;
+        smoothing.label = "Post Anti-Aliasing";
+        smoothing.help = "SMAA smooths the edges left in the 3D scene.\nMay soften fine textures a little.";
+        smoothing.choices = {"Off", "SMAA"};
+        smoothing.current = [](const Settings& st) { return st.smaa ? 1 : 0; };
+        smoothing.set = [](Settings& st, int index) { st.smaa = index == 1; };
+        graphics.items.push_back(smoothing);
+    }
     graphics.items.push_back(list<int>("Sharpening", "Contrast-adaptive sharpening of the 3D scene.", &Settings::sharpening,
                                        range(0, 100, 10), percentOrOff));
     graphics.items.push_back(toggle("Stable Bloom", "Above 720p: bloom from the original\nfootprint, no sparkle.", &Settings::stableBloom));

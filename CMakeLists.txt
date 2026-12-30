@@ -157,6 +157,8 @@ add_library(TenchuRuntime OBJECT
     runtime/audio/xma.cpp
     runtime/movie/movie_player.cpp)
 target_include_directories(TenchuRuntime PUBLIC "${CMAKE_SOURCE_DIR}/runtime" "${TENCHU_SIMDE_DIR}")
+include(cmake/SmaaShader.cmake)
+target_include_directories(TenchuRuntime PRIVATE "${TENCHU_SMAA_DIR}")
 # Monocypher (Ed25519 for the player identity, BSD-2/CC0) compiles as C++ like the rest.
 set_source_files_properties(runtime/third_party/monocypher/monocypher.c PROPERTIES LANGUAGE CXX)
 if(WIN32)

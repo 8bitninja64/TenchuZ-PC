@@ -3,12 +3,16 @@
 #include "host/overlay.h"
 #include "host/settings.h"
 #include "host/aspect.h"
+#include "third_party/smaa/AreaTex.h"
+#include "third_party/smaa/SearchTex.h"
+#include "smaa_shader.h"
 #include <d3dcompiler.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <string>
 
 namespace tz::gpu {
 namespace {
@@ -284,6 +288,58 @@ float4 downsample(float4 position : SV_Position) : SV_Target {
 }
 )";
 
+// SMAA 1x (third_party/smaa) with its porting macros on this file's samplers. The passes draw the
+// same triangle as the others: the neighbor offsets its vertex shaders would interpolate are
+// linear in the position, so the pixel shaders compute them. The scene is gamma encoded, as SMAA
+// expects for its edges (its non-sRGB path). The HIGH preset with the ULTRA preset's threshold:
+// at 0.1 most edges of this game's dark scenes went unnoticed.
+const char* kSmaaPrefix = R"(
+cbuffer Smaa : register(b0) { float4 metrics; };  // 1 / size, size
+SamplerState pointClamp : register(s0);
+SamplerState linearClamp : register(s1);
+#define SMAA_RT_METRICS metrics
+#define SMAA_THRESHOLD 0.05
+#define SMAA_MAX_SEARCH_STEPS 16
+#define SMAA_MAX_SEARCH_STEPS_DIAG 8
+#define SMAA_CORNER_ROUNDING 25
+#define SMAA_CUSTOM_SL
+#define SMAATexture2D(tex) Texture2D tex
+#define SMAATexturePass2D(tex) tex
+#define SMAASampleLevelZero(tex, coord) tex.SampleLevel(linearClamp, coord, 0)
+#define SMAASampleLevelZeroPoint(tex, coord) tex.SampleLevel(pointClamp, coord, 0)
+#define SMAASampleLevelZeroOffset(tex, coord, offset) tex.SampleLevel(linearClamp, coord, 0, offset)
+#define SMAASample(tex, coord) tex.SampleLevel(linearClamp, coord, 0)
+#define SMAASamplePoint(tex, coord) tex.SampleLevel(pointClamp, coord, 0)
+#define SMAASampleOffset(tex, coord, offset) tex.SampleLevel(linearClamp, coord, 0, offset)
+#define SMAA_FLATTEN [flatten]
+#define SMAA_BRANCH [branch]
+#line 1
+)";
+const char* kSmaaPasses = R"(
+Texture2D first : register(t0);
+Texture2D second : register(t1);
+Texture2D third : register(t2);
+float2 smaaEdges(float4 position : SV_Position) : SV_Target {
+    float2 uv = position.xy * metrics.xy;
+    float4 offsets[3];
+    SMAAEdgeDetectionVS(uv, offsets);
+    return SMAAColorEdgeDetectionPS(uv, offsets, first);
+}
+float4 smaaWeights(float4 position : SV_Position) : SV_Target {
+    float2 uv = position.xy * metrics.xy, pixel;
+    float4 offsets[3];
+    SMAABlendingWeightCalculationVS(uv, pixel, offsets);
+    return SMAABlendingWeightCalculationPS(uv, pixel, offsets, first, second, third, 0.0);
+}
+float4 smaaBlend(float4 position : SV_Position) : SV_Target {
+    float2 uv = position.xy * metrics.xy;
+    float4 offset;
+    SMAANeighborhoodBlendingVS(uv, offset);
+    // Alpha stays exactly as resolved.
+    return float4(SMAANeighborhoodBlendingPS(uv, offset, first, second).rgb, first.Load(int3(position.xy, 0)).a);
+}
+)";
+
 float dot3(const float a[3], const float b[3]) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 float length3(const float a[3]) { return std::sqrt(dot3(a, a)); }
 
@@ -484,6 +540,74 @@ void PostEffects::pass(ID3D11PixelShader* shader, const Target& target, ID3D11Sh
     context_->OMSetRenderTargets(0, nullptr, nullptr);
 }
 
+bool PostEffects::prepareSmaa() {
+    if (smaaTried_) return smaaBlend_ != nullptr;
+    smaaTried_ = true;
+    const auto start = std::chrono::steady_clock::now();
+    const std::string source =
+        std::string(kSmaaPrefix) + reinterpret_cast<const char*>(kSmaaShader) + kSmaaPasses;
+    auto shader = [&](const char* entry) {
+        ID3DBlob *code = nullptr, *errors = nullptr;
+        ID3D11PixelShader* result = nullptr;
+        if (SUCCEEDED(D3DCompile(source.data(), source.size(), "smaa", nullptr, nullptr, entry, "ps_5_0", 0, 0, &code, &errors)))
+            device_->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &result);
+        else
+            logf("[postfx] %s: %s", entry, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "");
+        release(errors);
+        release(code);
+        return result;
+    };
+    auto lookup = [&](UINT width, UINT height, DXGI_FORMAT format, const void* bytes, UINT pitch) {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = width;
+        desc.Height = height;
+        desc.MipLevels = desc.ArraySize = 1;
+        desc.Format = format;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        const D3D11_SUBRESOURCE_DATA data{bytes, pitch, 0};
+        ID3D11Texture2D* texture = nullptr;
+        ID3D11ShaderResourceView* view = nullptr;
+        if (SUCCEEDED(device_->CreateTexture2D(&desc, &data, &texture)))
+            device_->CreateShaderResourceView(texture, nullptr, &view);
+        release(texture);  // the view holds it
+        return view;
+    };
+    static_assert(sizeof(areaTexBytes) == AREATEX_SIZE && sizeof(searchTexBytes) == SEARCHTEX_SIZE);
+    smaaArea_ = lookup(AREATEX_WIDTH, AREATEX_HEIGHT, DXGI_FORMAT_R8G8_UNORM, areaTexBytes, AREATEX_PITCH);
+    smaaSearch_ = lookup(SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, DXGI_FORMAT_R8_UNORM, searchTexBytes, SEARCHTEX_PITCH);
+    smaaEdges_ = shader("smaaEdges");
+    smaaWeights_ = shader("smaaWeights");
+    if (smaaArea_ && smaaSearch_ && smaaEdges_ && smaaWeights_) smaaBlend_ = shader("smaaBlend");
+    logf("[postfx] SMAA %s (%.0f ms)", smaaBlend_ ? "ready" : "unavailable",
+         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    return smaaBlend_ != nullptr;
+}
+
+ID3D11ShaderResourceView* PostEffects::smoothScene(ID3D11Texture2D* scene, ID3D11ShaderResourceView* sceneView) {
+    if (!ready_ || !host::settings().smaa || !prepareSmaa()) return nullptr;
+    D3D11_TEXTURE2D_DESC desc{};
+    scene->GetDesc(&desc);
+    if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.SampleDesc.Count != 1 ||
+        !ensure(smaaEdgesTarget_, desc.Width, desc.Height, DXGI_FORMAT_R8G8_UNORM) ||
+        !ensure(smaaWeightsTarget_, desc.Width, desc.Height, DXGI_FORMAT_R8G8B8A8_UNORM) ||
+        !ensure(smaaScene_, desc.Width, desc.Height, desc.Format))
+        return nullptr;
+    bindCommonState();
+    const float metrics[4] = {1.0f / float(desc.Width), 1.0f / float(desc.Height), float(desc.Width), float(desc.Height)};
+    writeConstants(metrics, sizeof(metrics));
+    const float zero[4] = {0, 0, 0, 0};
+    context_->ClearRenderTargetView(smaaEdgesTarget_.target, zero);  // pixels without an edge are discarded
+    pass(smaaEdges_, smaaEdgesTarget_, &sceneView, 1);
+    ID3D11ShaderResourceView* weights[3] = {smaaEdgesTarget_.view, smaaArea_, smaaSearch_};
+    pass(smaaWeights_, smaaWeightsTarget_, weights, 3);
+    ID3D11ShaderResourceView* blend[2] = {sceneView, smaaWeightsTarget_.view};
+    pass(smaaBlend_, smaaScene_, blend, 2);
+    ++smoothed_;
+    return smaaScene_.view;
+}
+
 ID3D11ShaderResourceView* PostEffects::processScene(ID3D11Texture2D* scene, ID3D11ShaderResourceView* sceneView,
                                                     ID3D11Texture2D* depth, ID3D11ShaderResourceView* depthView,
                                                     uint64_t generation) {
@@ -644,9 +768,9 @@ void PostEffects::logStatus() {
     } else {
         logf("[postfx] camera: none this frame (%u depth-writing draws offered)", offered_);
     }
-    logf("[postfx] composites: %u processed, %u left alone%s%s", applied_, skippedCount_,
+    logf("[postfx] SMAA: %u scenes; composites: %u processed, %u left alone%s%s", smoothed_, applied_, skippedCount_,
          skipReason_ ? "; last reason: " : "", skipReason_ ? skipReason_ : "");
-    applied_ = skippedCount_ = 0;
+    smoothed_ = applied_ = skippedCount_ = 0;
     skipReason_ = nullptr;
 }
 

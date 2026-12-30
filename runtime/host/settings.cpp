@@ -101,7 +101,9 @@ hdr_paper_white_nits = 0
 ; How strongly highlights of the 3D scene are expanded, in percent (0 = none: the SDR
 ; look at paper white; above 100 brightens mid tones too). The HUD stays at paper white.
 hdr_highlights = 100
-; Filter that enlarges the game image to a larger window: bicubic (sharper) or bilinear.
+; Filter that enlarges the game image to a larger window: bicubic (sharper), bilinear or fsr
+; (AMD FSR 1: clean edges and sharpening on the 3D scene, meant for a resolution_scale below
+; the window size; the HUD, menus and movies stay bicubic).
 ; An internal resolution above the window size is always averaged down (no shimmer).
 upscale_filter = bicubic
 ; The brightness curve the game sets for the console's video output (dark areas a little
@@ -120,6 +122,9 @@ ao_radius = 80
 ; Experimental, with ambient occlusion: light bounced off nearby surfaces tints what
 ; faces them (color bleeding near bright walls and lanterns).
 indirect_light = false
+; Smooths the remaining jagged edges of the finished 3D scene (the HUD is not affected): off
+; or smaa. Works alone or on top of msaa; may soften fine texture detail a little.
+post_antialiasing = off
 ; Contrast-adaptive sharpening of the 3D scene in percent (0 = off).
 sharpening = 0
 ; At resolution_scale 2 and above, bloom samples the scene averaged to 720p like the
@@ -405,7 +410,10 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "hdr_peak_nits") settings.hdrPeakNits = automatic(std::stoi(value), 80, 10000);
             else if (key == "hdr_paper_white_nits") settings.hdrPaperWhiteNits = automatic(std::stoi(value), 80, 1000);
             else if (key == "hdr_highlights") settings.hdrHighlights = std::clamp(std::stoi(value), 0, 200);
-            else if (key == "upscale_filter") settings.upscaleBicubic = value != "bilinear";
+            else if (key == "upscale_filter")
+                settings.upscaleFilter = value == "bilinear" ? UpscaleFilter::Bilinear
+                                         : value == "fsr"    ? UpscaleFilter::Fsr
+                                                             : UpscaleFilter::Bicubic;
             else if (key == "console_gamma") settings.consoleGamma = parseBool(value);
             else if (key == "console_gamma_revision") settings.consoleGammaRevision = std::stoi(value);
         } else if (section == "graphics") {
@@ -413,6 +421,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "ao_strength") settings.aoStrength = std::clamp(std::stoi(value), 0, 200);
             else if (key == "ao_radius") settings.aoRadius = std::clamp(std::stoi(value), 10, 400);
             else if (key == "indirect_light") settings.indirectLight = parseBool(value);
+            else if (key == "post_antialiasing") settings.smaa = value == "smaa";
             else if (key == "sharpening") settings.sharpening = std::clamp(std::stoi(value), 0, 100);
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
             else if (key == "shadow_quality") settings.shadowQuality = value == "very_high" ? 2 : value == "high" ? 1 : 0;
@@ -637,6 +646,8 @@ Settings defaultSettings() {
 void setOriginalLookAndRules(Settings& s) {
     s.ambientOcclusion = s.indirectLight = s.smoothCutouts = false;
     s.sharpening = 0;
+    s.smaa = false;
+    if (s.upscaleFilter == UpscaleFilter::Fsr) s.upscaleFilter = UpscaleFilter::Bicubic;  // FSR sharpens
     s.msaa = 2;
     s.characterShadows = s.depthOfField = true;
     s.stableBloom = true;  // above 720p it keeps the original's bloom
@@ -687,6 +698,10 @@ bool parseAspectRatio(const std::string& text, float& aspect) {
     return true;
 }
 
+static const char* upscaleFilterText(UpscaleFilter filter) {
+    return filter == UpscaleFilter::Fsr ? "fsr" : filter == UpscaleFilter::Bilinear ? "bilinear" : "bicubic";
+}
+
 std::string aspectRatioText(float aspect) {
     if (aspect <= 0.0f) return "auto";
     static const struct { int width, height; } named[] = {{16, 9}, {21, 9}, {32, 9}, {48, 9}};
@@ -726,13 +741,14 @@ void saveSettings() {
         {"display", "hdr_peak_nits", std::to_string(s.hdrPeakNits)},
         {"display", "hdr_paper_white_nits", std::to_string(s.hdrPaperWhiteNits)},
         {"display", "hdr_highlights", std::to_string(s.hdrHighlights)},
-        {"display", "upscale_filter", s.upscaleBicubic ? "bicubic" : "bilinear"},
+        {"display", "upscale_filter", upscaleFilterText(s.upscaleFilter)},
         {"display", "console_gamma", text(s.consoleGamma)},
         {"display", "console_gamma_revision", std::to_string(s.consoleGammaRevision)},
         {"graphics", "ambient_occlusion", text(s.ambientOcclusion)},
         {"graphics", "ao_strength", std::to_string(s.aoStrength)},
         {"graphics", "ao_radius", std::to_string(s.aoRadius)},
         {"graphics", "indirect_light", text(s.indirectLight)},
+        {"graphics", "post_antialiasing", s.smaa ? "smaa" : "off"},
         {"graphics", "sharpening", std::to_string(s.sharpening)},
         {"graphics", "stable_bloom", text(s.stableBloom)},
         {"graphics", "character_shadows", text(s.characterShadows)},

@@ -107,6 +107,9 @@ Set-Content -LiteralPath "$Out/$licenses/xenonrecomp/README.txt" -Encoding ascii
   "and TinySHA1 (ISC-style notice). Source: https://github.com/hedge-dev/XenonRecomp plus the",
   "patches; tools/setup_generator.py reproduces the tree.")
 Copy-To "$licenses/simde" @("$simde/COPYING")
+# Shaders inside the program: SMAA and AMD FSR 1 (both MIT).
+Copy-To "$licenses/smaa" @("runtime/third_party/smaa/LICENSE.txt")
+Copy-To "$licenses/fsr1" @("third_party_licenses/FidelityFX-FSR1.txt")
 
 # Never ship anything derived from the game.
 $forbidden = '^(tenchu_game\.(dll|lib|exp|pdb)|ppc_recomp\.\d+\.cpp|ppc_func_mapping\.cpp|ppc_module\.cpp|ppc_recomp_shared\.h|default\.xex|TenchuZ\.ini)$'

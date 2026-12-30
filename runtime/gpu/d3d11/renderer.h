@@ -26,7 +26,7 @@ public:
 
     // Shows a frame. `source` is the front buffer contents when available;
     // `swapRedBlue` is set when it was resolved with red and blue exchanged. `sceneOnly`
-    // (HDR output or color grading) is the same image before the HUD was drawn, without the
+    // (HDR output, color grading or FSR 1) is the same image before the HUD was drawn, without the
     // swap; `depth` (haze) the scene's depth.
     void present(ID3D11ShaderResourceView* source, bool swapRedBlue = false,
                  ID3D11ShaderResourceView* sceneOnly = nullptr, const SceneDepth* depth = nullptr);
@@ -34,7 +34,7 @@ public:
     void presentAgain();
     // True while the swap chain is HDR10 (frames then want a sceneOnly image).
     bool hdrOutput() const { return hdr_; }
-    // True when frames should come with a sceneOnly image: HDR output or color grading.
+    // True when frames should come with a sceneOnly image: HDR output, color grading or FSR 1.
     bool wantsSceneOnly() const;
     // True when Present's vsync interval holds frames at the frame rate limit.
     bool pacedByVsync() const;
@@ -85,6 +85,14 @@ private:
     ID3D11ShaderResourceView* lastSceneOnly_ = nullptr;
     // Color grading ([color]): the game image graded where it still matches sceneOnly.
     ID3D11PixelShader* blitGradedPixelShader_ = nullptr;
+    // FSR 1 ([display] upscale_filter = fsr): the scene before the HUD, enlarged to the window.
+    bool ensureUpscaled();
+    void releaseUpscaled();
+    ID3D11PixelShader* easuPixelShader_ = nullptr;
+    ID3D11RenderTargetView* upscaledTarget_ = nullptr;
+    ID3D11ShaderResourceView* upscaledView_ = nullptr;
+    UINT upscaledWidth_ = 0, upscaledHeight_ = 0;
+    bool fsrScaling_ = false;  // chosen, and the window is larger than the game's picture
     SceneDepth lastDepth_;  // view held (AddRef) for presentAgain
     void resizeIfNeeded();
     uint32_t refreshRate() const;

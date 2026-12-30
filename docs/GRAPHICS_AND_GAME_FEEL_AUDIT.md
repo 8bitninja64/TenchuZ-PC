@@ -5,6 +5,8 @@ Date: 2026-12-30. Audited revision: `main` at `ea019e6`. The audit itself change
 > **Update, same day.** Roadmap items 1 to 4 are built, off or neutral by default. The tables below describe the state
 > before that work. Measurements and limits: [GRAPHICS_ENHANCEMENTS.md](GRAPHICS_ENHANCEMENTS.md).
 > **Update, second batch.** Items 5 and 6 are built too, off by default.
+> **Update, third batch.** Items 7 (FSR 1) and 8 (SMAA) are built too, off by default. The HUD is not drawn after the
+> upscale as section 5 asks; it keeps the bicubic filter instead, so FSR never sharpens it.
 >
 > **Correction on camera shake.** This report took `sub_823E1810` for an impact shake. It only runs while the ninja's
 > strength gives out on a ceiling (camera mode 12); fights never shake the original's camera. Item 6 therefore became a
