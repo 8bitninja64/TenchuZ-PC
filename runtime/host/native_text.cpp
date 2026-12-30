@@ -361,7 +361,7 @@ bool Atlas::place(int w, int h, Glyphs& out) {
                               [&](const Shelf& s) { return s.h == height && s.x + w + kPad <= kSize; });
     if (shelf == shelves_.end()) {
         const int y = shelves_.empty() ? 0 : shelves_.back().y + shelves_.back().h;
-        if (y + height > kSize) return false;
+        if (y + height > kHeight) return false;
         shelf = shelves_.insert(shelves_.end(), Shelf{0, y, height});
     }
     out = {shelf->x, shelf->y, w, h};
@@ -471,7 +471,8 @@ std::vector<uint8_t> Atlas::xpr2(const std::string& textureName) const {
     // header, 0x800 bytes of resource headers, then the texture data.
     constexpr uint32_t kHeaderSize = 0x800;
     constexpr uint32_t kBlocks = kSize / 4;
-    constexpr uint32_t kDataSize = kBlocks * kBlocks * 16;
+    constexpr uint32_t kRows = kHeight / 4;
+    constexpr uint32_t kDataSize = kBlocks * kRows * 16;
     std::vector<uint8_t> file(12 + kHeaderSize + kDataSize);
     std::memcpy(file.data(), "XPR2", 4);
     put32be(file, 4, kHeaderSize);
@@ -484,7 +485,7 @@ std::vector<uint8_t> Atlas::xpr2(const std::string& textureName) const {
     put32be(file, 28, 0x20 + 52);
     // D3DTexture header (as option.xpr's): common, ref count, fences, flushes, then the
     // six-dword fetch constant: tiled 2D texture, pitch kSize / 32, DXT4/5 with 8-in-16 endian,
-    // base offset 0 into the data, size kSize x kSize, the game's swizzle and mip words.
+    // base offset 0 into the data, size kSize x kHeight, the game's swizzle and mip words.
     const size_t h = 12 + 0x20;
     put32be(file, h + 0, 3);
     put32be(file, h + 4, 1);
@@ -492,7 +493,7 @@ std::vector<uint8_t> Atlas::xpr2(const std::string& textureName) const {
     put32be(file, h + 24, 0xFFFF0000);
     put32be(file, h + 28, 0x80000002u | (uint32_t(kSize / 32) << 22));
     put32be(file, h + 32, 0x00000054);
-    put32be(file, h + 36, uint32_t(kSize - 1) << 13 | uint32_t(kSize - 1));
+    put32be(file, h + 36, uint32_t(kHeight - 1) << 13 | uint32_t(kSize - 1));
     put32be(file, h + 40, 0x00000D10);
     put32be(file, h + 44, 0);
     put32be(file, h + 48, 0x00000A00);
@@ -500,7 +501,7 @@ std::vector<uint8_t> Atlas::xpr2(const std::string& textureName) const {
     std::memcpy(file.data() + 12 + 0x20 + 52, name.data(), name.size());
     // Texture data: DXT5 blocks in tiled order, each 16-bit pair byte-swapped (endian 1).
     uint8_t* data = file.data() + 12 + kHeaderSize;
-    for (uint32_t by = 0; by < kBlocks; ++by)
+    for (uint32_t by = 0; by < kRows; ++by)
         for (uint32_t bx = 0; bx < kBlocks; ++bx) {
             uint8_t coverage[16];
             for (int y = 0; y < 4; ++y)

@@ -61,6 +61,7 @@ cbuffer Blit : register(b0) {
     float depthScale, depthOffset;
     uint hasDepth;
     uint hasRamp;         // apply the game's display ramp (gpu/display_ramp.h) last
+    float rolloff;        // 0 = off: the brightest channel above 1 - 0.6 * rolloff approaches white
 };
 // The display ramp, as the console's video output applies it to every pixel it sends.
 Texture1D<float4> displayRamp : register(t3);
@@ -133,10 +134,17 @@ float3 Grade(float3 color, float2 uv) {
     if (hazeAmount > 0.0 && hasDepth) {
         uint width, height;
         sceneDepth.GetDimensions(width, height);
-        int2 p = min(int2(uv * float2(width, height)), int2(width, height) - 1);
-        float zNdc = (sceneDepth.Load(int3(p, 0)).y - depthOffset) / depthScale;
-        float z = zNdc >= 1.0 ? 1e9 : projB / (zNdc - projA);  // the far plane and the cleared sky
-        c = lerp(c, hazeColor, hazeAmount * (1.0 - exp(-max(z, 0.0) * hazeInvDistance)));
+        int2 p = int2(uv * float2(width, height)), last = int2(width, height) - 1;
+        // The depth has one value per pixel, the color is antialiased: the mean of the haze around the
+        // pixel (3x3 tent) keeps edges against the sky from turning jagged.
+        float thickness = 0.0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                float zNdc = (sceneDepth.Load(int3(clamp(p + int2(x, y), 0, last), 0)).y - depthOffset) / depthScale;
+                float z = zNdc >= 1.0 ? 1e9 : projB / (zNdc - projA);  // the far plane and the cleared sky
+                thickness += (1.0 - exp(-max(z, 0.0) * hazeInvDistance)) * (2 - abs(x)) * (2 - abs(y)) / 16.0;
+            }
+        c = lerp(c, hazeColor, hazeAmount * thickness);
     }
     float luminance = dot(c, kLuma);
     if (luminance > 0.0) c *= 0.18 * pow(luminance / 0.18, contrast) / luminance;
@@ -144,6 +152,10 @@ float3 Grade(float3 color, float2 uv) {
     float high = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
     float chroma = high > 0.0 ? (high - low) / high : 0.0;
     c = max(luminance + (c - luminance) * saturation * (1.0 + vibrance * (1.0 - chroma)), 0.0);
+    // Highlight roll-off: the three channels shrink together, so hues stay.
+    high = max(c.r, max(c.g, c.b));
+    float knee = 1.0 - 0.6 * rolloff;
+    if (rolloff > 0.0 && high > knee) c *= (knee + (1.0 - knee) * (1.0 - exp((knee - high) / (1.0 - knee)))) / high;
     return pow(saturate(c), 1.0 / 2.2);
 }
 float4 psGraded(Output i) : SV_Target {
@@ -203,7 +215,9 @@ struct BlitConstants {
     float contrast, saturation, vibrance, hazeAmount;
     float hazeColor[3], hazeInvDistance;
     float projA, projB, depthScale, depthOffset;
-    uint32_t hasDepth, hasRamp, unused[2];
+    uint32_t hasDepth, hasRamp;
+    float rolloff;
+    uint32_t unused;
 };
 static_assert(sizeof(BlitConstants) == 112, "Blit layout");
 
@@ -778,6 +792,7 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
         const bool haze = grade && settings.haze > 0 && depth && depth->view;
         if (grade) {
             gradingConstants(settings, constants);
+            constants.rolloff = hdr ? 0.0f : float(settings.highlightRolloff) / 100.0f;  // HDR has the room
             if (haze) {
                 constants.hasDepth = 1;
                 constants.projA = depth->projA;

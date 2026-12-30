@@ -98,14 +98,14 @@ int main() {
 
     // The bundle: header fields as the game's option.xpr, data decodes to the coverage.
     const std::vector<uint8_t> file = atlas.xpr2("recomp_words");
-    CHECK(file.size() == 12 + 0x800 + size_t(Atlas::kSize) * Atlas::kSize);
-    CHECK(std::memcmp(file.data(), "XPR2", 4) == 0 && be32(file, 4) == 0x800 && be32(file, 8) == uint32_t(Atlas::kSize) * Atlas::kSize);
+    CHECK(file.size() == 12 + 0x800 + size_t(Atlas::kSize) * Atlas::kHeight);
+    CHECK(std::memcmp(file.data(), "XPR2", 4) == 0 && be32(file, 4) == 0x800 && be32(file, 8) == uint32_t(Atlas::kSize) * Atlas::kHeight);
     CHECK(be32(file, 12) == 1 && std::memcmp(file.data() + 16, "TX2D", 4) == 0);
     const size_t h = 12 + be32(file, 20);
-    CHECK(be32(file, h + 28) == (0x80000002u | uint32_t(Atlas::kSize / 32) << 22) && be32(file, h + 32) == 0x54 && be32(file, h + 36) == (uint32_t(Atlas::kSize - 1) << 13 | uint32_t(Atlas::kSize - 1)));
+    CHECK(be32(file, h + 28) == (0x80000002u | uint32_t(Atlas::kSize / 32) << 22) && be32(file, h + 32) == 0x54 && be32(file, h + 36) == (uint32_t(Atlas::kHeight - 1) << 13 | uint32_t(Atlas::kSize - 1)));
     const uint8_t* data = file.data() + 12 + 0x800;
     int worst = 0;
-    for (uint32_t by = 0; by < uint32_t(Atlas::kSize / 4); ++by)
+    for (uint32_t by = 0; by < uint32_t(Atlas::kHeight / 4); ++by)
         for (uint32_t bx = 0; bx < uint32_t(Atlas::kSize / 4); ++bx) {
             uint8_t raw[16];
             std::memcpy(raw, data + size_t(tiledOffset(bx, by, Atlas::kSize / 4, 4)) * 16, 16);

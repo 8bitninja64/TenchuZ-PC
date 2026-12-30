@@ -3,6 +3,8 @@
 // show as the nearest choice until changed.
 #include "host/recomp_options.h"
 
+#include "host/color_presets.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -190,7 +192,7 @@ std::vector<Category> build() {
                                       [](int v) { return v <= 1 ? std::string("Off") : std::to_string(v) + "x"; }, true));
     out.push_back(display);
 
-    Category graphics{"Graphics", "Effects the original does not have.", {}};
+    Category graphics{"Graphics", "The game's effects, and new ones.", {}};
     graphics.items.push_back(toggle("Ambient Occlusion", "Soft shadows in corners, under eaves\nand around objects on the ground.",
                                     &Settings::ambientOcclusion));
     graphics.items.push_back(list<int>("Occlusion Strength", "How dark the ambient occlusion is.", &Settings::aoStrength,
@@ -202,10 +204,24 @@ std::vector<Category> build() {
     graphics.items.push_back(list<int>("Sharpening", "Contrast-adaptive sharpening of the 3D scene.", &Settings::sharpening,
                                        range(0, 100, 10), percentOrOff));
     graphics.items.push_back(toggle("Stable Bloom", "Above 720p: bloom from the original\nfootprint, no sparkle.", &Settings::stableBloom));
+    graphics.items.push_back(list<int>("Bloom Strength", "Glow around bright light.\n100%: the original.", &Settings::bloomStrength,
+                                       range(0, 150, 10), percentOrOff));
+    graphics.items.push_back(list<int>("Motion Blur", "The game's blur in kills and effects.\n100%: the original.",
+                                       &Settings::motionBlur, range(0, 100, 10), percentOrOff));
     graphics.items.push_back(toggle("Character Shadows", "Shadows of characters and objects.\nOff is faster on integrated graphics.",
                                     &Settings::characterShadows));
     graphics.items.push_back(toggle("Depth of Field", "The original blurs distant scenery slightly.\nOff keeps everything sharp.",
                                     &Settings::depthOfField));
+    {
+        Item strength = list<int>("Depth of Field Strength", "How strong the depth of field is.\n100%: the original.",
+                                  &Settings::depthOfFieldStrength, range(0, 100, 10), percent);
+        strength.enabled = [] { return settings().depthOfField; };
+        graphics.items.push_back(strength);
+        Item cutouts = toggle("Smooth Cut-Out Edges", "Leaves, fences and cloth without jagged edges.\nNeeds Anti-Aliasing, best at 4x or 8x.",
+                              &Settings::smoothCutouts);
+        cutouts.enabled = [] { return settings().msaa > 1; };
+        graphics.items.push_back(cutouts);
+    }
     {
         Item packs = toggle("Texture Packs", "Replacement textures from mods/textures.", &Settings::texturePacks);
         packs.applied = [] { gpu::texture_replace::reload(); };
@@ -219,6 +235,22 @@ std::vector<Category> build() {
     out.push_back(graphics);
 
     Category color{"Color & Lighting", "Color grading of the 3D scene.\nThe HUD and menus keep their colors.", {}};
+    {
+        Item preset;
+        preset.label = "Color Preset";
+        preset.help = "A ready-made look for the settings below.";
+        for (const ColorPreset& p : kColorPresets) preset.choices.push_back(p.name);
+        preset.choices.push_back("Custom");  // shown when the settings match no preset; choosing it changes nothing
+        preset.current = [](const Settings& st) {
+            int index = 0;
+            while (index < int(std::size(kColorPresets)) && !matches(st, kColorPresets[index])) ++index;
+            return index;
+        };
+        preset.set = [](Settings& st, int index) {
+            if (index < int(std::size(kColorPresets))) applyPreset(st, kColorPresets[index]);
+        };
+        color.items.push_back(preset);
+    }
     color.items.push_back(list<float>("Exposure", "Brightness of the 3D scene, in stops.", &Settings::exposure,
                                       {-2.0f, -1.5f, -1.0f, -0.75f, -0.5f, -0.25f, 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f},
                                       [](float v) {
@@ -242,6 +274,8 @@ std::vector<Category> build() {
     color.items.push_back(list<int>("Saturation", "Color strength.", &Settings::saturation, range(0, 200, 10), percent));
     color.items.push_back(list<int>("Vibrance", "Saturates muted colors more than vivid ones.", &Settings::vibrance,
                                     range(0, 100, 10), percent));
+    color.items.push_back(list<int>("Highlight Roll-Off", "Bright light fades softly toward white.\nNot used with HDR.",
+                                    &Settings::highlightRolloff, range(0, 100, 10), percentOrOff));
     color.items.push_back(list<int>("Atmospheric Haze", "Distant scenery fades into the haze color.\nHaze color: F1/Esc > Color.",
                                     &Settings::haze, range(0, 100, 10), percentOrOff));
     {
@@ -460,6 +494,18 @@ std::vector<Category> build() {
         game.items.push_back(language);
     }
     game.items.push_back(toggle("Check for Updates", "Look for a newer release when the game starts.", &Settings::updateCheck));
+    {
+        Item original;
+        original.label = "Original Look and Rules";
+        original.help = "The picture and rules of the Xbox 360 game.\nResolution, controls, mods and cheats stay.";
+        original.kind = Kind::Action;
+        original.confirm = true;
+        original.resettable = false;
+        original.action = restoreOriginal;
+        original.results = {"The original look and rules are set."};
+        original.result = [] { return std::string("The original look and rules are set."); };
+        game.items.push_back(original);
+    }
     if (launcher_link::available()) {
         Item launcher;
         launcher.label = "Open Launcher";
@@ -543,6 +589,12 @@ void resetToDefaults() {
             item.set(st, item.current(defaults));
             if (item.applied) item.applied();
         }
+    saveSettings();
+}
+
+void restoreOriginal() {
+    setOriginalLookAndRules(editableSettings());
+    playas::prepare();
     saveSettings();
 }
 

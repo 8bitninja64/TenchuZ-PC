@@ -3,6 +3,8 @@
 #include "host/combo_gate.h"
 #include "host/gamepad.h"
 #include "host/input.h"
+#include "host/color_presets.h"
+#include "host/recomp_options.h"
 #include "host/settings.h"
 #include "host/aspect.h"
 #include "host/launcher_link.h"
@@ -713,10 +715,28 @@ bool drawGraphics(Settings& st) {
     changed |= ImGui::SliderInt("Sharpening", &st.sharpening, 0, 100, st.sharpening ? "%d%%" : "Off");
     changed |= ImGui::Checkbox("Stable bloom", &st.stableBloom);
     ImGui::TextDisabled("Above 720p internal resolution: bloom from the original footprint, no sparkle.");
+    changed |= ImGui::SliderInt("Bloom strength", &st.bloomStrength, 0, 150, st.bloomStrength ? "%d%%" : "Off");
+    changed |= ImGui::SliderInt("Motion blur", &st.motionBlur, 0, 100, st.motionBlur ? "%d%%" : "Off");
+    ImGui::TextDisabled("The game's own glow around bright light and blur of kills and effects (100%% = the original).");
     changed |= ImGui::Checkbox("Character shadows", &st.characterShadows);
     ImGui::TextDisabled("Off is faster on integrated graphics.");
     changed |= ImGui::Checkbox("Depth of field", &st.depthOfField);
     ImGui::TextDisabled("The original blurs distant scenery slightly; off keeps everything sharp.");
+    if (st.depthOfField) changed |= ImGui::SliderInt("Depth of field strength", &st.depthOfFieldStrength, 0, 100, "%d%%");
+    ImGui::BeginDisabled(st.msaa < 2);
+    changed |= ImGui::Checkbox("Smooth cut-out edges", &st.smoothCutouts);
+    ImGui::EndDisabled();
+    ImGui::TextDisabled("Leaves, fences and cloth without jagged edges. Needs anti-aliasing (MSAA), best at 4x or 8x.");
+    ImGui::Spacing();
+    // Two clicks: it changes many settings.
+    static double armedUntil = 0.0;
+    const bool armed = ImGui::GetTime() < armedUntil;
+    if (ImGui::Button(armed ? "Click again to confirm###original" : "Original look and rules###original")) {
+        if (armed) recomp_options::restoreOriginal();
+        armedUntil = armed ? 0.0 : ImGui::GetTime() + 4.0;
+    }
+    ImGui::TextDisabled("Picture and gameplay changes off, as on the Xbox 360. Resolution, frame rate, controls,\n"
+                        "mods and cheats stay. Some of it applies on the next start.");
     ImGui::Spacing();
     ImGui::Separator();
     // Texture packs: DDS files in mods/textures (gpu/d3d11/texture_replace.h).
@@ -751,23 +771,6 @@ bool drawGraphics(Settings& st) {
 
 // Color & lighting ([color]): graded at presentation on the 3D scene only, so changes show
 // at once over the paused game.
-struct ColorPreset {
-    const char* name;
-    float exposure;
-    int temperature, tint, contrast, saturation, vibrance, haze, hazeDistance;
-    uint32_t hazeColor;
-};
-const ColorPreset kColorPresets[] = {
-    {"Original", 0.0f, 0, 0, 100, 100, 0, 0, 6000, 0x4A5C80},
-    {"Moonlit night", 0.25f, -20, 0, 110, 90, 20, 25, 5000, 0x3E4E6E},
-    {"Warm lanterns", 0.15f, 25, 0, 108, 105, 15, 15, 7000, 0x5E5040},
-    {"Vivid", 0.1f, 0, 0, 115, 125, 30, 0, 6000, 0x4A5C80},
-};
-bool matches(const Settings& st, const ColorPreset& p) {
-    return std::fabs(st.exposure - p.exposure) < 0.005f && st.temperature == p.temperature && st.tint == p.tint &&
-           st.contrast == p.contrast && st.saturation == p.saturation && st.vibrance == p.vibrance &&
-           st.haze == p.haze && (p.haze == 0 || (st.hazeDistance == p.hazeDistance && st.hazeColor == p.hazeColor));
-}
 bool drawColor(Settings& st) {
     bool changed = false;
     focusFirstOption();
@@ -777,15 +780,7 @@ bool drawColor(Settings& st) {
     if (ImGui::BeginCombo("Preset", current)) {
         for (const auto& preset : kColorPresets)
             if (ImGui::Selectable(preset.name, preset.name == current)) {
-                st.exposure = preset.exposure;
-                st.temperature = preset.temperature;
-                st.tint = preset.tint;
-                st.contrast = preset.contrast;
-                st.saturation = preset.saturation;
-                st.vibrance = preset.vibrance;
-                st.haze = preset.haze;
-                st.hazeDistance = preset.hazeDistance;
-                st.hazeColor = preset.hazeColor;
+                applyPreset(st, preset);
                 changed = true;
             }
         ImGui::EndCombo();
@@ -799,6 +794,8 @@ bool drawColor(Settings& st) {
     changed |= ImGui::SliderInt("Saturation", &st.saturation, 0, 200, "%d%%");
     changed |= ImGui::SliderInt("Vibrance", &st.vibrance, 0, 100, "%d%%");
     ImGui::TextDisabled("Vibrance saturates muted colors more than vivid ones.");
+    changed |= ImGui::SliderInt("Highlight roll-off", &st.highlightRolloff, 0, 100, st.highlightRolloff ? "%d%%" : "Off");
+    ImGui::TextDisabled("Bright light fades softly toward white. Not used with HDR.");
     ImGui::Spacing();
     changed |= ImGui::SliderInt("Atmospheric haze", &st.haze, 0, 100, st.haze ? "%d%%" : "Off");
     if (st.haze) {
@@ -818,14 +815,7 @@ bool drawColor(Settings& st) {
                         "Drawn by the game, not graded: the change shows once the game runs again.");
     ImGui::Spacing();
     if (ImGui::Button("Reset to original")) {
-        const ColorPreset& original = kColorPresets[0];
-        st.exposure = original.exposure;
-        st.temperature = original.temperature;
-        st.tint = original.tint;
-        st.contrast = original.contrast;
-        st.saturation = original.saturation;
-        st.vibrance = original.vibrance;
-        st.haze = original.haze;
+        applyPreset(st, kColorPresets[0]);
         st.lightSources = 100;
         changed = true;
     }

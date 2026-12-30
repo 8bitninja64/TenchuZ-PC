@@ -25,7 +25,8 @@ struct Glyphs {
 
 class Atlas {
 public:
-    static constexpr int kSize = 2048;
+    static constexpr int kSize = 2048;     // width
+    static constexpr int kHeight = 3072;  // room for every word of the menu ("[options] no room for" in the log)
 
     // Loads a system font (Windows: a handwritten one close to the game's lettering).
     bool loadFont();
@@ -44,7 +45,7 @@ public:
     bool addArrow(char direction, int size);
     const Glyphs* find(Style style, const std::string& text) const;
     const Glyphs* arrow(char direction) const;
-    // The atlas as a complete XPR2 file holding one kSize x kSize DXT5 texture.
+    // The atlas as a complete XPR2 file holding one kSize x kHeight DXT5 texture.
     std::vector<uint8_t> xpr2(const std::string& textureName) const;
     // Plain 8-bit coverage (tests and debugging dumps).
     const std::vector<uint8_t>& coverage() const { return alpha_; }
@@ -68,7 +69,7 @@ private:
     float capHeight_ = 0;  // source pixels of a capital ('H')
     std::vector<uint8_t> font_;
     std::string fontPath_;
-    std::vector<uint8_t> alpha_ = std::vector<uint8_t>(size_t(kSize) * kSize);
+    std::vector<uint8_t> alpha_ = std::vector<uint8_t>(size_t(kSize) * kHeight);
     std::map<std::string, Glyphs> entries_;
     struct Shelf {
         int x = 0, y = 0, h = 0;  // where the next word goes, and the row's height

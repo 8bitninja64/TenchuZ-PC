@@ -543,7 +543,9 @@ struct XenosBackend::Impl {
     struct CompiledShader {
         ID3D11VertexShader* vertex = nullptr;
         ID3D11PixelShader* pixel = nullptr;
-        ID3D11PixelShader* pixelNoDepthOfField = nullptr;  // the scene composite without depth of field
+        ID3D11PixelShader* pixelAdjustable = nullptr;  // the scene composite with effect strengths
+        ID3D11PixelShader* pixelCoverage = nullptr;    // the alpha test smoothed over the MSAA samples
+        std::string coverageSource;                    // its HLSL until it is built
         ID3D11GeometryShader* streamOut = nullptr;  // TENCHU_PROBE_VS: captures SV_Position + t0
         xenos::ShaderInfo info;
         bool failed = false;
@@ -701,27 +703,39 @@ struct XenosBackend::Impl {
         }
         release(code);
         release(errors);
-        // The scene composite without its depth of field ([graphics] depth_of_field = false):
-        // it blends a blurred copy of the scene with the sharp one by a depth-based factor,
-        // saturate((depth - c4.x)^2 * c255.x * c5.x); this variant forces the factor to sharp.
-        // Bloom and the rest of the composite are unchanged.
-        if (pixel && hash == kSceneCompositeShader && entry.pixel) {
-            const std::string sharp = shader_cache::withoutDepthOfField(translated.hlsl);
-            if (sharp.empty()) {
-                logf("[d3d11] scene composite: depth of field factor not found; depth_of_field = false has no effect");
-            } else {
-                ID3DBlob* sharpErrors = nullptr;
-                ID3DBlob* sharpCode = compileCached(sharp, profile, hash, &sharpErrors);
-                if (sharpCode)
-                    device->CreatePixelShader(sharpCode->GetBufferPointer(), sharpCode->GetBufferSize(), nullptr,
-                                              &entry.pixelNoDepthOfField);
-                else
-                    logf("[d3d11] scene composite without depth of field failed to compile: %s",
-                         sharpErrors ? static_cast<const char*>(sharpErrors->GetBufferPointer()) : "");
-                release(sharpCode);
-                release(sharpErrors);
-            }
+        if (!pixel || !entry.pixel) return;
+        if (hash == kSceneCompositeShader) {
+            // The scene composite with strengths for its bloom, blur and depth of field ([graphics]).
+            const std::string source = shader_cache::adjustableComposite(translated.hlsl);
+            if (source.empty()) logf("[d3d11] scene composite not recognized: its effect strengths have no effect");
+            else entry.pixelAdjustable = buildVariant(source, hash);
+        } else {
+            entry.coverageSource = shader_cache::withCoverage(translated.hlsl);
+            if (host::settings().smoothCutouts) coverageShader(entry, hash);
         }
+    }
+
+    ID3D11PixelShader* buildVariant(const std::string& source, uint64_t hash) {
+        ID3D11PixelShader* shader = nullptr;
+        ID3DBlob* errors = nullptr;
+        ID3DBlob* code = compileCached(source, "ps_5_0", hash, &errors);
+        if (code) device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shader);
+        else
+            logf("[d3d11] variant of shader %016llX failed to compile: %s", (unsigned long long)hash,
+                 errors ? static_cast<const char*>(errors->GetBufferPointer()) : "");
+        release(code);
+        release(errors);
+        return shader;
+    }
+
+    // The shader with a smoothed alpha test ([graphics] smooth_cutouts), built when first needed; null
+    // when it has none.
+    ID3D11PixelShader* coverageShader(CompiledShader& entry, uint64_t hash) {
+        if (!entry.coverageSource.empty()) {
+            entry.pixelCoverage = buildVariant(entry.coverageSource, hash);
+            entry.coverageSource = {};
+        }
+        return entry.pixelCoverage;
     }
 
     // ---- Resolution scaling ----------------------------------------------------------
@@ -1766,6 +1780,13 @@ struct XenosBackend::Impl {
         const uint32_t colorControl = reg(reg::RB_COLORCONTROL);
         shared.alphaTest[0] = (colorControl >> 3) & 1 ? float(colorControl & 7) : 7.0f;
         shared.alphaTest[1] = asFloat(reg(reg::RB_ALPHA_REF));
+        // Smooth cut-outs ([graphics] smooth_cutouts): opaque draws with a "greater" alpha test into a
+        // multisampled target. Blended draws have soft edges already.
+        const uint32_t hostSamples = firstTarget->samples;
+        const bool smoothedTest = host::settings().smoothCutouts && ps && psHash != kSceneCompositeShader && hostSamples > 1 &&
+                                  colorMask && (shared.alphaTest[0] == 4.0f || shared.alphaTest[0] == 6.0f) &&
+                                  (reg(reg::RB_BLENDCONTROL0) & 0x1FFF) == 1 && coverageShader(*ps, psHash);
+        if (smoothedTest) shared.alphaTest[2] = float(hostSamples);
         for (int i = 0; i < 16; ++i) {
             shared.textureSize[i][0] = shared.textureSize[i][1] = shared.textureSize[i][2] = 1.0f;
             shared.textureScale[i][0] = shared.textureScale[i][1] = 1.0f;
@@ -1782,7 +1803,16 @@ struct XenosBackend::Impl {
         // Light sources ([color] light_sources): lit effects read their light map as fetch constant 7
         // (the scene composite reads bloom there and keeps the original). Above the threshold the
         // texture cache measured lie the pools of lanterns and lamps.
-        if (psHash != kSceneCompositeShader) {
+        bool adjustedComposite = false;
+        if (psHash == kSceneCompositeShader) {
+            const host::Settings& s = host::settings();
+            const int depthOfField = s.depthOfField ? s.depthOfFieldStrength : 0;
+            adjustedComposite = ps && ps->pixelAdjustable &&
+                                (depthOfField != 100 || s.bloomStrength != 100 || s.motionBlur != 100);
+            shared.alphaTest[3] = float(depthOfField) / 100.0f;
+            shared.lighting[2] = float(s.bloomStrength) / 100.0f;
+            shared.lighting[3] = float(s.motionBlur) / 100.0f;
+        } else {
             shared.lighting[0] = float(host::settings().lightSources - 100) / 100.0f;
             shared.lighting[1] = lightThreshold >= 0.0f ? lightThreshold : 0.42f;
         }
@@ -1955,8 +1985,8 @@ struct XenosBackend::Impl {
             static const bool flatAll = traceEnabled("flat");
             const bool flat = flatAll || int(primitive) == flatPrimitive;
             ID3D11PixelShader* pixel = flat ? flatShader : ps->pixel;
-            if (!flat && psHash == kSceneCompositeShader && ps->pixelNoDepthOfField && !host::settings().depthOfField)
-                pixel = ps->pixelNoDepthOfField;
+            if (!flat && adjustedComposite) pixel = ps->pixelAdjustable;
+            else if (!flat && smoothedTest) pixel = ps->pixelCoverage;
             if (!bound.valid || pixel != bound.pixel) {
                 context->PSSetShader(pixel, nullptr, 0);
                 bound.pixel = pixel;

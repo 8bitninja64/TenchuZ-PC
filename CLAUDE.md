@@ -1206,3 +1206,33 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   others: a half-loaded loading picture, a blank one). Output for the user's HD pack: HD_Textures/ (ignored, never commit).
 - A 4x DXT5 pack without mips of mission 1 (714 files, 1.26 GB): same fps, GPU memory 1.5 -> 6.0 GB (withMips expands to RGBA8),
   single hitches of 5-7 s where many load at once (load() reads files on the render thread).
+
+## Graphics audit findings (2026-12-30)
+- Full report: docs/GRAPHICS_AND_GAME_FEEL_AUDIT.md (static analysis + shaders recorded in title, hideout, mission 1; the game was not run for it).
+- .FXO constant tables name every register: table at blob offset w[4]+4, 20-byte entries. Shader hash = FNV-1a over the microcode words,
+  seed 1469598103934665603. Vertex shaders are rebound per vertex layout, so their hashes differ from the disc's by a few words.
+- Sampler names can mislead: g_NormalSamp (s4) is a real tangent-space normal map in K2XMesh (85EE37AF86486514), but the only
+  K2XSkinMesh shader with it (6098E9F877C93F6D) blends it as a color layer. Character shaders have no g_ZbufferSamp (no received shadows).
+- World, character and water vertex shaders compute Rayleigh + Mie scattering (BRay, BMie, ConstG), gated by bShader_Air (state per stage unknown).
+- Very likely unused: automatic exposure (SampleLum sub_8239C148, AdaptLum sub_8239C6D8) and the grass system (init sub_82397CC8,
+  GRASS.TGA not on the disc): no callers, no stored pointers. bShader_TONE and g_fMiddleGray match no shader constant.
+- Scene composite 7582CB38B8D839B4: c0 g_fKillBlurTimer, c1 bShader_HDR, c2 bShader_DOF, c3 bShader_BLUR, c4 iDofCenter, c5 iDofScale.
+  It clamps: highlights are already lost when the host gets the picture.
+- Camera: damping sub_823E1E18 (factor sub_823E19A0 = 1-(1-f)^steps, skipped on cuts, +404 bit 0), collision sub_823DC650, shake
+  sub_823E1810 (amplitude +380/+392, decay +396, interval +400), function per state at 0x82AB2C78.
+- Hitstop: ms per frame 0x82B57824 has one writer besides start-up (sub_822929D0) and 428 readers; no global freeze found. A hold inside single
+  animations is not ruled out (needs a frame-by-frame capture of a hit).
+
+## First graphics batch: cut-out edges, strengths, roll-off, original look (2026-12-30)
+- Settings and results: docs/GRAPHICS_ENHANCEMENTS.md. Roadmap items 5-11 of the audit wait for the user's decision.
+- smooth_cutouts: shader_cache withCoverage() (SV_Coverage from alpha / fwidth, biased by the reference). Used per draw: opaque blend,
+  alpha func GREATER/GEQUAL, multisampled target, never the composite. Alpha references in mission 1: 0.996 solid materials (~770 draws),
+  0.502 and 0.251 leaves and hair, 0.004 trees (VS 4C6C22B390A59C58 / PS 01FCF3774ADF8223).
+- Strengths: adjustableComposite() edits the composite's HLSL (g_lighting.z bloom + star, .w blur, g_alphaTest.w depth of field); only used
+  when a strength is not 100. prepare() compiles both variants, so --compile-shaders covers them.
+- Judge edges with haze and grading neutral: anything using the one-sample scene depth at presentation re-hardens MSAA edges
+  (haze did; now a 3x3 tent of its thickness).
+- Color presets live in host/color_presets.h, shared by F1 and the Options menu.
+- setOriginalLookAndRules() (settings.cpp): a new picture or rule setting must be reset there too.
+- Options menu words: the atlas is now 2048x3072 (Atlas::kHeight; 2048 rows overflowed and blanked help lines). check_options_menu.py does
+  not see this: open Options once after adding rows and look for "[options] no room for".

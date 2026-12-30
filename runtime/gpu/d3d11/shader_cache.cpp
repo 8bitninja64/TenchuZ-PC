@@ -52,15 +52,45 @@ void store(const std::filesystem::path& path, ID3DBlob* code) {
 
 }  // namespace
 
-std::string withoutDepthOfField(const std::string& hlsl) {
-    // saturate((depth - c4.x)^2 * c255.x * c5.x) blends a blurred copy of the scene with the sharp one.
-    static const std::string kFactor =
-        "        float4 v = XMul((r[0]).xxxx, (c[5]).xxxx);\n        v = saturate(v);\n";
-    const size_t at = hlsl.find(kFactor);
-    if (at == std::string::npos || hlsl.find(kFactor, at + 1) != std::string::npos) return {};
-    std::string sharp = hlsl;
-    sharp.insert(at + kFactor.size(), "        v = 1.0;  // depth of field off\n");
-    return sharp;
+namespace {
+// Inserts text after the only occurrence of anchor.
+bool insertAfter(std::string& source, const std::string& anchor, const std::string& text) {
+    const size_t at = source.find(anchor);
+    if (at == std::string::npos || source.find(anchor, at + 1) != std::string::npos) return false;
+    source.insert(at + anchor.size(), text);
+    return true;
+}
+}  // namespace
+
+std::string adjustableComposite(const std::string& hlsl) {
+    std::string source = hlsl;
+    // r0 holds the earlier frame (wzyx), r2 the scene (xywz), r4 the star glare and r1 the bloom, which
+    // are only added. With c3 set the shader mixes half of the earlier frame in, else it adds c0 of it.
+    const bool effects = insertAfter(
+        source, "        r[0].x = texel.w; r[0].y = texel.z; r[0].z = texel.y; r[0].w = texel.x; \n    }\n",
+        "    r[1] *= g_lighting.z; r[4] *= g_lighting.z;  // bloom strength\n"
+        "    r[0] = p ? lerp(r[2].zwyx, r[0], g_lighting.w) : r[0] * g_lighting.w;  // blur strength\n");
+    // saturate((depth - c4.x)^2 * c255.x * c5.x) is how sharp a pixel is: 0 blurred, 1 sharp.
+    const bool depthOfField = insertAfter(
+        source, "        float4 v = XMul((r[0]).xxxx, (c[5]).xxxx);\n        v = saturate(v);\n",
+        "        v = 1.0 - g_alphaTest.w * (1.0 - v);  // depth of field strength\n");
+    return effects && depthOfField ? source : std::string();
+}
+
+std::string withCoverage(const std::string& hlsl) {
+    std::string source = hlsl;
+    static const std::string kTest = "    if (!alphaPass) discard;\n";
+    const size_t at = source.find(kTest);
+    if (at == std::string::npos) return {};
+    // How far alpha is past the reference, in pixels. The reference as bias keeps solid and empty
+    // areas as the test left them, and centers the soft edge on the usual references around 0.5.
+    source.replace(at, kTest.size(),
+                   "    float slope = clamp(fwidth(oC[0].w), 1.0 / 4096.0, 1.0);\n"
+                   "    float covered = round(saturate((oC[0].w - reference) / slope + reference) * g_alphaTest.z);\n"
+                   "    if (covered < 1.0) discard;\n");
+    if (!insertAfter(source, "    float4 color[4] : SV_Target0;\n", "    uint coverage : SV_Coverage;\n")) return {};
+    if (!insertAfter(source, "    output.color = oC;\n", "    output.coverage = (1u << uint(covered)) - 1u;\n")) return {};
+    return source;
 }
 
 const std::filesystem::path& directory() {
@@ -192,8 +222,11 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                 if (errors) errors->Release();
             };
             build(hlsl);
-            if (microcodeHash(job.words) == kSceneComposite)
-                if (const std::string sharp = withoutDepthOfField(hlsl); !sharp.empty()) build(sharp);
+            if (microcodeHash(job.words) == kSceneComposite) {
+                if (const std::string adjustable = adjustableComposite(hlsl); !adjustable.empty()) build(adjustable);
+            } else if (job.type == xenos::ShaderType::Pixel) {
+                if (const std::string smooth = withCoverage(hlsl); !smooth.empty()) build(smooth);
+            }
             {
                 std::lock_guard lock(mutex);
                 ++done;

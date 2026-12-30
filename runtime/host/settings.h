@@ -41,12 +41,16 @@ struct Settings {
     bool indirectLight = false;   // experimental color bleeding with the ambient occlusion
     int sharpening = 0;           // contrast-adaptive sharpening, percent (0 = off)
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
+    bool smoothCutouts = false;   // cut-out edges (foliage, fences) smoothed over the MSAA samples
     bool stableBloom = true;      // bloom from the 720p footprint at resolution scales above 1
     bool enhancedBlood = true;    // [extras] enhanced_blood (kernel/blood.cpp)
     bool bloodSplatter = true;    // [extras] blood_splatter (kernel/blood_splatter.cpp)
     bool bloodyFootprints = true;  // [extras] bloody_footprints (kernel/blood_splatter.cpp)
     bool characterShadows = true; // the game's shadow maps (characters and objects on the ground)
     bool depthOfField = false;    // the game's depth of field (distant scenery slightly blurred); off: sharpest
+    int depthOfFieldStrength = 100;  // percent, 0..100 (100 = the original), while depthOfField is on
+    int bloomStrength = 100;      // percent, 0..150: the game's bloom and star glare
+    int motionBlur = 100;         // percent, 0..100: the game's blur of earlier frames
     // Color & lighting ([color]): graded at presentation, on the 3D scene only (not the HUD)
     float exposure = 0.0f;        // stops, -2..2
     int temperature = 0;          // white balance, -100 (cool) .. 100 (warm)
@@ -54,6 +58,7 @@ struct Settings {
     int contrast = 100;           // percent, 50..150, around mid grey
     int saturation = 100;         // percent, 0..200
     int vibrance = 0;             // percent, 0..100: saturates muted colors more than vivid ones
+    int highlightRolloff = 0;     // percent, 0..100: bright light fades softly toward white (not with HDR)
     int haze = 0;                 // atmospheric haze, percent (0 = off)
     int hazeDistance = 6000;      // game units (about centimeters) at which the haze is 63% thick
     uint32_t hazeColor = 0x4A5C80;  // 0xRRGGBB
@@ -123,6 +128,9 @@ Settings& editableSettings();
 void saveSettings();
 // The settings of the default TenchuZ.ini (what a new file holds); for "Reset to defaults".
 Settings defaultSettings();
+// The Xbox 360 game's picture and rules: every added effect and gameplay change off, the game's own
+// effects on at full strength. Resolution, frame rate, controls, mods and cheats stay.
+void setOriginalLookAndRules(Settings& settings);
 // Restores the [keyboard] bindings of the default settings file.
 void resetKeyboardDefaults();
 // Restores the [controller] mapping of the default settings file (every button as itself).

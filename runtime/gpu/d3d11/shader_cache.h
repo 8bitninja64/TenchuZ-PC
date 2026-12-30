@@ -14,10 +14,14 @@
 
 namespace tz::gpu::shader_cache {
 
-// The game's scene composite (hdr.FXO), by microcode hash: it also exists without its depth of field.
+// The game's scene composite (hdr.FXO), by microcode hash: it also exists with adjustable effects.
 constexpr uint64_t kSceneComposite = 0x7582CB38B8D839B4ull;
-// Its source with the depth of field blend forced to sharp; empty when the blend is not found.
-std::string withoutDepthOfField(const std::string& hlsl);
+// Its source with strengths (1 = the original) for its depth of field (g_alphaTest.w), bloom and star
+// glare (g_lighting.z) and blur of earlier frames (g_lighting.w); empty when a place is not found.
+std::string adjustableComposite(const std::string& hlsl);
+// A pixel shader that smooths its alpha test over the g_alphaTest.z MSAA samples ([graphics]
+// smooth_cutouts); empty when the test is not found.
+std::string withCoverage(const std::string& hlsl);
 
 const std::filesystem::path& directory();
 // FNV-1a over the microcode words: the name of a shader everywhere in the renderer.

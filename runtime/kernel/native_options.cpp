@@ -191,18 +191,18 @@ float word(uint32_t object, text::Style style, const std::string& words, float x
     const text::Glyphs* glyphs = atlas()->find(style, words);
     if (!glyphs) return 0;
     if (centered) x -= glyphs->w * 0.5f;
-    constexpr float k = 1.0f / text::Atlas::kSize;
-    sprite(object, g.textures, 0, x, y, float(glyphs->w), float(glyphs->h), glyphs->x * k, glyphs->y * k,
-           glyphs->w * k, glyphs->h * k, color, depth);
+    constexpr float k = 1.0f / text::Atlas::kSize, kv = 1.0f / text::Atlas::kHeight;
+    sprite(object, g.textures, 0, x, y, float(glyphs->w), float(glyphs->h), glyphs->x * k, glyphs->y * kv,
+           glyphs->w * k, glyphs->h * kv, color, depth);
     return float(glyphs->w);
 }
 
 void arrow(uint32_t object, char direction, float x, float y, uint32_t color, uint32_t depth) {
     const text::Glyphs* glyphs = atlas()->arrow(direction);
     if (!glyphs) return;
-    constexpr float k = 1.0f / text::Atlas::kSize;
-    sprite(object, g.textures, 0, x, y, float(glyphs->w), float(glyphs->h), glyphs->x * k, glyphs->y * k,
-           glyphs->w * k, glyphs->h * k, color, depth);
+    constexpr float k = 1.0f / text::Atlas::kSize, kv = 1.0f / text::Atlas::kHeight;
+    sprite(object, g.textures, 0, x, y, float(glyphs->w), float(glyphs->h), glyphs->x * k, glyphs->y * kv,
+           glyphs->w * k, glyphs->h * kv, color, depth);
 }
 
 // The game's own pieces from option.xpr (texture set at +4316).

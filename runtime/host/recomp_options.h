@@ -54,6 +54,8 @@ const char* entryHelp();
 bool choose(const Item& item, int index);
 // Every row of every category back to the value of a new TenchuZ.ini, then saved.
 void resetToDefaults();
+// The Xbox 360 game's picture and rules (setOriginalLookAndRules), applied and saved.
+void restoreOriginal();
 
 // A change waits for a restart (rows marked restart, the frame rate to or from 30, mods).
 bool restartPending();

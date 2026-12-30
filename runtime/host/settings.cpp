@@ -1,4 +1,6 @@
 #include "host/settings.h"
+
+#include "host/color_presets.h"
 #include "host/portable_paths.h"
 
 #include <windows.h>
@@ -129,10 +131,21 @@ character_shadows = true
 ; The game's depth of field: true blurs distant scenery slightly, as on the Xbox 360.
 ; false (the default) keeps the whole scene sharp.
 depth_of_field = false
+; How strong it is while on, in percent (100 = the original).
+depth_of_field_strength = 100
+; The game's bloom and star glare around bright light, in percent (0 = none, 100 = the original,
+; up to 150).
+bloom_strength = 100
+; The game's motion blur (kills and other effects mix in the frame before), in percent (0 = none,
+; 100 = the original).
+motion_blur = 100
 ; Multisample anti-aliasing of the 3D scene: 1 (off: fastest, for integrated graphics),
 ; 2 (the original), 4 or 8 samples. Applied at the next start; more samples need more video
 ; memory (at most 4 from resolution_scale 3).
 msaa = 2
+; Smooths the edges of cut-out surfaces (leaves, fences, cloth), which anti-aliasing alone leaves
+; jagged. Needs msaa 2 or more; best with 4 or 8.
+smooth_cutouts = false
 
 [color]
 ; Color and lighting of the 3D scene (the HUD and menus are not affected); F1 > Color has
@@ -145,6 +158,9 @@ tint = 0
 contrast = 100
 saturation = 100
 vibrance = 0
+; Highlight roll-off in percent (0 = off, the original): bright light fades softly toward white
+; instead of clipping. Not used with HDR output, which has room for highlights.
+highlight_rolloff = 0
 ; Atmospheric haze: distant scenery fades into haze_color (#RRGGBB). haze is its strength in
 ; percent (0 = off), haze_distance the distance in game units (about centimeters) at which
 ; it is 63% thick.
@@ -395,6 +411,10 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
             else if (key == "character_shadows") settings.characterShadows = parseBool(value);
             else if (key == "depth_of_field") settings.depthOfField = parseBool(value);
+            else if (key == "depth_of_field_strength") settings.depthOfFieldStrength = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "bloom_strength") settings.bloomStrength = std::clamp(std::stoi(value), 0, 150);
+            else if (key == "motion_blur") settings.motionBlur = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "smooth_cutouts") settings.smoothCutouts = parseBool(value);
             else if (key == "msaa") {
                 const int samples = std::stoi(value);
                 settings.msaa = samples >= 8 ? 8 : samples >= 4 ? 4 : samples >= 2 ? 2 : 1;
@@ -406,6 +426,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "contrast") settings.contrast = std::clamp(std::stoi(value), 50, 150);
             else if (key == "saturation") settings.saturation = std::clamp(std::stoi(value), 0, 200);
             else if (key == "vibrance") settings.vibrance = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "highlight_rolloff") settings.highlightRolloff = std::clamp(std::stoi(value), 0, 100);
             else if (key == "haze") settings.haze = std::clamp(std::stoi(value), 0, 100);
             else if (key == "light_sources") settings.lightSources = std::clamp(std::stoi(value), 0, 300);
             else if (key == "haze_distance") settings.hazeDistance = std::clamp(std::stoi(value), 500, 50000);
@@ -552,7 +573,7 @@ void applySetting(const std::string& section, const std::string& key, const std:
 }
 bool colorGradingActive(const Settings& s) {
     return s.exposure != 0.0f || s.temperature != 0 || s.tint != 0 || s.contrast != 100 ||
-           s.saturation != 100 || s.vibrance != 0 || s.haze != 0;
+           s.saturation != 100 || s.vibrance != 0 || s.highlightRolloff != 0 || s.haze != 0;
 }
 std::string settingsFilePath() {
     const std::u8string text = settingsPath().u8string();
@@ -603,6 +624,20 @@ Settings defaultSettings() {
     std::istringstream file(kDefaultFile);
     parse(defaults, file);
     return defaults;
+}
+
+void setOriginalLookAndRules(Settings& s) {
+    s.ambientOcclusion = s.indirectLight = s.smoothCutouts = false;
+    s.sharpening = 0;
+    s.msaa = 2;
+    s.characterShadows = s.depthOfField = true;
+    s.stableBloom = true;  // above 720p it keeps the original's bloom
+    s.depthOfFieldStrength = s.bloomStrength = s.motionBlur = 100;
+    applyPreset(s, kColorPresets[0]);
+    s.lightSources = 100;
+    s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = false;
+    s.enemiesStayKnockedOut = s.ceilingNoTimeLimit = false;
+    s.playAs.clear();
 }
 
 void resetKeyboardDefaults() {
@@ -693,6 +728,10 @@ void saveSettings() {
         {"graphics", "stable_bloom", text(s.stableBloom)},
         {"graphics", "character_shadows", text(s.characterShadows)},
         {"graphics", "depth_of_field", text(s.depthOfField)},
+        {"graphics", "depth_of_field_strength", std::to_string(s.depthOfFieldStrength)},
+        {"graphics", "bloom_strength", std::to_string(s.bloomStrength)},
+        {"graphics", "motion_blur", std::to_string(s.motionBlur)},
+        {"graphics", "smooth_cutouts", text(s.smoothCutouts)},
         {"graphics", "msaa", std::to_string(s.msaa)},
         {"color", "exposure", exposureText},
         {"color", "temperature", std::to_string(s.temperature)},
@@ -700,6 +739,7 @@ void saveSettings() {
         {"color", "contrast", std::to_string(s.contrast)},
         {"color", "saturation", std::to_string(s.saturation)},
         {"color", "vibrance", std::to_string(s.vibrance)},
+        {"color", "highlight_rolloff", std::to_string(s.highlightRolloff)},
         {"color", "haze", std::to_string(s.haze)},
         {"color", "haze_distance", std::to_string(s.hazeDistance)},
         {"color", "haze_color", hazeColorText},
