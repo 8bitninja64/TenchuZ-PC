@@ -6,6 +6,8 @@
 
 #include <d3dcompiler.h>
 
+#include "gpu/xenos/translator.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -22,6 +24,10 @@ std::string adjustableComposite(const std::string& hlsl);
 // A pixel shader that smooths its alpha test over the g_alphaTest.z MSAA samples ([graphics]
 // smooth_cutouts); empty when the test is not found.
 std::string withCoverage(const std::string& hlsl);
+
+// A shader that reads the game's shadow map (fetch constant 8), with a filter for a map
+// g_alphaTest.w times finer than the title's 1024 ([graphics] shadow_quality); empty for others.
+std::string fineShadows(const std::string& hlsl, const xenos::ShaderInfo& info);
 
 const std::filesystem::path& directory();
 // FNV-1a over the microcode words: the name of a shader everywhere in the renderer.

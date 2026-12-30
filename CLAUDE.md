@@ -1224,7 +1224,7 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   animations is not ruled out (needs a frame-by-frame capture of a hit).
 
 ## First graphics batch: cut-out edges, strengths, roll-off, original look (2026-12-30)
-- Settings and results: docs/GRAPHICS_ENHANCEMENTS.md. Roadmap items 5-11 of the audit wait for the user's decision.
+- Settings and results: docs/GRAPHICS_ENHANCEMENTS.md. Roadmap items 7-11 of the audit wait for the user's decision.
 - smooth_cutouts: shader_cache withCoverage() (SV_Coverage from alpha / fwidth, biased by the reference). Used per draw: opaque blend,
   alpha func GREATER/GEQUAL, multisampled target, never the composite. Alpha references in mission 1: 0.996 solid materials (~770 draws),
   0.502 and 0.251 leaves and hair, 0.004 trees (VS 4C6C22B390A59C58 / PS 01FCF3774ADF8223).
@@ -1236,3 +1236,15 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - setOriginalLookAndRules() (settings.cpp): a new picture or rule setting must be reset there too.
 - Options menu words: the atlas is now 2048x3072 (Atlas::kHeight; 2048 rows overflowed and blanked help lines). check_options_menu.py does
   not see this: open Options once after adding rows and look for "[options] no room for".
+
+## Second graphics batch: shadow quality, combat camera shake (2026-12-30)
+- shadow_quality (xenos_backend shadowScale): the depth-only passes into the 560-pitch float surface get their own RenderTarget (fine = true,
+  apart from the color targets of that pitch), viewport, scissor, resolve and texture scale; clears cover both. g_alphaTest.w = the scale.
+- Receivers: shader_cache fineShadows() keeps uv, reference and fade as the title's filter computes them and replaces its average. Lit is
+  "reference > (1 - depth) * fade". Take the FIRST use of the fade register after the taps (D578F7AC15DC5161 reuses it later).
+- Filter traps met: sample steps that change per pixel, or pairs not on a fixed grid, give a comb pattern at 720p.
+- The fence shadows of mission 1 are baked; judge the setting on the character's own shadow.
+- combat_shake (host/combat_shake.h): noteCombatHit() from the damage routine 822D8C20, applied in 823E1328 to the copied view only.
+  sub_823E1810 is the title's ceiling-strain shake (camera mode 12), not an impact shake. TENCHU_TRACE=shake,cheats logs both.
+- Parallel test runs: RECOMPLAUNCHER_DATA=<folder with a copy of the save and TenchuZ.ini> gives each run its own settings and save, so
+  several run at once and the player's files are never touched.

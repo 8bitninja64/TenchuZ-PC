@@ -8,6 +8,8 @@
 #include "host/aspect.h"
 #include "host/frame_delta.h"
 #include "host/animation_timing.h"
+#include "host/combat_shake.h"
+#include "kernel/cheats.h"
 #include "host/overlay.h"
 #include "gpu/gpu_progress.h"
 #include "guest/host.h"
@@ -185,6 +187,7 @@ struct CameraSteps {
     bool shown = false;                       // the camera holds the interpolated values
 };
 std::unordered_map<uint32_t, CameraSteps> g_cameraSteps;  // title thread only
+host::CombatShake g_combatShake;                           // the same
 
 float loadFloat(uint32_t address) {
     const uint32_t bits = load32(address);
@@ -217,6 +220,8 @@ void setVector(PPCVRegister& v, const float values[4]) {
     for (int i = 0; i < 16; ++i) v.u8[i] = bytes[15 - i];
 }
 }  // namespace
+
+void tz::noteCombatHit(float power) { g_combatShake.hit(power); }
 
 TZ_OVERRIDE(823E1F30) {
     const uint32_t camera = ctx.r3.u32;
@@ -254,6 +259,13 @@ TZ_OVERRIDE(823E1328) {
             CameraSteps& steps = it->second;
             float shown[8];
             for (int i = 0; i < 8; ++i) shown[i] = steps.previous[i] + (steps.current[i] - steps.previous[i]) * steps.fraction;
+            // [extras] combat_shake, for this view only. Not in the kills' own camera (mode 28).
+            if (g_combatShake.active()) {
+                const float strength = load32(camera + 420) == 28 ? 0.0f : float(host::settings().combatShake) / 100.0f;
+                g_combatShake.apply(std::clamp(loadFloat(0x82B577BC), 0.0f, 0.05f), strength, shown, shown + 4);
+                TZ_TRACE("shake", "[shake] eye %.2f %.2f %.2f, true %.2f %.2f %.2f", shown[0], shown[1], shown[2],
+                         steps.current[0], steps.current[1], steps.current[2]);
+            }
             writeCamera(camera, shown);  // the copy stores these after this call
             steps.shown = true;
             setVector(ctx.v1, shown);      // eye

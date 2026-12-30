@@ -11,7 +11,9 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <mutex>
+#include <regex>
 #include <set>
 #include <thread>
 
@@ -91,6 +93,106 @@ std::string withCoverage(const std::string& hlsl) {
     if (!insertAfter(source, "    float4 color[4] : SV_Target0;\n", "    uint coverage : SV_Coverage;\n")) return {};
     if (!insertAfter(source, "    output.color = oC;\n", "    output.coverage = (1u << uint(covered)) - 1u;\n")) return {};
     return source;
+}
+
+namespace {
+
+// How much of a surface is in shadow (0 to 1), from the shadow map drawn g_alphaTest.w times finer
+// than its 1024 texels. The title's own filter spans about 3 of those texels: on a finer map it would
+// shrink to a hard, jagged edge. This one averages the depth tests over a square with soft sides, 2
+// original texels wide at 2x and 1.5 at 4x, and never narrower than the screen's own pixels.
+constexpr const char* kFineShadow = R"(
+static float2 g_shadowUv = 0.0, g_shadowPixel = 0.0;
+static float g_shadowReference = 0.0, g_shadowFade = 0.0;
+
+float FineShadow(Texture2D map, SamplerState state, float2 size, float2 scale, uint swizzle) {
+    // Half its width in texels, each way of the map: 4 x 4 pairs of texels reach 3. Wider ones take
+    // every second, third or fourth pair of a fixed grid, so neighboring pixels read the same texels.
+    float2 reach = max(min(g_alphaTest.w, 3.0), g_shadowPixel * size * 0.75);
+    float2 cell = clamp(ceil(reach / 3.0), 1.0, 4.0), radius = min(reach / cell, 3.0);
+    float2 position = g_shadowUv * size, first = (floor((position - 1.0) / (2.0 * cell)) - 1.0) * 2.0 * cell;
+    float sum = 0.0, total = 0.0;
+    [unroll] for (int y = 0; y < 4; ++y) {
+        [unroll] for (int x = 0; x < 4; ++x) {
+            float2 texel = first + float2(x, y) * 2.0 * cell;
+            float2 uv = (texel + 1.0) / size * scale;
+            float4 depth = (swizzle & 7) == 1 ? map.GatherGreen(state, uv) : map.GatherRed(state, uv);
+            float4 shaded = float4(g_shadowReference <= (1.0 - depth) * g_shadowFade);
+            float4 wide = saturate(radius.x + 0.5 - abs(texel.x + float4(0.5, 1.5, 1.5, 0.5) - position.x) / cell.x);
+            float4 high = saturate(radius.y + 0.5 - abs(texel.y + float4(1.5, 1.5, 0.5, 0.5) - position.y) / cell.y);
+            sum += dot(shaded, wide * high);
+            total += dot(wide, high);
+        }
+    }
+    return sum / total;
+}
+
+)";
+
+}  // namespace
+
+std::string fineShadows(const std::string& hlsl, const xenos::ShaderInfo& info) {
+    // All of the title's 20 receivers share this filter: 13 taps around one position, lit where
+    // "reference > (1 - depth) * fade", their weighted average, and its limit (the darkest a shadow gets).
+    // The position, reference and fade are kept as they pass; the average is replaced.
+    static const std::regex reference(R"(float4 v = float4\(\((r\[\d+\])\)\.(\w)\2\2\2 > \(r\[)");
+    static const std::regex fade(R"(float4 v = XMul\(\(r\[\d+\]\)\.\w+, \((r\[\d+\])\)\.(\w)\2\2\2\);)");
+    static const std::regex limited(
+        R"(float4 v = \(\((r\[\d+\])\)\.(\w)\2\2\2 > 0\.0\) \? \((r\[\d+\])\)\.(\w)\4\4\4 : \((c\[\d+\])\)\.(\w)\6\6\6;)");
+    for (size_t slot = 0; slot < info.textures.size(); ++slot) {
+        if (info.textures[slot].fetchConstant != 8) continue;
+        const std::string number = std::to_string(slot), size = " / g_textureSize[" + number + "].xy;";
+        int taps = 0;
+        size_t first = std::string::npos, last = 0;
+        for (size_t at = 0; (at = hlsl.find(size, at)) != std::string::npos; at += size.size(), ++taps) {
+            if (!taps) first = hlsl.rfind("uv += ", at);
+            last = at;
+        }
+        const std::string scaleLine = "uv *= ";
+        const size_t scaleAt = first == std::string::npos ? first : hlsl.find(scaleLine, first);
+        if (taps != 12 || scaleAt == std::string::npos) return {};
+        const size_t scaleEnd = hlsl.find(';', scaleAt);
+        const std::string scale = hlsl.substr(scaleAt + scaleLine.size(), scaleEnd - scaleAt - scaleLine.size());
+
+        // What most of the matches after the taps compare with or multiply by, and where that is first done
+        // (a later one may use the register again for something else).
+        const auto common = [&](const std::regex& pattern, int least, size_t& where) {
+            std::map<std::string, std::pair<int, size_t>> found;
+            for (std::sregex_iterator it(hlsl.begin() + last, hlsl.end(), pattern), end; it != end; ++it) {
+                auto& [count, at] = found[(*it)[1].str() + "." + (*it)[2].str()];
+                if (!count++) at = last + size_t(it->position());
+            }
+            std::string best;
+            int most = least - 1;
+            for (const auto& [name, use] : found)
+                if (use.first > most) best = name, most = use.first, where = use.second;
+            return best;
+        };
+        size_t referenceAt = 0, fadeAt = 0;
+        const std::string referenceName = common(reference, 6, referenceAt), fadeName = common(fade, 4, fadeAt);
+        std::smatch match;
+        if (referenceName.empty() || fadeName.empty() ||
+            !std::regex_search(hlsl.begin() + std::max(referenceAt, fadeAt), hlsl.end(), match, limited)) return {};
+        const size_t limitAt = std::max(referenceAt, fadeAt) + size_t(match.position());
+
+        // From the back, so the earlier places stay valid.
+        std::string source = hlsl;
+        source.replace(limitAt, size_t(match.length()),
+                       "float4 v = (FineShadow(t" + number + ", s" + number + ", g_textureSize[" + number +
+                           "].xy * g_alphaTest.w, " + scale + ", g_textureSwizzle[" + std::to_string(slot / 4) + "][" +
+                           std::to_string(slot % 4) + "]) * (" + match[5].str() + ")." + match[6].str() + ").xxxx;");
+        const std::pair<size_t, std::string> keep[] = {{referenceAt, "g_shadowReference = " + referenceName + ";\n"},
+                                                       {fadeAt, "g_shadowFade = " + fadeName + ";\n"}};
+        const int later = referenceAt > fadeAt ? 0 : 1;
+        source.insert(keep[later].first, keep[later].second);
+        source.insert(keep[1 - later].first, keep[1 - later].second);
+        source.insert(first, "g_shadowUv = uv;\ng_shadowPixel = fwidth(uv);\n");
+        const size_t main = source.find("PixelOutput main(");
+        if (main == std::string::npos) return {};
+        source.insert(main, kFineShadow);
+        return source;
+    }
+    return {};
 }
 
 const std::filesystem::path& directory() {
@@ -204,7 +306,8 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
 #endif
         for (size_t i; (i = next++) < jobs.size();) {
             const Job& job = jobs[i];
-            const auto hlsl = xenos::translate(xenos::decode(job.type, job.words)).hlsl;
+            const auto translated = xenos::translate(xenos::decode(job.type, job.words));
+            const std::string& hlsl = translated.hlsl;
             const auto build = [&](const std::string& source) {
                 ID3DBlob* errors = nullptr;
                 bool loaded = false;
@@ -226,6 +329,10 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                 if (const std::string adjustable = adjustableComposite(hlsl); !adjustable.empty()) build(adjustable);
             } else if (job.type == xenos::ShaderType::Pixel) {
                 if (const std::string smooth = withCoverage(hlsl); !smooth.empty()) build(smooth);
+                if (const std::string fine = fineShadows(hlsl, translated.info); !fine.empty()) {
+                    build(fine);
+                    if (const std::string smooth = withCoverage(fine); !smooth.empty()) build(smooth);
+                }
             }
             {
                 std::lock_guard lock(mutex);

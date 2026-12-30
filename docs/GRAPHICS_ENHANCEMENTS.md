@@ -28,7 +28,7 @@ Windows and Linux.
 | 4 | Field of view slider (16:9) | Wider view in third person; needs the camera's FOV (camera vtable 0x821DB970) found and patched render-side; game culling follows the same projection | Medium (RE) | Medium: must not change AI or detection | Worth doing |
 | 5 | Texture dump and replacement packs | Proven pattern (Dolphin, PCSX2, RT64). Texture cache already hashes contents; needs stable hashing of Xenos tiled/DXT data, async loading, dump mode | Medium-high | Low when off | **Shipped** (`texture_packs`) |
 | 6 | Ultrawide (21:9, 32:9) | The game renders 1280x720 guest targets with a 16:9 HUD; widening needs the device size, EDRAM tiling, projection, culling and HUD anchoring patched | High | High | **Shipped** (ultrawide) |
-| 7 | Shadow quality (bigger shadow map at any scale, wider filter) | Shadow map already scales with resolution; an independent size needs per-target scaling | Medium | Low | Optional |
+| 7 | Shadow quality (bigger shadow map at any scale, wider filter) | Shadow map already scales with resolution; an independent size needs per-target scaling | Medium | Low | **Shipped 2026-12-30** as `shadow_quality` (below) |
 | 8 | Draw distance / LOD | Stealth AI may be tied to the same distance checks; needs RE to prove render-only | High | High (gameplay) | Rejected for now |
 | - | Tessellation, subdivision, extra bones | Hard-surface world and skinned characters authored for the original meshes | - | - | Rejected |
 | - | Temporal upscaling (FSR 2/3, DLSS, XeSS), frame generation | No motion vectors from the original renderer; vendor and platform limits | - | - | Rejected |
@@ -68,4 +68,29 @@ Checked:
 - Speed, mission 1, two rounds each: RTX 3070 (4x MSAA) 179-204 fps, Intel UHD (2x) 25.6-26.8 fps in all settings; no
   difference beyond the noise.
 - Linux: builds, and vkd3d-shader compiles all 430 shaders with the new variants. The picture was not looked at there.
+  Android: not tested.
+
+## Second batch of the audit: shadow quality and combat camera shake
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[graphics] shadow_quality` original / high / very_high | original | Character shadow map at 2x (3x or 4x when `resolution_scale` is higher) or 4x its 1024 texels, with a smooth filter of its own. Next start |
+| `[extras] combat_shake` 0-100 | 0 | New: a short camera shake (0.28 s) when a fight lands a hit on or by the player. The original has none. At once |
+
+A larger map alone looked worse: the title's 13 taps shrink with the texels, and the edge turns hard and jagged. The
+replacement averages the same depth test over up to 8 x 8 texels, at least as wide as a screen pixel.
+
+The shake moves the eye and its target together for the drawn view only. The title's own camera, which aiming and
+movement use, never sees it. Stealth kills have their own camera and do not shake it.
+
+Checked:
+
+- Mission 1 at 720p, 1440p and 4K: at 4K the original's shadow edges are jagged, High's and Very High's are smooth. At
+  720p the difference is small.
+- All 20 shaders of the disc that receive shadows have the same filter, and all get the new one.
+- Fights: every hit taken moved the view for 17 to 20 frames, up to about 4 units, and the title's camera kept its own
+  path. Seven stealth kills moved nothing. A normal hit that wounds a guard did not come up (guards blocked them all).
+- Speed, mission 1, unlimited: RTX 3070 at 4K (2x MSAA) 105 fps original, 105 High, 88 Very High; Intel UHD at
+  720p 25.1, 23.8 and 23.8. One round each.
+- Linux: builds, and vkd3d-shader compiles all shaders with the new variants. The picture was not looked at there.
   Android: not tested.

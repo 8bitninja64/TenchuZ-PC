@@ -32,3 +32,8 @@ std::string message();
 void applyFrame();
 
 }  // namespace tz::cheats
+
+namespace tz {
+// A hit of a fight (0 to 1) for the camera shake ([extras] combat_shake; native_overrides.cpp).
+void noteCombatHit(float power);
+}  // namespace tz

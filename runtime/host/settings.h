@@ -46,6 +46,7 @@ struct Settings {
     bool enhancedBlood = true;    // [extras] enhanced_blood (kernel/blood.cpp)
     bool bloodSplatter = true;    // [extras] blood_splatter (kernel/blood_splatter.cpp)
     bool bloodyFootprints = true;  // [extras] bloody_footprints (kernel/blood_splatter.cpp)
+    int shadowQuality = 0;        // [graphics] shadow_quality: 0 original, 1 high (2048), 2 very high (4096)
     bool characterShadows = true; // the game's shadow maps (characters and objects on the ground)
     bool depthOfField = false;    // the game's depth of field (distant scenery slightly blurred); off: sharpest
     int depthOfFieldStrength = 100;  // percent, 0..100 (100 = the original), while depthOfField is on
@@ -97,6 +98,7 @@ struct Settings {
     bool dumpTextures = false;    // [mods] write every new game texture to mods/dump/textures
     bool fileMods = true;         // [mods] game files replaced from mods/files/<mod>/ (next start)
     bool enemiesStayKnockedOut = true;  // [extras] enemies_stay_knocked_out (kernel/cheats.cpp)
+    int combatShake = 0;                // [extras] combat_shake, percent (host/combat_shake.h)
     bool ceilingNoTimeLimit = true;     // [extras] ceiling_no_time_limit (kernel/cheats.cpp)
     std::string playAs;           // [extras] play_as: a CHAR.bin character for the player model (kernel/play_as.h)
     // Trainer cheats to start with ([cheats]): the id of kernel/cheats.h -> on.

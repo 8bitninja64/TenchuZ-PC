@@ -284,6 +284,13 @@ TZ_OVERRIDE(822D8C20) {
     }
     TZ_TRACE("cheats", "[cheats] damage %.1f -> %.1f to %08X (type %X) by %08X (type %X)", damage, ctx.f1.f64, target,
              target ? load32(target + 0xA0) : 0, ctx.r5.u32, ctx.r5.u32 ? load32(ctx.r5.u32 + 0xA0) : 0);
+    // [extras] combat_shake: hits on the player or by them, but not stealth kills (10000), which
+    // have their own camera. Poison ticks have no attacker.
+    if (host::settings().combatShake > 0 && target && ctx.r5.u32 && damage > 0.0) {
+        const uint32_t p = load32(0x82B58A58);
+        if (p && target == p) noteCombatHit(0.75f + float((std::min)(damage, 50.0)) * 0.005f);
+        else if (p && ctx.r5.u32 == p && !playerType(target) && damage < 1000.0) noteCombatHit(0.7f);
+    }
     __imp__sub_822D8C20(ctx, base);
 }
 

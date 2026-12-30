@@ -720,6 +720,11 @@ bool drawGraphics(Settings& st) {
     ImGui::TextDisabled("The game's own glow around bright light and blur of kills and effects (100%% = the original).");
     changed |= ImGui::Checkbox("Character shadows", &st.characterShadows);
     ImGui::TextDisabled("Off is faster on integrated graphics.");
+    if (st.characterShadows) {
+        static const char* const kQualities[] = {"Original", "High", "Very High"};
+        changed |= ImGui::Combo("Shadow quality", &st.shadowQuality, kQualities, 3);
+        ImGui::TextDisabled("Finer outlines (Very High: about 200 MB of video memory). Applied on the next start.");
+    }
     changed |= ImGui::Checkbox("Depth of field", &st.depthOfField);
     ImGui::TextDisabled("The original blurs distant scenery slightly; off keeps everything sharp.");
     if (st.depthOfField) changed |= ImGui::SliderInt("Depth of field strength", &st.depthOfFieldStrength, 0, 100, "%d%%");
@@ -1533,6 +1538,9 @@ bool drawExtras(Settings& st) {
     changed |= ImGui::Checkbox("Bloody footprints", &st.bloodyFootprints);
     wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
                 "Your ninja leaves footprints for some steps after walking through blood. They fade within 20 seconds.");
+    changed |= ImGui::SliderInt("Combat camera shake", &st.combatShake, 0, 100, st.combatShake ? "%d%%" : "Off");
+    wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                "The camera shakes when a fight lands a hit. Only the picture moves. Off: the original, which has none.");
     ImGui::Spacing();
     ImGui::TextColored(kGold, "Play as");
     ImGui::TextWrapped("Replaces your ninja's model with one of the game's own characters. It moves with your "

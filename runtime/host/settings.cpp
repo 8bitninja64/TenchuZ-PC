@@ -128,6 +128,9 @@ stable_bloom = true
 ; Shadows that characters and objects cast on the ground. false: faster on integrated
 ; graphics (about 15-25%), no character shadows.
 character_shadows = true
+; Detail of those shadows: original (1024 x 1024, more with resolution_scale), high (2048) or
+; very_high (4096, about 200 MB of video memory). Finer outlines. Applies at the next start.
+shadow_quality = original
 ; The game's depth of field: true blurs distant scenery slightly, as on the Xbox 360.
 ; false (the default) keeps the whole scene sharp.
 depth_of_field = false
@@ -218,6 +221,9 @@ blood_splatter = true
 ; Your ninja leaves bloody footprints for some steps after walking through blood. They fade within
 ; 20 seconds. false: the original's (none).
 bloody_footprints = true
+; Camera shake when a fight lands a hit, in percent (0 = off, the original: it has none).
+; Only the picture moves: aiming, timing and guards are not affected.
+combat_shake = 0
 ; Play as one of the game's own characters (Esc > Extras): EV00 = Rikimaru, EV02, EV01,
 ; TA00-TA12 (mission targets), EN00-EN16 (enemies), NC00-NC05 (villagers), except TA01, TA09
 ; and EN15 (not built on the player's skeleton). Empty = off.
@@ -409,6 +415,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "indirect_light") settings.indirectLight = parseBool(value);
             else if (key == "sharpening") settings.sharpening = std::clamp(std::stoi(value), 0, 100);
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
+            else if (key == "shadow_quality") settings.shadowQuality = value == "very_high" ? 2 : value == "high" ? 1 : 0;
             else if (key == "character_shadows") settings.characterShadows = parseBool(value);
             else if (key == "depth_of_field") settings.depthOfField = parseBool(value);
             else if (key == "depth_of_field_strength") settings.depthOfFieldStrength = std::clamp(std::stoi(value), 0, 100);
@@ -468,6 +475,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "ceiling_no_time_limit") settings.ceilingNoTimeLimit = parseBool(value);
             else if (key == "enhanced_blood") settings.enhancedBlood = parseBool(value);
             else if (key == "blood_splatter") settings.bloodSplatter = parseBool(value);
+            else if (key == "combat_shake") settings.combatShake = std::clamp(std::stoi(value), 0, 100);
             else if (key == "bloody_footprints") settings.bloodyFootprints = parseBool(value);
         } else if (section == "cheats") {
             settings.cheats[key] = parseBool(value);
@@ -635,6 +643,7 @@ void setOriginalLookAndRules(Settings& s) {
     s.depthOfFieldStrength = s.bloomStrength = s.motionBlur = 100;
     applyPreset(s, kColorPresets[0]);
     s.lightSources = 100;
+    s.shadowQuality = s.combatShake = 0;
     s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = false;
     s.enemiesStayKnockedOut = s.ceilingNoTimeLimit = false;
     s.playAs.clear();
@@ -727,6 +736,7 @@ void saveSettings() {
         {"graphics", "sharpening", std::to_string(s.sharpening)},
         {"graphics", "stable_bloom", text(s.stableBloom)},
         {"graphics", "character_shadows", text(s.characterShadows)},
+        {"graphics", "shadow_quality", s.shadowQuality == 2 ? "very_high" : s.shadowQuality == 1 ? "high" : "original"},
         {"graphics", "depth_of_field", text(s.depthOfField)},
         {"graphics", "depth_of_field_strength", std::to_string(s.depthOfFieldStrength)},
         {"graphics", "bloom_strength", std::to_string(s.bloomStrength)},
@@ -760,6 +770,7 @@ void saveSettings() {
         {"extras", "enhanced_blood", text(s.enhancedBlood)},
         {"extras", "blood_splatter", text(s.bloodSplatter)},
         {"extras", "bloody_footprints", text(s.bloodyFootprints)},
+        {"extras", "combat_shake", std::to_string(s.combatShake)},
         {"extras", "play_as", s.playAs},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},

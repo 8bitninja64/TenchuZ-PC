@@ -682,6 +682,9 @@ struct XenosBackend::Impl {
         ID3DBlob* code = nullptr;
         ID3DBlob* errors = nullptr;
         const bool pixel = type == xenos::ShaderType::Pixel;
+        if (pixel && shadowScale)
+            if (std::string source = shader_cache::fineShadows(translated.hlsl, translated.info); !source.empty())
+                translated.hlsl = std::move(source);  // its variants below are made from it
         const char* profile = pixel ? "ps_5_0" : "vs_5_0";
         code = compileCached(translated.hlsl, profile, hash, &errors);
         if (!code) {
@@ -757,6 +760,19 @@ struct XenosBackend::Impl {
         return {scaledX(rect.left), scaledY(rect.top), scaledX(rect.right), scaledY(rect.bottom)};
     }
 
+    // [graphics] shadow_quality (applied at start): the shadow map's own scale, 2 or 4 (and no
+    // coarser than the picture's); 0 = the original, the same scale as every target. The map is the
+    // depth-only passes into a 560-pitch float surface, which color passes of that pitch use too: it
+    // gets a target of its own, and its receivers a filter for the finer map (shader_cache fineShadows).
+    const uint32_t shadowScale = shadowScaleFor(host::settings().shadowQuality);
+    static constexpr uint32_t kShadowPitch = 560, kShadowSize = 1024;
+    uint32_t shadowScaleFor(int quality) const {
+        if (quality <= 0) return 0;
+        return quality > 1 ? 4 : std::clamp(uint32_t(std::ceil(renderScale)), 2u, 4u);
+    }
+    UINT hostX(UINT value, bool fine) const { return fine ? value * shadowScale : scaledX(value); }
+    UINT hostY(UINT value, bool fine) const { return fine ? value * shadowScale : scaledY(value); }
+
     // ---- MSAA override -----------------------------------------------------------------
     // [graphics] msaa (applied at start): the host sample count of the title's 2x targets.
     // Target keys and guest sizes keep the title's count (the 640x1024 tile layout depends
@@ -804,22 +820,24 @@ struct XenosBackend::Impl {
         ID3D11ShaderResourceView* depthView = nullptr;  // depth targets (multisampled or not)
         UINT width = 0, height = 0, samples = 1;
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+        bool fine = false;  // the shadow map at shadowScale
     };
-    std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, bool>, RenderTarget> renderTargets;
+    std::map<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>, RenderTarget> renderTargets;
 
-    RenderTarget* renderTarget(uint32_t base, uint32_t pitch, uint32_t format, uint32_t samples, bool isDepth) {
+    RenderTarget* renderTarget(uint32_t base, uint32_t pitch, uint32_t format, uint32_t samples, bool isDepth, bool fine = false) {
         if (!pitch) return nullptr;
-        auto& target = renderTargets[{base, pitch, format, samples, isDepth}];
+        auto& target = renderTargets[{base, pitch, format, samples, fine ? 2u : uint32_t(isDepth)}];
         if (target.texture) return &target;
+        target.fine = fine;
         // EDRAM is 2048 tiles of 80x16 samples. Size every target of a given pitch
         // and sample count alike: D3D11 needs color and depth bindings to match.
         const uint32_t tilesPerRow = (pitch + 79) / 80;
         const uint32_t height = (std::min)(2048u, 2048 / tilesPerRow * 16);
         D3D11_TEXTURE2D_DESC desc{};
-        const uint32_t guestHeight = (std::max)(16u, height / (samples >= 2 ? 2 : 1));
+        const uint32_t guestHeight = fine ? kShadowSize : (std::max)(16u, height / (samples >= 2 ? 2 : 1));
         const uint32_t hostSamples = samples == 2 ? msaaSamples : samples;
-        desc.Width = scaledX(UINT(pitch));
-        desc.Height = scaledY(UINT(guestHeight));
+        desc.Width = hostX(UINT(pitch), fine);
+        desc.Height = hostY(UINT(guestHeight), fine);
         desc.MipLevels = 1;
         desc.ArraySize = 1;
         desc.SampleDesc.Count = hostSamples;
@@ -883,6 +901,7 @@ struct XenosBackend::Impl {
         ID3D11Texture2D* texture = nullptr;
         ID3D11ShaderResourceView* view = nullptr;
         UINT width = 0, height = 0;
+        bool fine = false;  // the shadow map at shadowScale
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
         uint32_t guestSize = 0;  // bytes covered in guest memory (tiled, 4 bytes per pixel)
         ID3D11RenderTargetView* target = nullptr;
@@ -954,18 +973,18 @@ struct XenosBackend::Impl {
         return &it->second;
     }
 
-    ResolvedTexture* resolvedTexture(uint32_t address, UINT width, UINT height, DXGI_FORMAT format) {
+    ResolvedTexture* resolvedTexture(uint32_t address, UINT width, UINT height, DXGI_FORMAT format, bool fine) {
         auto& entry = resolved[address];
         entry.guestSize = ((width + 31) & ~31u) * ((height + 31) & ~31u) * 4;
-        if (entry.texture && (entry.width != width || entry.height != height || entry.format != format)) {
+        if (entry.texture && (entry.width != width || entry.height != height || entry.format != format || entry.fine != fine)) {
             release(entry.target);
             release(entry.view);
             release(entry.texture);
         }
         if (!entry.texture) {
             D3D11_TEXTURE2D_DESC desc{};
-            desc.Width = scaledX(UINT(width));
-            desc.Height = scaledY(UINT(height));
+            desc.Width = hostX(UINT(width), fine);
+            desc.Height = hostY(UINT(height), fine);
             desc.MipLevels = 1;
             desc.ArraySize = 1;
             desc.Format = format;
@@ -983,6 +1002,7 @@ struct XenosBackend::Impl {
             }
             entry.width = width;
             entry.height = height;
+            entry.fine = fine;
             entry.format = format;
         }
         return &entry;
@@ -1636,7 +1656,8 @@ struct XenosBackend::Impl {
         const RenderTarget* depthTarget = nullptr;
         if (depthControl & 7) {
             const uint32_t info = reg(reg::RB_DEPTH_INFO);
-            if (auto* target = renderTarget(info & 0xFFF, pitch, (info >> 16) & 1, samples, true)) {
+            const bool fine = shadowScale && pitch == kShadowPitch && samples == 1 && ((info >> 16) & 1) && !firstTarget;
+            if (auto* target = renderTarget(info & 0xFFF, pitch, (info >> 16) & 1, samples, true, fine)) {
                 depthView = target->depth;
                 depthTarget = target;
                 if (!firstTarget) firstTarget = target;
@@ -1787,6 +1808,7 @@ struct XenosBackend::Impl {
                                   colorMask && (shared.alphaTest[0] == 4.0f || shared.alphaTest[0] == 6.0f) &&
                                   (reg(reg::RB_BLENDCONTROL0) & 0x1FFF) == 1 && coverageShader(*ps, psHash);
         if (smoothedTest) shared.alphaTest[2] = float(hostSamples);
+        shared.alphaTest[3] = float(shadowScale);  // fineShadows; the composite has its own use for it below
         for (int i = 0; i < 16; ++i) {
             shared.textureSize[i][0] = shared.textureSize[i][1] = shared.textureSize[i][2] = 1.0f;
             shared.textureScale[i][0] = shared.textureScale[i][1] = 1.0f;
@@ -1897,7 +1919,8 @@ struct XenosBackend::Impl {
             bound.depth = depthView;
             forgetTextureBindings();
         }
-        const D3D11_VIEWPORT viewport{0, 0, float(scaledX(UINT(width))), float(scaledY(UINT(height))), 0, 1};
+        const bool fine = firstTarget->fine;
+        const D3D11_VIEWPORT viewport{0, 0, float(hostX(UINT(width), fine)), float(hostY(UINT(height), fine)), 0, 1};
         if (!bound.valid || std::memcmp(&viewport, &bound.viewport, sizeof(viewport)) != 0) {
             context->RSSetViewports(1, &viewport);
             bound.viewport = viewport;
@@ -1914,7 +1937,11 @@ struct XenosBackend::Impl {
             scissor.top = (std::max)(LONG(0), scissor.top + dy);
             scissor.bottom = (std::max)(LONG(0), scissor.bottom + dy);
         }
-        const D3D11_RECT hostScissor = scaled(scissor);
+        D3D11_RECT hostScissor = scaled(scissor);
+        if (fine) {
+            const LONG s = LONG(shadowScale);
+            hostScissor = {scissor.left * s, scissor.top * s, scissor.right * s, scissor.bottom * s};
+        }
         if (!bound.valid || std::memcmp(&hostScissor, &bound.scissor, sizeof(hostScissor)) != 0) {
             context->RSSetScissorRects(1, &hostScissor);
             bound.scissor = hostScissor;
@@ -2268,7 +2295,8 @@ struct XenosBackend::Impl {
             source = renderTarget(info & 0xFFF, pitch, (info >> 16) & 0xF, samples, false);
         } else if (sourceSelect == 4) {
             const uint32_t info = reg(reg::RB_DEPTH_INFO);
-            source = renderTarget(info & 0xFFF, pitch, (info >> 16) & 1, samples, true);
+            const bool fine = shadowScale && pitch == kShadowPitch && samples == 1 && ((info >> 16) & 1);
+            source = renderTarget(info & 0xFFF, pitch, (info >> 16) & 1, samples, true, fine);
         }
         const bool depthSource = sourceSelect == 4;
         const DXGI_FORMAT destFormat = !source ? DXGI_FORMAT_UNKNOWN : depthSource ? kResolvedDepthFormat : source->format;
@@ -2295,7 +2323,7 @@ struct XenosBackend::Impl {
                 // A resolve into part of a larger texture (a later tile, or the lower half of
                 // a reflection map resolved with its own smaller destination height): keep
                 // writing into the containing texture when the layout matches and it fits.
-                const bool fits = target->width == destWidth && target->format == destFormat &&
+                const bool fits = target->width == destWidth && target->fine == source->fine && target->format == destFormat &&
                                   destY + destHeight <= target->height;
                 if (!fits) {
                     target = nullptr;
@@ -2307,7 +2335,7 @@ struct XenosBackend::Impl {
                 destX = destY = 0;
             }
             if (!target || base == destination) {
-                target = resolvedTexture(destination, destWidth, destHeight, destFormat);
+                target = resolvedTexture(destination, destWidth, destHeight, destFormat, source->fine);
                 destX = destY = 0;
             }
             // The copy lands at the rectangle's position (after the window offset) relative to
@@ -2341,14 +2369,15 @@ struct XenosBackend::Impl {
                 watchResolved(base, *target);
                 const bool swap = !depthSource && ((reg(reg::RB_COPY_DEST_INFO) >> 24) & 1);
                 const bool float24 = depthSource && ((reg(reg::RB_DEPTH_INFO) >> 16) & 1);
-                const int32_t constants[8] = {int32_t(scaledX(copy.left)), int32_t(scaledY(copy.top)),
-                                              int32_t(scaledX(UINT(destX))), int32_t(scaledY(UINT(destY))),
+                const bool fine = source->fine;
+                const UINT left = hostX(UINT(copy.left), fine), top = hostY(UINT(copy.top), fine);
+                const UINT x = hostX(destX, fine), y = hostY(destY, fine);
+                const int32_t constants[8] = {int32_t(left), int32_t(top), int32_t(x), int32_t(y),
                                               swap || float24 ? 1 : 0, 0, 0, 0};
                 writeBuffer(copyConstants, constants, sizeof(constants));
                 context->OMSetRenderTargets(1, &target->target, nullptr);
-                const D3D11_VIEWPORT viewport{float(scaledX(UINT(destX))), float(scaledY(UINT(destY))),
-                                              float(scaledX(copy.right) - scaledX(copy.left)),
-                                              float(scaledY(copy.bottom) - scaledY(copy.top)), 0, 1};
+                const D3D11_VIEWPORT viewport{float(x), float(y), float(hostX(UINT(copy.right), fine) - left),
+                                              float(hostY(UINT(copy.bottom), fine) - top), 0, 1};
                 context->RSSetViewports(1, &viewport);
                 context->RSSetState(nullptr);
                 context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
@@ -2398,6 +2427,10 @@ struct XenosBackend::Impl {
                 const uint32_t value = reg(reg::RB_DEPTH_CLEAR);
                 context->ClearDepthStencilView(depth->depth, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
                                                float(value >> 8) / 16777215.0f, UINT8(value & 0xFF));
+                if (shadowScale && pitch == kShadowPitch && samples == 1 && ((info >> 16) & 1))
+                    if (auto* map = renderTarget(info & 0xFFF, pitch, 1, samples, true, true))
+                        context->ClearDepthStencilView(map->depth, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
+                                                       float(value >> 8) / 16777215.0f, UINT8(value & 0xFF));
             }
         }
     }

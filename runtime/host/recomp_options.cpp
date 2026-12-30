@@ -210,6 +210,13 @@ std::vector<Category> build() {
                                        &Settings::motionBlur, range(0, 100, 10), percentOrOff));
     graphics.items.push_back(toggle("Character Shadows", "Shadows of characters and objects.\nOff is faster on integrated graphics.",
                                     &Settings::characterShadows));
+    {
+        Item quality = list<int>("Shadow Quality", "Finer, smoother shadows. Uses more memory.",
+                                 &Settings::shadowQuality, {0, 1, 2},
+                                 [](int v) { return std::string(v == 2 ? "Very High" : v == 1 ? "High" : "Original"); }, true);
+        quality.enabled = [] { return settings().characterShadows; };
+        graphics.items.push_back(quality);
+    }
     graphics.items.push_back(toggle("Depth of Field", "The original blurs distant scenery slightly.\nOff keeps everything sharp.",
                                     &Settings::depthOfField));
     {
@@ -457,6 +464,8 @@ std::vector<Category> build() {
                                   &Settings::bloodSplatter));
     extras.items.push_back(toggle("Bloody Footprints", "Walk through blood and leave footprints\nfor a short while.",
                                   &Settings::bloodyFootprints));
+    extras.items.push_back(list<int>("Combat Camera Shake", "The camera shakes when a fight lands a hit.\nOff: the original.",
+                                     &Settings::combatShake, range(0, 100, 10), percentOrOff));
     {
         Item playAs;
         playAs.label = "Play As";
