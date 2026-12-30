@@ -125,9 +125,6 @@ indirect_light = false
 ; Smooths the remaining jagged edges of the finished 3D scene (the HUD is not affected): off
 ; or smaa. Works alone or on top of msaa; may soften fine texture detail a little.
 post_antialiasing = off
-; Rim light: a faint light on the outline of your own ninja in percent (0 = off, the original), to
-; stand out from dark scenery. Not on guards.
-rim_light = 0
 ; Contrast-adaptive sharpening of the 3D scene in percent (0 = off).
 sharpening = 0
 ; At resolution_scale 2 and above, bloom samples the scene averaged to 720p like the
@@ -433,7 +430,6 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "ao_strength") settings.aoStrength = std::clamp(std::stoi(value), 0, 200);
             else if (key == "ao_radius") settings.aoRadius = std::clamp(std::stoi(value), 10, 400);
             else if (key == "indirect_light") settings.indirectLight = parseBool(value);
-            else if (key == "rim_light") settings.rimLight = std::clamp(std::stoi(value), 0, 100);
             else if (key == "post_antialiasing") settings.smaa = value == "smaa";
             else if (key == "sharpening") settings.sharpening = std::clamp(std::stoi(value), 0, 100);
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
@@ -670,7 +666,7 @@ void setOriginalLookAndRules(Settings& s) {
     s.depthOfFieldStrength = s.bloomStrength = s.motionBlur = 100;
     applyPreset(s, kColorPresets[0]);
     s.lightSources = 100;
-    s.shadowQuality = s.combatShake = s.rimLight = s.impactFocus = 0;
+    s.shadowQuality = s.combatShake = s.impactFocus = 0;
     s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = false;
     s.enemiesStayKnockedOut = s.ceilingNoTimeLimit = false;
     s.playAs.clear();
@@ -765,7 +761,6 @@ void saveSettings() {
         {"graphics", "ao_radius", std::to_string(s.aoRadius)},
         {"graphics", "indirect_light", text(s.indirectLight)},
         {"graphics", "post_antialiasing", s.smaa ? "smaa" : "off"},
-        {"graphics", "rim_light", std::to_string(s.rimLight)},
         {"graphics", "sharpening", std::to_string(s.sharpening)},
         {"graphics", "stable_bloom", text(s.stableBloom)},
         {"graphics", "character_shadows", text(s.characterShadows)},

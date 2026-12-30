@@ -44,7 +44,6 @@ struct Settings {
     bool indirectLight = false;   // experimental color bleeding with the ambient occlusion
     int sharpening = 0;           // contrast-adaptive sharpening, percent (0 = off)
     bool smaa = false;            // [graphics] post_antialiasing: SMAA on the scene before the HUD
-    int rimLight = 0;             // percent, 0..100: light on the outline of the player's ninja
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
     bool smoothCutouts = false;   // cut-out edges (foliage, fences) smoothed over the MSAA samples
     bool smoothCaustics = false;  // water caustics fade from picture to picture (gpu/picture_fade.h)

@@ -28,7 +28,7 @@ struct Orientation {
 class PostEffects {
 public:
     void initialize(ID3D11Device* device, ID3D11DeviceContext* context);
-    // Ambient occlusion, sharpening, the rim light or an impact focus is on (settings [graphics], [extras]).
+    // Ambient occlusion, sharpening or an impact focus is on (settings [graphics], [extras]).
     bool enabled() const;
     // Draws that write depth offer their vertex constants (c0-c10 are read) while ambient
     // occlusion or the color grading's haze is on: the frame's camera projection is the one most of them hold.

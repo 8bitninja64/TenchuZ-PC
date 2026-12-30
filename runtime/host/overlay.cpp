@@ -721,8 +721,6 @@ bool drawGraphics(Settings& st) {
     }
     ImGui::TextDisabled("Smooths the edges left in the 3D scene, alone or on top of MSAA.");
     changed |= ImGui::SliderInt("Sharpening", &st.sharpening, 0, 100, st.sharpening ? "%d%%" : "Off");
-    changed |= ImGui::SliderInt("Rim light", &st.rimLight, 0, 100, st.rimLight ? "%d%%" : "Off");
-    ImGui::TextDisabled("A faint light on the outline of your own ninja, not on guards. Off: the original.");
     changed |= ImGui::Checkbox("Stable bloom", &st.stableBloom);
     ImGui::TextDisabled("Above 720p internal resolution: bloom from the original footprint, no sparkle.");
     changed |= ImGui::SliderInt("Bloom strength", &st.bloomStrength, 0, 150, st.bloomStrength ? "%d%%" : "Off");

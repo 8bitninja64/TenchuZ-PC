@@ -1269,5 +1269,5 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Stage atlases with a delay (3 ticks) run at about 9 pictures a second and are blended as well.
 - Build scripts: stop on a failed build before taking pictures; an old exe looks like an effect that does nothing.
 
-## Fifth graphics batch: rim light, impact focus prototypes (2026-12-31)
-- Off by default. `[graphics] rim_light` and `[extras] impact_focus`, both in `post_effects.cpp` `apply` (before the HUD). `null_gpu.cpp` publishes the player's and the nearest character's position (`host/stage_ground.h`) at each swap; the camera votes give the full view matrix. The pulse (`host/impact_focus.h`) is fed by `noteCombatHit`, never game time. Control command `hit <0-1>`, trace `impact`. Verdict in docs/GRAPHICS_ENHANCEMENTS.md.
+## Fifth graphics batch: impact focus (2026-12-31)
+- Off by default. `[extras] impact_focus`, in `post_effects.cpp` `apply` (before the HUD). `null_gpu.cpp` publishes the player's position (`host/stage_ground.h`) at each swap; the camera votes give the full view matrix. The pulse (`host/impact_focus.h`) is fed by `noteCombatHit`, never game time. Control command `hit <0-1>`, trace `impact`. Rim light tried and dropped: docs/GRAPHICS_ENHANCEMENTS.md.

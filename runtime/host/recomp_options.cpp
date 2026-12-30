@@ -212,8 +212,6 @@ std::vector<Category> build() {
     }
     graphics.items.push_back(list<int>("Sharpening", "Contrast-adaptive sharpening of the 3D scene.", &Settings::sharpening,
                                        range(0, 100, 10), percentOrOff));
-    graphics.items.push_back(list<int>("Rim Light", "Light on the outline of your own ninja.\nOff: the original.", &Settings::rimLight,
-                                       range(0, 100, 10), percentOrOff));
     graphics.items.push_back(toggle("Stable Bloom", "Above 720p: bloom from the original\nfootprint, no sparkle.", &Settings::stableBloom));
     graphics.items.push_back(list<int>("Bloom Strength", "Glow around bright light.\n100%: the original.", &Settings::bloomStrength,
                                        range(0, 150, 10), percentOrOff));
