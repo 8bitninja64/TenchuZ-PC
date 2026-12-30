@@ -25,3 +25,6 @@ __pycache__/
 # Downloaded mods kept for testing (contain game files)
 Mod_Test/
 Other_Tenchu_Games/
+
+# Texture pack work: the game's own artwork
+/HD_Textures/

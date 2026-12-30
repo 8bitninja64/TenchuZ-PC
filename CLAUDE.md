@@ -1198,3 +1198,11 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Never include d3d11.h in kernel headers: rpcndr.h defines `small`.
 - Checked in mission 1 (Windows): walking at 30 fps, running at 120, tatami and stone, on/off, blood splatter off, both in-game
   menus, same fps. Not checked: slopes, stairs, crouching, water (blood is not washed off), other missions, Linux beyond a syntax check.
+
+## All textures at once (2026-12-30)
+- tools/dump_all_textures.cpp <DATA> <out> (clang-cl with runtime/gpu/d3d11/texture_replace.cpp and runtime/host/settings.cpp, as in
+  test_regressions.ps1): every TX2D of every XPR2 (inside .xpr and .bin), 17,773 entries, 13,247 different, 27 s. Its decoding is a copy of
+  texture_cache.cpp's: change both. Checked against dump_textures from the title to mission 1: 722 of 724 files byte-identical (the
+  others: a half-loaded loading picture, a blank one). Output for the user's HD pack: HD_Textures/ (ignored, never commit).
+- A 4x DXT5 pack without mips of mission 1 (714 files, 1.26 GB): same fps, GPU memory 1.5 -> 6.0 GB (withMips expands to RGBA8),
+  single hitches of 5-7 s where many load at once (load() reads files on the render thread).

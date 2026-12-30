@@ -61,6 +61,11 @@ villagers (`[extras] play_as` in TenchuZ.ini: `EV00` Rikimaru, `EV02`, `EV01`, `
    `tex_512x512_f20_0610a3c3b4fdab4a_hd.dds`.
 3. Press **Reload** in Esc > Graphics (or restart). Replacements show at once.
 
+To get every texture of the disc at once, developers can build `tools/dump_all_textures.cpp` and run it on the
+game's `DATA` folder: it writes the same files under the same names. For large replacements, include mips in the
+DDS: without them the game expands the texture to uncompressed RGBA8 to make them, which takes about four times
+the graphics memory.
+
 What a replacement may be:
 - Larger than the original (2x, 4x...): the game samples it by position, so it maps the same way.
 - Any 2D DDS format the graphics card can sample: DXT1/DXT3/DXT5 (BC1-3), BC4, BC5, BC7,
