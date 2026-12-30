@@ -740,6 +740,8 @@ bool drawGraphics(Settings& st) {
     changed |= ImGui::Checkbox("Smooth cut-out edges", &st.smoothCutouts);
     ImGui::EndDisabled();
     ImGui::TextDisabled("Leaves, fences and cloth without jagged edges. Needs anti-aliasing (MSAA), best at 4x or 8x.");
+    changed |= ImGui::Checkbox("Smooth water caustics", &st.smoothCaustics);
+    ImGui::TextDisabled("The moving light of water on walls fades from picture to picture. Shows above 30 fps.");
     ImGui::Spacing();
     // Two clicks: it changes many settings.
     static double armedUntil = 0.0;
@@ -813,6 +815,8 @@ bool drawColor(Settings& st) {
     changed |= ImGui::SliderInt("Atmospheric haze", &st.haze, 0, 100, st.haze ? "%d%%" : "Off");
     if (st.haze) {
         changed |= ImGui::SliderInt("Haze distance", &st.hazeDistance, 500, 30000, "%d units");
+        changed |= ImGui::SliderInt("Haze height falloff", &st.hazeHeightFalloff, 0, 100,
+                                    st.hazeHeightFalloff ? "%d%%" : "Off");
         float color[3] = {float((st.hazeColor >> 16) & 0xFF) / 255.0f, float((st.hazeColor >> 8) & 0xFF) / 255.0f,
                           float(st.hazeColor & 0xFF) / 255.0f};
         if (ImGui::ColorEdit3("Haze color", color)) {
@@ -822,6 +826,7 @@ bool drawColor(Settings& st) {
         }
     }
     ImGui::TextDisabled("Distant scenery fades into the haze color (moonlight blue by default).");
+    if (st.haze) ImGui::TextDisabled("The height falloff keeps it near the ground, below roofs and a clear sky.");
     ImGui::Spacing();
     changed |= ImGui::SliderInt("Light sources", &st.lightSources, 0, 300, st.lightSources ? "%d%%" : "Off");
     ImGui::TextDisabled("Light that lanterns, candles and lamps cast on walls and floors (100%% = the original).\n"

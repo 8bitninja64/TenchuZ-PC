@@ -46,6 +46,7 @@ struct Settings {
     bool smaa = false;            // [graphics] post_antialiasing: SMAA on the scene before the HUD
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
     bool smoothCutouts = false;   // cut-out edges (foliage, fences) smoothed over the MSAA samples
+    bool smoothCaustics = false;  // water caustics fade from picture to picture (gpu/picture_fade.h)
     bool stableBloom = true;      // bloom from the 720p footprint at resolution scales above 1
     bool enhancedBlood = true;    // [extras] enhanced_blood (kernel/blood.cpp)
     bool bloodSplatter = true;    // [extras] blood_splatter (kernel/blood_splatter.cpp)
@@ -66,6 +67,7 @@ struct Settings {
     int highlightRolloff = 0;     // percent, 0..100: bright light fades softly toward white (not with HDR)
     int haze = 0;                 // atmospheric haze, percent (0 = off)
     int hazeDistance = 6000;      // game units (about centimeters) at which the haze is 63% thick
+    int hazeHeightFalloff = 0;    // percent, 0 (the same at every height) .. 100 (63% thinner every 3 m up)
     uint32_t hazeColor = 0x4A5C80;  // 0xRRGGBB
     int lightSources = 100;       // percent, 0..300: baked light of lanterns and lamps (light maps above
                                   // the moonlight level); rendered, not graded: shows as the game runs

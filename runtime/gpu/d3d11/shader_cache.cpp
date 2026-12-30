@@ -195,6 +195,37 @@ std::string fineShadows(const std::string& hlsl, const xenos::ShaderInfo& info) 
     return {};
 }
 
+bool picksPicture(const std::string& vertexHlsl) {
+    static const std::regex offset(R"(\+ \(c\[28\]\)\.xyyy;\s+float s = ps;\s+o\[1\]\.xy = v\.xy;)");
+    return std::regex_search(vertexHlsl, offset);
+}
+
+std::string blendPictures(const std::string& hlsl) {
+    // Reads at the interpolated position, before the shader uses its register for something else.
+    static const std::regex read(R"((float2 uv = r\[1\]\.xy;\s+uv \*= ([^;]+);\s+float4 texel = )(t\d+)\.Sample\((s\d+), uv\);)");
+    static const std::regex written(R"(\n\s+r\[1\]\.\w+ = )");
+    std::smatch first;
+    if (!std::regex_search(hlsl, first, written)) return {};
+    const auto end = hlsl.begin() + first.position();
+    std::string source;
+    auto from = hlsl.begin();
+    for (std::sregex_iterator it(hlsl.begin(), end, read), none; it != none; ++it) {
+        const std::smatch& m = *it;
+        source.append(from, m[0].first);
+        source += m[1].str() + "lerp(" + m[3].str() + ".Sample(" + m[4].str() + ", uv), " + m[3].str() + ".Sample(" + m[4].str() +
+                  ", uv + g_pictureFade.xy * " + m[2].str() + "), g_pictureFade.z);";
+        from = m[0].second;
+    }
+    if (source.empty()) return {};
+    source.append(from, hlsl.end());
+    // After the last member of SharedConstants; only this variant knows it.
+    const size_t member = source.find("float4 g_lighting;");
+    const size_t close = member == std::string::npos ? member : source.find("\n};", member);
+    if (close == std::string::npos) return {};
+    source.insert(close, "\n    float4 g_pictureFade;");
+    return source;
+}
+
 const std::filesystem::path& directory() {
     static const std::filesystem::path path = [] {
         // Under cache/, which RecompLauncher's save backups leave out (the game's cache: device
@@ -329,6 +360,8 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                 if (const std::string adjustable = adjustableComposite(hlsl); !adjustable.empty()) build(adjustable);
             } else if (job.type == xenos::ShaderType::Pixel) {
                 if (const std::string smooth = withCoverage(hlsl); !smooth.empty()) build(smooth);
+                if (microcodeHash(job.words) == kPictureShader)
+                    if (const std::string blended = blendPictures(hlsl); !blended.empty()) build(blended);
                 if (const std::string fine = fineShadows(hlsl, translated.info); !fine.empty()) {
                     build(fine);
                     if (const std::string smooth = withCoverage(fine); !smooth.empty()) build(smooth);

@@ -11,10 +11,14 @@
 namespace tz::gpu {
 
 // The 3D scene's depth for the color grading's haze: the scene depth resolve (R32G32, y = the
-// k_24_8_FLOAT reading) and the camera projection that turns it into a view distance.
+// k_24_8_FLOAT reading) and the camera projection that turns it into a view distance. For haze that
+// thins with height: how far a pixel (x, y in clip space) rises per unit of view distance is
+// rise[0] * x + rise[1] * y + rise[2], and the eye is eyeHeight above the stage's ground.
 struct SceneDepth {
     ID3D11ShaderResourceView* view = nullptr;
     float projA = 0, projB = 0, depthScale = 1, depthOffset = 0;  // z_ndc = a + b / z; stored = scale * z_ndc + offset
+    bool hasHeight = false;
+    float rise[3] = {}, eyeHeight = 0;
 };
 
 class D3D11Renderer {

@@ -1,3 +1,4 @@
+#include "gpu/picture_fade.h"
 #include "host/animation_timing.h"
 #include "host/settings.h"
 #include <cassert>
@@ -28,6 +29,33 @@ int main() {
         assert(frame == 2 && fraction == 0);
     }
     assert(!advanceFrameAtlas(fraction, frame, 1, 0));
+
+    // Picture fade: every picture, next picture and blend survives the trip through the offset, and offsets
+    // without marks (whole pictures, smooth scrolling) are left alone.
+    using namespace tz::gpu;
+    for (int cell = 0; cell < 256; ++cell)
+        for (int next = 0; next < 256; ++next)
+            for (float blend : {0.01f, 0.25f, 0.5f, 0.98f}) {
+                const float u0 = float(cell % 16) / 16, v0 = float(cell / 16) / 16;
+                const float u1 = float(next % 16) / 16, v1 = float(next / 16) / 16;
+                float u = u0, v = v0;
+                PictureFade fade;
+                assert(!readPictureFade(u, v, fade));
+                assert(markPictureFade(u, v, u1, v1, blend));
+                assert(std::abs(u - u0) < 1e-4f && std::abs(v - v0) < 1e-4f);
+                assert(readPictureFade(u, v, fade));
+                assert(fade.u == u1 - u0 && fade.v == v1 - v0 && std::abs(fade.blend - blend) < 0.01f);
+            }
+    int mistaken = 0;
+    for (int i = 0; i < 1000000; ++i) {
+        PictureFade fade;
+        const double scroll = double(i) * 16.62e-6;
+        mistaken += readPictureFade(float(scroll - std::floor(scroll)), 0.0f, fade);
+        mistaken += readPictureFade(float(scroll - std::floor(scroll)), float(scroll * 0.37 - std::floor(scroll * 0.37)), fade);
+    }
+    assert(mistaken == 0);
+    float whole = 0.25f, third = 1.0f / 3.0f;
+    assert(!markPictureFade(whole, third, 0.5f, 0.0f, 0.5f) && whole == 0.25f);
 
     // A cinematic temporarily limits presentation without overwriting the user's
     // gameplay setting. Gameplay resumes after the player stops reporting frames.

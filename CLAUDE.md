@@ -1258,3 +1258,13 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   Shaders compile when it is first turned on (100-250 ms). SMAA.hlsl becomes a header through cmake/SmaaShader.cmake.
 - An effect that "runs" may still do nothing: compare its input and output (dumpframe: build/resolved), not only on/off shots with a moving player.
 - Control command `set <section> <key> <value>` switches any live setting: one run can shoot or time every state.
+
+## Fourth graphics batch: haze height, smooth caustics (2026-12-30)
+- haze_height_falloff (renderer.cpp HazeDistance): density integrated along the ray. PostEffects::noteOrientation votes the world up axis in view
+  space and the eye height out of World * View * Projection; upright objects at height 0 agree (about 220 of 220 draws). Mirrored matrices (water
+  reflection) are left out. Ground = player height (+0xD84) when the player object (*0x82B58A58) changes (host/stage_ground.h).
+- smooth_caustics (gpu/picture_fade.h, override 823A0AB0): material +280/+284 is the atlas offset, it arrives unchanged as vertex constant c28.xy.
+  Marks of n * 2^-22 in it carry the blend and the next picture to the draw; no thread or frame mismatch possible. Scrolling materials
+  (823A1700) use c28 too, so both parts must match exactly. Vertex shaders 68A1C485916C1285 and 3EB20B073A30C185, pixel shader 24B4609EA06718B1.
+- Stage atlases with a delay (3 ticks) run at about 9 pictures a second and are blended as well.
+- Build scripts: stop on a failed build before taking pictures; an old exe looks like an effect that does nothing.

@@ -123,3 +123,32 @@ Checked:
   bicubic 24, 720p with FSR 22.
 - Linux: builds; vkd3d-shader compiles all the new shaders, and SMAA run through DXVK gives the Windows picture. The game
   itself was not looked at there. Android: not tested.
+
+## Fourth batch of the audit: haze height and water caustics
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[color] haze_height_falloff` 0-100 | 0 | Keeps the atmospheric haze near the ground. 0 is the haze as it was; at 100 it is 63% thinner every 300 units (about 3 m) further up. Needs `haze` above 0. At once |
+| `[graphics] smooth_caustics` | false | The animated stage textures (water light on walls) blend from picture to picture. Shows above 30 fps. At once |
+
+**Haze height.** The density is added up along each view ray, so distant ground stays misty while roofs and the sky clear.
+The camera's tilt and height come from the same matrices as its projection. "Ground" is the height at which the player
+enters the stage; everything below it has the full density. A stage that starts high up and leads down is therefore
+hazy as before.
+
+**Caustics.** The title shows 16 pictures from one texture, chosen by a texture offset, 30 a second or slower. The time
+since the last change travels in that offset, as less than a tenth of a texel, so it always belongs to the picture drawn.
+One pixel shader reads two pictures and mixes them.
+
+Checked:
+
+- Caustics on mission 1's canal wall, standing still at 60 fps: the change from frame to frame was 0 and 0.4 in turn and
+  is now 0.2 in every frame (brightness steps of 255). At the 120 fps limit it was 0 or 0.5 and is now 0.14 to 0.28. The
+  mean brightness and the fine detail are the same.
+- Haze in mission 1 (bridge, in the water, looking up and down, 16:9 and 21:9) and the training stage. The formula agrees
+  with a numerical sum within 0.00002.
+- Defaults: the presentation shaders before and after give identical values in 30 combinations.
+- Speed, mission 1, unlimited, one round: RTX 3070 at 4K 9.0 and 8.8 ms a frame with plain haze, 9.1 with the falloff, 8.8
+  with both. Intel UHD at 720p 34.8 and 35.0 ms with plain haze, 36.3 with the falloff, 36.9 with both.
+- Linux: builds; vkd3d-shader compiles all shaders, and the haze run through DXVK gives the same values. The game itself
+  was not looked at there. Android: not tested. Other missions: not looked at.

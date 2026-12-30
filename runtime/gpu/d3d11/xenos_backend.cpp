@@ -1,6 +1,8 @@
 #include "xenos_backend.h"
 #include "gpu/registers.h"
 #include "gpu/d3d11/shader_cache.h"
+#include "gpu/picture_fade.h"
+#include "host/stage_ground.h"
 #include "gpu/d3d11/texture_cache.h"
 #include "gpu/d3d11/blood_decals.h"
 #include "gpu/d3d11/post_effects.h"
@@ -68,6 +70,7 @@ struct SharedConstants {
     float textureScale[16][2];
     uint32_t draw[4];
     float lighting[4];  // [color] light_sources (light maps, fetch constant 7): [0] gain - 1, [1] threshold
+    float pictureFade[4];  // shader_cache blendPictures: the way to the next picture, how much of it
 };
 
 // Layout of cbuffer ClipConstants in the translated vertex shaders (user clip planes).
@@ -548,6 +551,9 @@ struct XenosBackend::Impl {
         ID3D11PixelShader* pixelAdjustable = nullptr;  // the scene composite with effect strengths
         ID3D11PixelShader* pixelCoverage = nullptr;    // the alpha test smoothed over the MSAA samples
         std::string coverageSource;                    // its HLSL until it is built
+        ID3D11PixelShader* pixelBlend = nullptr;       // between two pictures of an animated texture
+        std::string blendSource;                       // the same
+        bool picksPicture = false;                     // a vertex shader that chooses the picture
         ID3D11GeometryShader* streamOut = nullptr;  // TENCHU_PROBE_VS: captures SV_Position + t0
         xenos::ShaderInfo info;
         bool failed = false;
@@ -708,6 +714,7 @@ struct XenosBackend::Impl {
         }
         release(code);
         release(errors);
+        if (!pixel) entry.picksPicture = shader_cache::picksPicture(translated.hlsl);
         if (!pixel || !entry.pixel) return;
         if (hash == kSceneCompositeShader) {
             // The scene composite with strengths for its bloom, blur and depth of field ([graphics]).
@@ -715,6 +722,7 @@ struct XenosBackend::Impl {
             if (source.empty()) logf("[d3d11] scene composite not recognized: its effect strengths have no effect");
             else entry.pixelAdjustable = buildVariant(source, hash);
         } else {
+            entry.blendSource = shader_cache::blendPictures(translated.hlsl);
             entry.coverageSource = shader_cache::withCoverage(translated.hlsl);
             if (host::settings().smoothCutouts) coverageShader(entry, hash);
         }
@@ -741,6 +749,15 @@ struct XenosBackend::Impl {
             entry.coverageSource = {};
         }
         return entry.pixelCoverage;
+    }
+
+    // The shader that blends two pictures of an animated texture ([graphics] smooth_caustics), the same way.
+    ID3D11PixelShader* blendShader(CompiledShader& entry, uint64_t hash) {
+        if (!entry.blendSource.empty()) {
+            entry.pixelBlend = buildVariant(entry.blendSource, hash);
+            entry.blendSource = {};
+        }
+        return entry.pixelBlend;
     }
 
     // ---- Resolution scaling ----------------------------------------------------------
@@ -1823,6 +1840,12 @@ struct XenosBackend::Impl {
                                   colorMask && (shared.alphaTest[0] == 4.0f || shared.alphaTest[0] == 6.0f) &&
                                   (reg(reg::RB_BLENDCONTROL0) & 0x1FFF) == 1 && coverageShader(*ps, psHash);
         if (smoothedTest) shared.alphaTest[2] = float(hostSamples);
+        // Animated textures: the picture's offset (c28) says how far on the way to the next one it is.
+        PictureFade fade;
+        const float* picture = reinterpret_cast<const float*>(registers) + reg::SHADER_CONSTANT_000_X + 28 * 4;
+        const bool blendedPictures = host::settings().smoothCaustics && ps && !smoothedTest && vs->picksPicture &&
+                                     readPictureFade(picture[0], picture[1], fade) && blendShader(*ps, psHash);
+        if (blendedPictures) shared.pictureFade[0] = fade.u, shared.pictureFade[1] = fade.v, shared.pictureFade[2] = fade.blend;
         shared.alphaTest[3] = float(shadowScale);  // fineShadows; the composite has its own use for it below
         for (int i = 0; i < 16; ++i) {
             shared.textureSize[i][0] = shared.textureSize[i][1] = shared.textureSize[i][2] = 1.0f;
@@ -2031,6 +2054,7 @@ struct XenosBackend::Impl {
             ID3D11PixelShader* pixel = flat ? flatShader : ps->pixel;
             if (!flat && adjustedComposite) pixel = ps->pixelAdjustable;
             else if (!flat && smoothedTest) pixel = ps->pixelCoverage;
+            else if (!flat && blendedPictures) pixel = ps->pixelBlend;
             if (!bound.valid || pixel != bound.pixel) {
                 context->PSSetShader(pixel, nullptr, 0);
                 bound.pixel = pixel;
@@ -2612,6 +2636,13 @@ struct XenosBackend::Impl {
         if (scene && sceneDepthView && sceneDepthFrame == frames) {
             if (const Projection* camera = postEffects.cameraProjection()) {
                 depth = {sceneDepthView, camera->a, camera->b, camera->zScale, camera->zOffset};
+                if (const Orientation* tilt = postEffects.cameraOrientation()) {
+                    depth.hasHeight = true;
+                    depth.rise[0] = tilt->up[0] / camera->px;
+                    depth.rise[1] = tilt->up[1] / camera->py;
+                    depth.rise[2] = tilt->up[2];
+                    depth.eyeHeight = tilt->eye - host::g_stageGround;
+                }
             }
         }
         const auto presentStart = stamp();

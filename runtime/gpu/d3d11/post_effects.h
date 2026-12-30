@@ -19,6 +19,12 @@ struct Projection {
     float px = 0, py = 0, a = 0, b = 0, zScale = 1, zOffset = 0;
 };
 
+// The camera's tilt and height, from the same matrices: the world's up axis in view space and the eye's
+// world height. An upright object at height 0 (most of a stage) gives both.
+struct Orientation {
+    float up[3] = {}, eye = 0;
+};
+
 class PostEffects {
 public:
     void initialize(ID3D11Device* device, ID3D11DeviceContext* context);
@@ -29,6 +35,8 @@ public:
     bool wantsProjection() const;
     // This frame's camera (or the last frame's), when one was found; call before endFrame.
     const Projection* cameraProjection() const { return projection(); }
+    // The same for its tilt and height (only noted while the haze thins with height).
+    const Orientation* cameraOrientation() const;
     void noteProjection(const float* constants, float zScale, float zOffset);
     // The composite's scene input with the effects applied (a texture of the same size and
     // format), or nullptr to leave the frame as the title drew it. scene is the resolved
@@ -107,6 +115,15 @@ private:
     };
     Candidate candidates_[8];
     uint32_t candidateCount_ = 0, offered_ = 0;
+    struct Tilt {
+        Orientation orientation;
+        uint32_t votes = 0;
+    };
+    Tilt tilts_[32];
+    uint32_t tiltCount_ = 0;
+    Orientation lastTilt_;
+    bool lastTiltValid_ = false;
+    void noteOrientation(const float m[4][4], const Projection& projection);
     Projection lastFrame_;
     bool lastFrameValid_ = false;
 

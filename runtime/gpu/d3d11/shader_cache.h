@@ -29,6 +29,13 @@ std::string withCoverage(const std::string& hlsl);
 // g_alphaTest.w times finer than the title's 1024 ([graphics] shadow_quality); empty for others.
 std::string fineShadows(const std::string& hlsl, const xenos::ShaderInfo& info);
 
+// Animated texture atlases ([graphics] smooth_caustics, gpu/picture_fade.h): whether a vertex shader adds
+// the picture's offset (c28), and the pixel shader that blends with the next picture (g_pictureFade: the
+// way to it in xy, how much in z); empty when it does not read its texture there.
+bool picksPicture(const std::string& vertexHlsl);
+std::string blendPictures(const std::string& hlsl);
+constexpr uint64_t kPictureShader = 0x24B4609EA06718B1ull;  // the one the stages use (K2XMesh.FXO)
+
 const std::filesystem::path& directory();
 // FNV-1a over the microcode words: the name of a shader everywhere in the renderer.
 uint64_t microcodeHash(const std::vector<uint32_t>& words);

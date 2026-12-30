@@ -1,6 +1,7 @@
 #include "gpu/d3d11/post_effects.h"
 #include "kernel/kernel.h"
 #include "host/overlay.h"
+#include "host/stage_ground.h"
 #include "host/settings.h"
 #include "host/aspect.h"
 #include "third_party/smaa/AreaTex.h"
@@ -448,8 +449,10 @@ void PostEffects::noteProjection(const float* constants, float zScale, float zOf
                 rows[i][j] = c[i * 4 + j];
                 columns[i][j] = c[j * 4 + i];
             }
-        found = extractProjection(rows, zScale, zOffset, projection) ||
-                extractProjection(columns, zScale, zOffset, projection);
+        const bool byRows = extractProjection(rows, zScale, zOffset, projection);
+        found = byRows || extractProjection(columns, zScale, zOffset, projection);
+        if (found && (host::settings().hazeHeightFalloff > 0 || host::overlay::isOpen()))
+            noteOrientation(byRows ? rows : columns, projection);
     }
     if (!found) return;
     for (uint32_t i = 0; i < candidateCount_; ++i)
@@ -458,6 +461,39 @@ void PostEffects::noteProjection(const float* constants, float zScale, float zOf
             return;
         }
     if (candidateCount_ < std::size(candidates_)) candidates_[candidateCount_++] = {projection, 1};
+}
+
+void PostEffects::noteOrientation(const float m[4][4], const Projection& p) {
+    // Row i of World * View * Projection is the object's axis i in clip space, row 3 its origin.
+    const auto view = [&](int i, float out[3]) { out[0] = m[i][0] / p.px, out[1] = m[i][1] / p.py, out[2] = m[i][3]; };
+    float right[3], up[3], ahead[3], origin[3];
+    view(0, right), view(1, up), view(2, ahead), view(3, origin);
+    const float length = length3(up);
+    if (!(length > 1e-6f)) return;
+    // Mirrored: the scene drawn upside down for the water's reflections.
+    const float cross[3] = {right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2],
+                            right[0] * up[1] - right[1] * up[0]};
+    if (dot3(cross, ahead) < 0.0f) return;
+    Orientation o;
+    for (int i = 0; i < 3; ++i) o.up[i] = up[i] / length;
+    o.eye = -dot3(o.up, origin);
+    for (uint32_t i = 0; i < tiltCount_; ++i) {
+        const Orientation& q = tilts_[i].orientation;
+        if (std::fabs(q.up[0] - o.up[0]) + std::fabs(q.up[1] - o.up[1]) + std::fabs(q.up[2] - o.up[2]) < 3e-3f &&
+            std::fabs(q.eye - o.eye) < 1.0f) {
+            ++tilts_[i].votes;
+            return;
+        }
+    }
+    if (tiltCount_ < std::size(tilts_)) tilts_[tiltCount_++] = {o, 1};
+}
+
+const Orientation* PostEffects::cameraOrientation() const {
+    const Tilt* best = nullptr;
+    for (uint32_t i = 0; i < tiltCount_; ++i)
+        if (!best || tilts_[i].votes > best->votes) best = &tilts_[i];
+    if (best) return &best->orientation;
+    return lastTiltValid_ ? &lastTilt_ : nullptr;
 }
 
 const Projection* PostEffects::projection() const {
@@ -738,7 +774,10 @@ void PostEffects::endFrame() {
         if (!best || candidates_[i].votes > best->votes) best = &candidates_[i];
     lastFrameValid_ = best != nullptr;
     if (best) lastFrame_ = best->projection;
-    candidateCount_ = offered_ = 0;
+    const Orientation* tilt = cameraOrientation();
+    lastTiltValid_ = tilt != nullptr;
+    if (tilt) lastTilt_ = *tilt;
+    candidateCount_ = offered_ = tiltCount_ = 0;
     lastValid_ = bloomValid_ = false;
 }
 
@@ -767,6 +806,12 @@ void PostEffects::logStatus() {
              total, candidateCount_, offered_);
     } else {
         logf("[postfx] camera: none this frame (%u depth-writing draws offered)", offered_);
+    }
+    if (const Orientation* o = cameraOrientation()) {
+        uint32_t most = 0;
+        for (uint32_t i = 0; i < tiltCount_; ++i) most = (std::max)(most, tilts_[i].votes);
+        logf("[postfx] tilt: up %.3f %.3f %.3f, eye %.1f, ground %.1f; %u votes, %u candidates", o->up[0], o->up[1], o->up[2],
+             o->eye, host::g_stageGround.load(), most, tiltCount_);
     }
     logf("[postfx] SMAA: %u scenes; composites: %u processed, %u left alone%s%s", smoothed_, applied_, skippedCount_,
          skipReason_ ? "; last reason: " : "", skipReason_ ? skipReason_ : "");

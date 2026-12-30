@@ -6,6 +6,7 @@
 #include "kernel/cheats.h"
 #include "audio/xma.h"
 #include "host/settings.h"
+#include "host/stage_ground.h"
 #include "host/overlay.h"
 #include "gpu/d3d11/renderer.h"
 #include "gpu/d3d11/xenos_backend.h"
@@ -962,6 +963,21 @@ TZ_IMPORT(VdSwap) {
              (unsigned long long)frame, nanosSince(last) / 1e6, idleNs.exchange(0) / 1e6, waitRegMemNs.exchange(0) / 1e6,
              waitMemNs.exchange(0) / 1e6, interruptNs.exchange(0) / 1e6, memWaits.exchange(0), interrupts.exchange(0));
         last = std::chrono::steady_clock::now();
+    }
+    // A new stage has a new player object: its height there is the stage's ground (host/stage_ground.h).
+    {
+        static uint32_t known = 0;
+        const uint32_t player = load32(0x82B58A58);
+        if (player != known) {
+            known = player;
+            if (player) {
+                const uint32_t bits = load32(player + 0xD84);
+                float height;
+                std::memcpy(&height, &bits, 4);
+                if (std::isfinite(height)) host::g_stageGround = height;
+                TZ_TRACE("playerpos", "[pp] new player %08X at height %.1f", player, height);
+            }
+        }
     }
     if (traceEnabled("playerpos")) {  // per frame: time, the game's frame ms, player position
         static auto start = std::chrono::steady_clock::now();

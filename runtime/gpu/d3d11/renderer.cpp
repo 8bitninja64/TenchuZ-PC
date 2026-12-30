@@ -65,6 +65,9 @@ cbuffer Blit : register(b0) {
     float rolloff;        // 0 = off: the brightest channel above 1 - 0.6 * rolloff approaches white
     float rcasStrength;   // FSR 1: the sharpening after the upscale
     int4 picture;         // FSR 1: first and last window pixel of the picture
+    float3 hazeRise;      // height gained per unit of view distance: dot(hazeRise, float3(clip xy, 1))
+    float hazeEye;        // the eye above the ground
+    float hazeFalloff;    // 0 = off: the haze thins by 1 / e every 1 / hazeFalloff units above the ground
 };
 Texture2D upscaled : register(t4);  // FSR 1: the scene without the HUD, enlarged by psEasu
 // The display ramp, as the console's video output applies it to every pixel it sends.
@@ -143,6 +146,14 @@ float4 psMasked(Output i) : SV_Target {
 // vibrance. Alpha carries the scene mask for the HDR conversion.
 Texture2D<float2> sceneDepth : register(t2);
 static const float3 kLuma = float3(0.2126, 0.7152, 0.0722);
+// View distance the light travels through haze of full density, for a ray to view distance z: the density is
+// 1 up to the ground's height and falls off exponentially above.
+float HazeColumn(float h) { return h > 0.0 ? (1.0 - exp(-hazeFalloff * h)) / hazeFalloff : h; }
+float HazeDistance(float z, float rise) {
+    float climb = z * rise;
+    if (abs(climb) < 1.0) return z * exp(-hazeFalloff * max(hazeEye + 0.5 * climb, 0.0));
+    return (HazeColumn(hazeEye + climb) - HazeColumn(hazeEye)) / rise;
+}
 float3 Grade(float3 color, float2 uv) {
     float3 c = pow(saturate(color), 2.2) * whiteBalance * exposure;
     if (hazeAmount > 0.0 && hasDepth) {
@@ -152,10 +163,12 @@ float3 Grade(float3 color, float2 uv) {
         // The depth has one value per pixel, the color is antialiased: the mean of the haze around the
         // pixel (3x3 tent) keeps edges against the sky from turning jagged.
         float thickness = 0.0;
+        float rise = dot(hazeRise, float3(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0));
         for (int y = -1; y <= 1; ++y)
             for (int x = -1; x <= 1; ++x) {
                 float zNdc = (sceneDepth.Load(int3(clamp(p + int2(x, y), 0, last), 0)).y - depthOffset) / depthScale;
                 float z = zNdc >= 1.0 ? 1e9 : projB / (zNdc - projA);  // the far plane and the cleared sky
+                if (hazeFalloff > 0.0) z = HazeDistance(max(z, 0.0), rise);
                 thickness += (1.0 - exp(-max(z, 0.0) * hazeInvDistance)) * (2 - abs(x)) * (2 - abs(y)) / 16.0;
             }
         c = lerp(c, hazeColor, hazeAmount * thickness);
@@ -219,6 +232,9 @@ template <typename T> void release(T*& object) {
 // FSR 1's sharpening in stops below its maximum: AMD's recommended default.
 constexpr float kRcasStops = 0.2f;
 
+// [color] haze_height_falloff at 100%: the haze is 63% thinner this many game units further up.
+constexpr float kHazeLayer = 300.0f;
+
 // Layout of cbuffer Blit in kBlitShader.
 struct BlitConstants {
     uint32_t hasScene, swapRedBlue, filter, taps;
@@ -230,8 +246,10 @@ struct BlitConstants {
     uint32_t hasDepth, hasRamp;
     float rolloff, rcasStrength;
     int32_t picture[4];
+    float hazeRise[3], hazeEye;
+    float hazeFalloff, unused[3];
 };
-static_assert(sizeof(BlitConstants) == 128, "Blit layout");
+static_assert(sizeof(BlitConstants) == 160, "Blit layout");
 
 // The color grading of kBlitShader's psGraded from the [color] settings.
 void gradingConstants(const host::Settings& s, BlitConstants& k) {
@@ -859,6 +877,11 @@ void D3D11Renderer::presentFrame(ID3D11ShaderResourceView* source, bool swapRedB
                 constants.projB = depth->projB;
                 constants.depthScale = depth->depthScale;
                 constants.depthOffset = depth->depthOffset;
+                if (depth->hasHeight && settings.hazeHeightFalloff > 0) {
+                    std::copy_n(depth->rise, 3, constants.hazeRise);
+                    constants.hazeEye = depth->eyeHeight;
+                    constants.hazeFalloff = float(settings.hazeHeightFalloff) / 100.0f / kHazeLayer;
+                }
             }
         }
         // The game's display ramp ([display] console_gamma): uploaded when the title loads a new one.

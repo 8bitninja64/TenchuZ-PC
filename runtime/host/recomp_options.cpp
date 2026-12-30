@@ -237,6 +237,8 @@ std::vector<Category> build() {
                               &Settings::smoothCutouts);
         cutouts.enabled = [] { return settings().msaa > 1; };
         graphics.items.push_back(cutouts);
+        graphics.items.push_back(toggle("Smooth Water Caustics", "Light from water moves evenly on walls.\nShows above 30 FPS.",
+                                        &Settings::smoothCaustics));
     }
     {
         Item packs = toggle("Texture Packs", "Replacement textures from mods/textures.", &Settings::texturePacks);
@@ -300,6 +302,10 @@ std::vector<Category> build() {
                                   [](int v) { return std::to_string(v); });
         distance.enabled = [] { return settings().haze > 0; };
         color.items.push_back(distance);
+        Item height = list<int>("Haze Height Falloff", "Keeps the haze near the ground.\nOff: the same at every height.",
+                                &Settings::hazeHeightFalloff, range(0, 100, 10), percentOrOff);
+        height.enabled = [] { return settings().haze > 0; };
+        color.items.push_back(height);
     }
     color.items.push_back(list<int>("Light Sources", "Light that lanterns and lamps cast on walls\nand floors. 0%: their light off.",
                                     &Settings::lightSources, range(0, 300, 10), percent));

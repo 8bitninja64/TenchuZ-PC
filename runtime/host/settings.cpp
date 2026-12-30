@@ -154,6 +154,9 @@ msaa = 2
 ; Smooths the edges of cut-out surfaces (leaves, fences, cloth), which anti-aliasing alone leaves
 ; jagged. Needs msaa 2 or more; best with 4 or 8.
 smooth_cutouts = false
+; Water caustics (the moving light on walls near water) fade from picture to picture instead of
+; switching 30 times a second or slower. Shows above 30 fps.
+smooth_caustics = false
 
 [color]
 ; Color and lighting of the 3D scene (the HUD and menus are not affected); F1 > Color has
@@ -175,6 +178,9 @@ highlight_rolloff = 0
 haze = 0
 haze_distance = 6000
 haze_color = #4A5C80
+; Keeps the haze near the ground the stage starts on: 0 = the same at every height, 100 = it
+; thins out within a few meters and leaves roofs and the sky clear.
+haze_height_falloff = 0
 ; Light sources: brightness of the light that lanterns, candles and lamps cast on walls and
 ; floors, in percent (0 = their light off, 100 = the original, up to 300).
 light_sources = 100
@@ -431,6 +437,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "bloom_strength") settings.bloomStrength = std::clamp(std::stoi(value), 0, 150);
             else if (key == "motion_blur") settings.motionBlur = std::clamp(std::stoi(value), 0, 100);
             else if (key == "smooth_cutouts") settings.smoothCutouts = parseBool(value);
+            else if (key == "smooth_caustics") settings.smoothCaustics = parseBool(value);
             else if (key == "msaa") {
                 const int samples = std::stoi(value);
                 settings.msaa = samples >= 8 ? 8 : samples >= 4 ? 4 : samples >= 2 ? 2 : 1;
@@ -446,6 +453,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "haze") settings.haze = std::clamp(std::stoi(value), 0, 100);
             else if (key == "light_sources") settings.lightSources = std::clamp(std::stoi(value), 0, 300);
             else if (key == "haze_distance") settings.hazeDistance = std::clamp(std::stoi(value), 500, 50000);
+            else if (key == "haze_height_falloff") settings.hazeHeightFalloff = std::clamp(std::stoi(value), 0, 100);
             else if (key == "haze_color") {
                 const std::string hex = !value.empty() && value.front() == '#' ? value.substr(1) : value;
                 if (hex.size() == 6) settings.hazeColor = uint32_t(std::stoul(hex, nullptr, 16)) & 0xFFFFFF;
@@ -644,8 +652,8 @@ Settings defaultSettings() {
 }
 
 void setOriginalLookAndRules(Settings& s) {
-    s.ambientOcclusion = s.indirectLight = s.smoothCutouts = false;
-    s.sharpening = 0;
+    s.ambientOcclusion = s.indirectLight = s.smoothCutouts = s.smoothCaustics = false;
+    s.sharpening = s.hazeHeightFalloff = 0;
     s.smaa = false;
     if (s.upscaleFilter == UpscaleFilter::Fsr) s.upscaleFilter = UpscaleFilter::Bicubic;  // FSR sharpens
     s.msaa = 2;
@@ -758,6 +766,7 @@ void saveSettings() {
         {"graphics", "bloom_strength", std::to_string(s.bloomStrength)},
         {"graphics", "motion_blur", std::to_string(s.motionBlur)},
         {"graphics", "smooth_cutouts", text(s.smoothCutouts)},
+        {"graphics", "smooth_caustics", text(s.smoothCaustics)},
         {"graphics", "msaa", std::to_string(s.msaa)},
         {"color", "exposure", exposureText},
         {"color", "temperature", std::to_string(s.temperature)},
@@ -769,6 +778,7 @@ void saveSettings() {
         {"color", "haze", std::to_string(s.haze)},
         {"color", "haze_distance", std::to_string(s.hazeDistance)},
         {"color", "haze_color", hazeColorText},
+        {"color", "haze_height_falloff", std::to_string(s.hazeHeightFalloff)},
         {"color", "light_sources", std::to_string(s.lightSources)},
         {"audio", "volume", std::to_string(s.volume)},
         {"audio", "mute", text(s.mute)},

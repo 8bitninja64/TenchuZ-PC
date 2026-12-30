@@ -27,7 +27,7 @@ hideout and missions with D3D11 rendering, at 60 fps by default (30 as on the co
 | Audio | XAudio2 output (Linux: SDL3); XMA decoder hardware emulated with FFmpeg |
 | Movies | the game's own WMV player, real time |
 | Input | any controller via SDL3 (Xbox, PlayStation, Switch, 8BitDo...), keyboard and mouse (rebindable) |
-| Modern features | 60 fps and higher, resolution scaling up to 4x (4K = scale 3), ultrawide 21:9 / 32:9 (or fit to screen), borderless fullscreen, HDR10, ambient occlusion, sharpening, MSAA up to 8x, optional SMAA, optional AMD FSR 1 upscaling, optional smooth foliage edges, optional higher shadow quality, adjustable bloom, motion blur and depth of field, color presets and grading and atmospheric haze |
+| Modern features | 60 fps and higher, resolution scaling up to 4x (4K = scale 3), ultrawide 21:9 / 32:9 (or fit to screen), borderless fullscreen, HDR10, ambient occlusion, sharpening, MSAA up to 8x, optional SMAA, optional AMD FSR 1 upscaling, optional smooth foliage edges, optional higher shadow quality, adjustable bloom, motion blur and depth of field, color presets and grading and atmospheric haze (optionally low over the ground), optional smooth water caustics |
 
 **Experimental multiplayer** is included since v0.3.7: System Link over a LAN, a
 private VPN, or Steam (friends running the game find each other; no VPN or open

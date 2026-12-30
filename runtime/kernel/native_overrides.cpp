@@ -12,6 +12,7 @@
 #include "kernel/cheats.h"
 #include "host/overlay.h"
 #include "gpu/gpu_progress.h"
+#include "gpu/picture_fade.h"
 #include "guest/host.h"
 
 #include <algorithm>
@@ -354,28 +355,68 @@ void WavePhaseStepMidAsmHook(PPCRegister& f0) {
 }
 TZ_MIDASM_HOOK1(WavePhaseStepMidAsmHook);
 
-// Stage texture atlas (including the water caustics on mission 1's walls).
-// f2 is already elapsed time in 30 Hz ticks, but the original zero-delay branch
-// advances once per call, even when only a fraction of a tick has passed.
+// Stage texture atlases (including the water caustics on mission 1's walls).
+// [graphics] smooth_caustics: marks the picture's offset with the time towards the next one
+// (gpu/picture_fade.h). The title's own code always finds the offset it wrote.
 TZ_OVERRIDE(823A0AB0) {
-    if (ctx.f1.f64 != 0.0 || ctx.r5.s32 <= 0)
-        return __imp__sub_823A0AB0(ctx, base);
-    const uint32_t material = ctx.r3.u32;
-    uint32_t bits = load32(material + 0x130);
-    float fraction;
-    std::memcpy(&fraction, &bits, sizeof(fraction));
-    uint32_t frame = load32(material + 0x134);
-    const uint32_t count = ctx.r5.u32;
-    const bool advance = host::advanceFrameAtlas(fraction, frame, ctx.f2.f64, count);
-    if (advance) {
-        // Use the original atlas UV calculation, including its row layout.
-        store32(material + 0x134, frame ? frame - 1 : count - 1);
-        store32(material + 0x130, 0);
-        ctx.f2.f64 = 1.0;
-        __imp__sub_823A0AB0(ctx, base);
+    struct Marked {
+        float offset[2], marked[2];
+    };
+    static std::unordered_map<uint32_t, Marked> marks;  // by material; title thread only
+    const uint32_t material = ctx.r3.u32, offset = material + 280;
+    const auto write = [&](const float values[2]) {
+        for (uint32_t i = 0; i < 2; ++i) {
+            uint32_t bits;
+            std::memcpy(&bits, &values[i], 4);
+            store32(offset + i * 4, bits);
+        }
+    };
+    if (const auto it = marks.find(material); it != marks.end()) {
+        if (loadFloat(offset) == it->second.marked[0] && loadFloat(offset + 4) == it->second.marked[1])
+            write(it->second.offset);
+        marks.erase(it);
     }
-    std::memcpy(&bits, &fraction, sizeof(bits));
-    store32(material + 0x130, bits);
+    const double delay = ctx.f1.f64, ticks = ctx.f2.f64;
+    const int32_t count = ctx.r5.s32;
+    float size[4];  // the atlas's and a picture's width and height, x first (v1 is stored reversed)
+    for (int i = 0; i < 4; ++i) std::memcpy(&size[i], &ctx.v1.u8[12 - i * 4], 4);
+    // f2 is already elapsed time in 30 Hz ticks, but the original zero-delay branch
+    // advances once per call, even when only a fraction of a tick has passed.
+    const auto advance = [&] {
+        if (ctx.f1.f64 != 0.0 || ctx.r5.s32 <= 0)
+            return __imp__sub_823A0AB0(ctx, base);
+        uint32_t bits = load32(material + 0x130);
+        float fraction;
+        std::memcpy(&fraction, &bits, sizeof(fraction));
+        uint32_t frame = load32(material + 0x134);
+        const uint32_t count = ctx.r5.u32;
+        const bool step = host::advanceFrameAtlas(fraction, frame, ctx.f2.f64, count);
+        if (step) {
+            // Use the original atlas UV calculation, including its row layout.
+            store32(material + 0x134, frame ? frame - 1 : count - 1);
+            store32(material + 0x130, 0);
+            ctx.f2.f64 = 1.0;
+            __imp__sub_823A0AB0(ctx, base);
+        }
+        std::memcpy(&bits, &fraction, sizeof(bits));
+        store32(material + 0x130, bits);
+    };
+    advance();
+    if (!host::settings().smoothCaustics || count < 2 || !(size[2] > 0.0f) || !(size[3] > 0.0f)) return;
+    const float columns = size[0] / size[2], rows = size[1] / size[3];
+    if (!(columns >= 1.0f && rows >= 1.0f && columns <= 16.0f && rows <= 16.0f)) return;
+    // The next picture's offset, computed as the title does (its rows count by `rows` too).
+    const int32_t next = int32_t(load32(material + 0x134)) + 1 < count ? int32_t(load32(material + 0x134)) + 1 : 0;
+    const auto wrap = [](float x) { return x > 1.0f ? 0.0f : x; };
+    const float nextU = wrap(float(next % int32_t(columns)) / columns), nextV = wrap(float(next / int32_t(rows)) / rows);
+    // Without a delay the material holds a fraction of a tick, with one the ticks shown so far.
+    const float waited = loadFloat(material + 0x130);
+    const float blend = delay > 0.0 ? waited / float(delay + ticks) : waited;
+    Marked m{{loadFloat(offset), loadFloat(offset + 4)}, {}};
+    std::copy_n(m.offset, 2, m.marked);
+    if (!gpu::markPictureFade(m.marked[0], m.marked[1], nextU == 1.0f ? 0.0f : nextU, nextV == 1.0f ? 0.0f : nextV, blend)) return;
+    write(m.marked);
+    marks[material] = m;
 }
 
 // In-engine cutscene player: the event script advances a 16-bit frame at +0x22
