@@ -978,6 +978,26 @@ TZ_IMPORT(VdSwap) {
                 TZ_TRACE("playerpos", "[pp] new player %08X at height %.1f", player, height);
             }
         }
+        const auto position = [](uint32_t character, float out[3]) {
+            for (uint32_t i = 0; i < 3; ++i) {
+                const uint32_t bits = load32(character + 0xD80 + i * 4);
+                std::memcpy(&out[i], &bits, 4);
+            }
+        };
+        float at[3] = {}, closest[3] = {}, distance = 300.0f * 300.0f;
+        if (player) position(player, at);
+        const uint32_t others = player && host::settings().rimLight > 0 ? (std::min)(load32(0x82B58E6C), 64u) : 0;
+        for (uint32_t i = 0; i < others; ++i) {
+            const uint32_t other = load32(0x82B57930 + i * 4);
+            if (!other || other == player) continue;
+            float p[3];
+            position(other, p);
+            const float x = p[0] - at[0], y = p[1] - at[1], z = p[2] - at[2], d = x * x + y * y + z * z;
+            if (d < distance) distance = d, std::copy(p, p + 3, closest);
+        }
+        for (int i = 0; i < 3; ++i) host::g_playerPosition[i] = at[i], host::g_otherPosition[i] = closest[i];
+        host::g_playerKnown = player != 0;
+        host::g_otherNear = distance < 300.0f * 300.0f;
     }
     if (traceEnabled("playerpos")) {  // per frame: time, the game's frame ms, player position
         static auto start = std::chrono::steady_clock::now();

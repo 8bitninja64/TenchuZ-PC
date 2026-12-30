@@ -1,6 +1,7 @@
 #include "gpu/d3d11/post_effects.h"
 #include "kernel/kernel.h"
 #include "host/overlay.h"
+#include "host/impact_focus.h"
 #include "host/stage_ground.h"
 #include "host/settings.h"
 #include "host/aspect.h"
@@ -35,15 +36,21 @@ struct PostConstants {
     int32_t boxSize;
     float indirectStrength;
     float boxWidth;
-    float unused;
+    float focus;
+    float player[3], rim;
+    float playerUp[3], rimWidth;
+    float focusCenter[2], unused[2];
+    float other[3], otherNear;
 };
-static_assert(sizeof(PostConstants) == 96, "PostFx layout");
+static_assert(sizeof(PostConstants) == 160, "PostFx layout");
 
 // Occlusion fades out toward this view depth (game units, about centimeters): fog
 // covers distant surfaces, and their occlusion radius is a pixel or less anyway.
 constexpr float kMaxDistance = 8000.0f;
 // Experimental indirect light: bounced light relative to the surface's own color.
 constexpr float kIndirectStrength = 3.0f;
+// The rim light's width on the player, in game units.
+constexpr float kRimWidth = 3.0f;
 
 // All passes draw one full-screen triangle. View space is the projection's: x right,
 // y up, z (= clip w) forward, reconstructed from uv (y down) and the view depth.
@@ -65,6 +72,15 @@ cbuffer PostFx : register(b0) {
     int boxSize;           // stable bloom: source texels per target texel vertically
     float indirectStrength;  // experimental bounce light; 0 = off
     float boxWidth;        // stable bloom: source texels per target texel horizontally (ultrawide: wider)
+    float focus;           // impact focus, 0-1
+    float3 player;         // the player's feet in view space
+    float rim;             // rim light strength, 0 = off
+    float3 playerUp;       // the world's up axis in view space
+    float rimWidth;        // pixels at view depth 1
+    float2 focusCenter;    // uv
+    float2 unused;
+    float3 other;          // the feet of the character closest to the player
+    float otherNear;       // 1 = there is one
 };
 SamplerState pointClamp : register(s0);
 static const float PI = 3.14159265, HALF_PI = 1.57079633;
@@ -247,6 +263,36 @@ float3 Cas(int2 p, int2 last) {
     float3 w = amplitude * (-1.0 / lerp(8.0, 5.0, sharpness));
     return saturate((b * w + d * w + f * w + h * w + e) / (1.0 + 4.0 * w));
 }
+// Rim light on the player's ninja: pixels near the player's axis whose neighbor above or beside lies well
+// behind them. It lifts the surface's own color, with a little moonlight for black cloth.
+float3 Rim(float3 color, int2 p, int2 last, float2 uv, float z) {
+    float3 offset = ViewPosition(uv, z) - player;
+    float height = dot(offset, playerUp), side = length(offset - height * playerUp);
+    float3 fromOther = ViewPosition(uv, z) - other;
+    if (otherNear > 0.0 && length(fromOther - dot(fromOther, playerUp) * playerUp) < side) return color;  // theirs
+    float inside = saturate((85.0 - side) / 25.0) * saturate((height - 5.0) / 20.0) * saturate((230.0 - height) / 20.0);
+    if (inside <= 0.0) return color;
+    float width = max(rimWidth / z, 1.0), sum = 0.0, weights = 0.0;
+    [unroll] for (int i = 0; i <= 6; ++i) {
+        float angle = i * (PI / 6.0), weight = 0.4 + 0.6 * sin(angle);
+        [unroll] for (int j = 1; j <= 3; ++j) {
+            int2 q = clamp(p + int2(round(float2(cos(angle), -sin(angle)) * (width * j / 3.0))), 0, last);
+            sum += weight * saturate((ViewZ(depthFull.Load(int3(q, 0))) - z - 30.0) / 30.0);
+            weights += weight;
+        }
+    }
+    float light = saturate(2.0 * sum / weights) * inside * rim;
+    float3 c = pow(saturate(color), 2.2);
+    return pow(saturate(c * (1.0 + 2.5 * light) + float3(0.022, 0.028, 0.042) * light), 1.0 / 2.2);
+}
+// Impact focus: a short blur along the lines to the player, growing towards the borders, which darken a little.
+float3 Focus(float3 color, float2 uv, float aspect) {
+    float2 way = focusCenter - uv;
+    float reach = smoothstep(0.12, 0.75, length(way * float2(aspect, 1.0))) * focus;
+    float3 sum = color;
+    [unroll] for (int i = 1; i < 10; ++i) sum += scene.SampleLevel(linearClamp, uv + way * (0.07 * reach * i / 9.0), 0).rgb;
+    return lerp(color, sum / 10.0, saturate(reach * 8.0)) * (1.0 - 0.2 * reach);
+}
 float4 apply(float4 position : SV_Position) : SV_Target {
     uint width, height;
     scene.GetDimensions(width, height);
@@ -273,6 +319,8 @@ float4 apply(float4 position : SV_Position) : SV_Target {
         }
         color.rgb = debugView ? shade.xxx : shaded;
     }
+    if (rim > 0.0) color.rgb = Rim(color.rgb, p, last, position.xy * texel, ViewZ(depthFull.Load(int3(p, 0))));
+    if (focus > 0.0) color.rgb = Focus(color.rgb, position.xy * texel, float(width) / float(height));
     return color;
 }
 
@@ -421,14 +469,15 @@ void PostEffects::initialize(ID3D11Device* device, ID3D11DeviceContext* context)
 
 bool PostEffects::enabled() const {
     const host::Settings& s = host::settings();
-    return ready_ && ((s.ambientOcclusion && s.aoStrength > 0) || s.sharpening > 0);
+    return ready_ && ((s.ambientOcclusion && s.aoStrength > 0) || s.sharpening > 0 || s.rimLight > 0 ||
+                      (s.impactFocus > 0 && host::g_impactFocus.strength() > 0.0f));
 }
 
 bool PostEffects::wantsProjection() const {
     static const bool trace = traceEnabled("postfx");
     const host::Settings& s = host::settings();
     // While the menu is open the haze may be turned on for the paused frame (live preview).
-    return ready_ && (s.ambientOcclusion || s.haze > 0 || host::overlay::isOpen() || trace);
+    return ready_ && (s.ambientOcclusion || s.haze > 0 || s.rimLight > 0 || s.impactFocus > 0 || host::overlay::isOpen() || trace);
 }
 
 void PostEffects::noteProjection(const float* constants, float zScale, float zOffset) {
@@ -451,7 +500,8 @@ void PostEffects::noteProjection(const float* constants, float zScale, float zOf
             }
         const bool byRows = extractProjection(rows, zScale, zOffset, projection);
         found = byRows || extractProjection(columns, zScale, zOffset, projection);
-        if (found && (host::settings().hazeHeightFalloff > 0 || host::overlay::isOpen()))
+        if (found && (host::settings().hazeHeightFalloff > 0 || host::settings().rimLight > 0 || host::settings().impactFocus > 0 ||
+                      host::overlay::isOpen()))
             noteOrientation(byRows ? rows : columns, projection);
     }
     if (!found) return;
@@ -475,12 +525,17 @@ void PostEffects::noteOrientation(const float m[4][4], const Projection& p) {
                             right[0] * up[1] - right[1] * up[0]};
     if (dot3(cross, ahead) < 0.0f) return;
     Orientation o;
-    for (int i = 0; i < 3; ++i) o.up[i] = up[i] / length;
+    for (int i = 0; i < 3; ++i) {
+        o.right[i] = right[i] / length, o.up[i] = up[i] / length, o.ahead[i] = ahead[i] / length;
+        o.origin[i] = origin[i];
+    }
     o.eye = -dot3(o.up, origin);
     for (uint32_t i = 0; i < tiltCount_; ++i) {
         const Orientation& q = tilts_[i].orientation;
-        if (std::fabs(q.up[0] - o.up[0]) + std::fabs(q.up[1] - o.up[1]) + std::fabs(q.up[2] - o.up[2]) < 3e-3f &&
-            std::fabs(q.eye - o.eye) < 1.0f) {
+        const auto apart = [](const float a[3], const float b[3]) {
+            return std::fabs(a[0] - b[0]) + std::fabs(a[1] - b[1]) + std::fabs(a[2] - b[2]);
+        };
+        if (apart(q.up, o.up) < 3e-3f && apart(q.right, o.right) < 3e-3f && apart(q.origin, o.origin) < 3.0f) {
             ++tilts_[i].votes;
             return;
         }
@@ -649,7 +704,12 @@ ID3D11ShaderResourceView* PostEffects::processScene(ID3D11Texture2D* scene, ID3D
                                                     uint64_t generation) {
     const host::Settings& settings = host::settings();
     const bool occlusion = settings.ambientOcclusion && settings.aoStrength > 0, sharpen = settings.sharpening > 0;
-    if (!ready_ || (!occlusion && !sharpen)) return nullptr;
+    // The rim light and the impact focus need to know where the player is in the picture.
+    const Orientation* view = cameraOrientation();
+    const bool placed = view && projection() && host::g_playerKnown;
+    float focus = placed ? host::g_impactFocus.strength() * float(settings.impactFocus) / 100.0f : 0.0f;
+    const bool rim = placed && settings.rimLight > 0;
+    if (!ready_ || (!occlusion && !sharpen && !rim && !(focus > 0.0f))) return nullptr;
     if (lastValid_ && sceneView == lastScene_ && depthView == lastDepth_ && generation == lastGeneration_) {
         ++applied_;
         return output_.view;
@@ -662,14 +722,15 @@ ID3D11ShaderResourceView* PostEffects::processScene(ID3D11Texture2D* scene, ID3D
     }
     // Ambient occlusion needs this frame's camera (or the last frame's) and a depth resolve
     // of the scene's size. Without them the frame gets sharpening only, or stays as it is.
-    const Projection* camera = occlusion ? projection() : nullptr;
-    bool withOcclusion = camera != nullptr;
-    if (withOcclusion) {
+    const Projection* camera = occlusion || rim || focus > 0.0f ? projection() : nullptr;
+    bool withDepth = camera != nullptr;
+    if (withDepth) {
         depth->GetDesc(&depthDesc);
         // Resolved depth is R32G32 (x: the k_24_8 reading these passes use, y: k_24_8_FLOAT).
-        withOcclusion = depthDesc.Format == DXGI_FORMAT_R32G32_FLOAT && depthDesc.Width == sceneDesc.Width &&
+        withDepth = depthDesc.Format == DXGI_FORMAT_R32G32_FLOAT && depthDesc.Width == sceneDesc.Width &&
                         depthDesc.Height == sceneDesc.Height;
     }
+    const bool withOcclusion = occlusion && withDepth, withRim = rim && withDepth;
     if (occlusion && !withOcclusion) {
         skipped(!camera ? "no camera projection this frame" : "the depth resolve differs from the scene");
         if (!sharpen) return nullptr;
@@ -694,7 +755,7 @@ ID3D11ShaderResourceView* PostEffects::processScene(ID3D11Texture2D* scene, ID3D
     k.debugView = aoView ? 1 : 0;
     k.maxDistance = kMaxDistance;
     k.sharpness = sharpen ? float(settings.sharpening - 1) / 99.0f : -1.0f;
-    if (withOcclusion) {
+    if (withDepth) {
         const Projection& p = *camera;
         k.ndcToViewMul[0] = 2.0f / p.px;
         k.ndcToViewMul[1] = -2.0f / p.py;
@@ -704,6 +765,30 @@ ID3D11ShaderResourceView* PostEffects::processScene(ID3D11Texture2D* scene, ID3D
         k.projB = p.b;
         k.depthScale = p.zScale;
         k.depthOffset = p.zOffset;
+        if (placed) {
+            const float x = host::g_playerPosition[0], y = host::g_playerPosition[1], z = host::g_playerPosition[2];
+            for (int i = 0; i < 3; ++i) {
+                k.player[i] = view->right[i] * x + view->up[i] * y + view->ahead[i] * z + view->origin[i];
+                k.playerUp[i] = view->up[i];
+                k.other[i] = view->right[i] * host::g_otherPosition[0] + view->up[i] * host::g_otherPosition[1] +
+                             view->ahead[i] * host::g_otherPosition[2] + view->origin[i];
+            }
+            k.otherNear = host::g_otherNear ? 1.0f : 0.0f;
+            k.rim = withRim ? float(settings.rimLight) / 100.0f : 0.0f;
+            k.rimWidth = kRimWidth * 0.5f * float(height) * p.py;
+            // Focused on the chest; none while the player is behind the camera or out of the picture.
+            const float depthOf = k.player[2] + 110.0f * k.playerUp[2];
+            const float cx = p.px * (k.player[0] + 110.0f * k.playerUp[0]) / (std::max)(depthOf, 1.0f);
+            const float cy = p.py * (k.player[1] + 110.0f * k.playerUp[1]) / (std::max)(depthOf, 1.0f);
+            if (depthOf > 1.0f && std::fabs(cx) < 1.0f && std::fabs(cy) < 1.0f) {
+                k.focus = focus;
+                k.focusCenter[0] = 0.5f + 0.5f * cx;
+                k.focusCenter[1] = 0.5f - 0.5f * cy;
+            }
+        }
+    }
+    if (withOcclusion) {
+        const Projection& p = *camera;
         k.radius = float(settings.aoRadius);
         k.projScale = 0.5f * float(halfHeight) * p.py;
         // XeGTAO's falloff: full weight up to 38.5% of the radius, none at the radius.
@@ -735,7 +820,7 @@ ID3D11ShaderResourceView* PostEffects::processScene(ID3D11Texture2D* scene, ID3D
     k.texel[0] = 1.0f / float(width);
     k.texel[1] = 1.0f / float(height);
     writeConstants(&k, sizeof(k));
-    ID3D11ShaderResourceView* inputs[4] = {sceneView, withOcclusion ? depthView : nullptr,
+    ID3D11ShaderResourceView* inputs[4] = {sceneView, withDepth ? depthView : nullptr,
                                            withOcclusion ? occlusion_[0].view : nullptr,
                                            indirect ? indirect_[0].view : nullptr};
     pass(apply_, output_, inputs, 4);

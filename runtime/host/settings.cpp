@@ -125,6 +125,9 @@ indirect_light = false
 ; Smooths the remaining jagged edges of the finished 3D scene (the HUD is not affected): off
 ; or smaa. Works alone or on top of msaa; may soften fine texture detail a little.
 post_antialiasing = off
+; Rim light: a faint light on the outline of your own ninja in percent (0 = off, the original), to
+; stand out from dark scenery. Not on guards.
+rim_light = 0
 ; Contrast-adaptive sharpening of the 3D scene in percent (0 = off).
 sharpening = 0
 ; At resolution_scale 2 and above, bloom samples the scene averaged to 720p like the
@@ -235,6 +238,9 @@ bloody_footprints = true
 ; Camera shake when a fight lands a hit, in percent (0 = off, the original: it has none).
 ; Only the picture moves: aiming, timing and guards are not affected.
 combat_shake = 0
+; Impact focus in percent (0 = off, the original): when a fight lands a hit, the picture pulls
+; towards your ninja for a fifth of a second. The game does not slow down.
+impact_focus = 0
 ; Play as one of the game's own characters (Esc > Extras): EV00 = Rikimaru, EV02, EV01,
 ; TA00-TA12 (mission targets), EN00-EN16 (enemies), NC00-NC05 (villagers), except TA01, TA09
 ; and EN15 (not built on the player's skeleton). Empty = off.
@@ -427,6 +433,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "ao_strength") settings.aoStrength = std::clamp(std::stoi(value), 0, 200);
             else if (key == "ao_radius") settings.aoRadius = std::clamp(std::stoi(value), 10, 400);
             else if (key == "indirect_light") settings.indirectLight = parseBool(value);
+            else if (key == "rim_light") settings.rimLight = std::clamp(std::stoi(value), 0, 100);
             else if (key == "post_antialiasing") settings.smaa = value == "smaa";
             else if (key == "sharpening") settings.sharpening = std::clamp(std::stoi(value), 0, 100);
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
@@ -492,6 +499,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "ceiling_no_time_limit") settings.ceilingNoTimeLimit = parseBool(value);
             else if (key == "enhanced_blood") settings.enhancedBlood = parseBool(value);
             else if (key == "blood_splatter") settings.bloodSplatter = parseBool(value);
+            else if (key == "impact_focus") settings.impactFocus = std::clamp(std::stoi(value), 0, 100);
             else if (key == "combat_shake") settings.combatShake = std::clamp(std::stoi(value), 0, 100);
             else if (key == "bloody_footprints") settings.bloodyFootprints = parseBool(value);
         } else if (section == "cheats") {
@@ -662,7 +670,7 @@ void setOriginalLookAndRules(Settings& s) {
     s.depthOfFieldStrength = s.bloomStrength = s.motionBlur = 100;
     applyPreset(s, kColorPresets[0]);
     s.lightSources = 100;
-    s.shadowQuality = s.combatShake = 0;
+    s.shadowQuality = s.combatShake = s.rimLight = s.impactFocus = 0;
     s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = false;
     s.enemiesStayKnockedOut = s.ceilingNoTimeLimit = false;
     s.playAs.clear();
@@ -757,6 +765,7 @@ void saveSettings() {
         {"graphics", "ao_radius", std::to_string(s.aoRadius)},
         {"graphics", "indirect_light", text(s.indirectLight)},
         {"graphics", "post_antialiasing", s.smaa ? "smaa" : "off"},
+        {"graphics", "rim_light", std::to_string(s.rimLight)},
         {"graphics", "sharpening", std::to_string(s.sharpening)},
         {"graphics", "stable_bloom", text(s.stableBloom)},
         {"graphics", "character_shadows", text(s.characterShadows)},
@@ -797,6 +806,7 @@ void saveSettings() {
         {"extras", "blood_splatter", text(s.bloodSplatter)},
         {"extras", "bloody_footprints", text(s.bloodyFootprints)},
         {"extras", "combat_shake", std::to_string(s.combatShake)},
+        {"extras", "impact_focus", std::to_string(s.impactFocus)},
         {"extras", "play_as", s.playAs},
         {"input", "mouse_sensitivity", std::to_string(s.mouseSensitivity)},
         {"input", "invert_mouse_y", text(s.invertMouseY)},

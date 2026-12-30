@@ -9,6 +9,8 @@ Date: 2026-12-30. Audited revision: `main` at `ea019e6`. The audit itself change
 > upscale as section 5 asks; it keeps the bicubic filter instead, so FSR never sharpens it.
 > **Update, fourth batch.** Items 9 (haze height, as "Haze Height Falloff") and 10 (caustic cross-fade) are built too, off
 > by default. The cross-fade needed one shader, not several.
+> **Update, fifth batch.** Item 11's two prototypes ("Rim Light" and "Impact Focus") are built, off by default. Neither
+> touches game time. Whether they stay is open; see the verdict in GRAPHICS_ENHANCEMENTS.md.
 >
 > **Correction on camera shake.** This report took `sub_823E1810` for an impact shake. It only runs while the ninja's
 > strength gives out on a ceiling (camera mode 12); fights never shake the original's camera. Item 6 therefore became a

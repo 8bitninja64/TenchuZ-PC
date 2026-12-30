@@ -721,6 +721,8 @@ bool drawGraphics(Settings& st) {
     }
     ImGui::TextDisabled("Smooths the edges left in the 3D scene, alone or on top of MSAA.");
     changed |= ImGui::SliderInt("Sharpening", &st.sharpening, 0, 100, st.sharpening ? "%d%%" : "Off");
+    changed |= ImGui::SliderInt("Rim light", &st.rimLight, 0, 100, st.rimLight ? "%d%%" : "Off");
+    ImGui::TextDisabled("A faint light on the outline of your own ninja, not on guards. Off: the original.");
     changed |= ImGui::Checkbox("Stable bloom", &st.stableBloom);
     ImGui::TextDisabled("Above 720p internal resolution: bloom from the original footprint, no sparkle.");
     changed |= ImGui::SliderInt("Bloom strength", &st.bloomStrength, 0, 150, st.bloomStrength ? "%d%%" : "Off");
@@ -1554,6 +1556,10 @@ bool drawExtras(Settings& st) {
     changed |= ImGui::SliderInt("Combat camera shake", &st.combatShake, 0, 100, st.combatShake ? "%d%%" : "Off");
     wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
                 "The camera shakes when a fight lands a hit. Only the picture moves. Off: the original, which has none.");
+    changed |= ImGui::SliderInt("Impact focus", &st.impactFocus, 0, 100, st.impactFocus ? "%d%%" : "Off");
+    wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                "The picture pulls towards your ninja for a moment when a fight lands a hit. The game does not slow down. "
+                "Off: the original, which has none.");
     ImGui::Spacing();
     ImGui::TextColored(kGold, "Play as");
     ImGui::TextWrapped("Replaces your ninja's model with one of the game's own characters. It moves with your "

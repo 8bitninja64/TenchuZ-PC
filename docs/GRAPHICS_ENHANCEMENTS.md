@@ -152,3 +152,34 @@ Checked:
   with both. Intel UHD at 720p 34.8 and 35.0 ms with plain haze, 36.3 with the falloff, 36.9 with both.
 - Linux: builds; vkd3d-shader compiles all shaders, and the haze run through DXVK gives the same values. The game itself
   was not looked at there. Android: not tested. Other missions: not looked at.
+
+## Fifth batch of the audit: rim light and impact focus (prototypes)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[graphics] rim_light` 0-100 | 0 | Light on the outline of the player's own ninja. At once |
+| `[extras] impact_focus` 0-100 | 0 | When a fight lands a hit, the picture blurs towards the player and its borders darken, for 0.22 s. At once |
+
+Both run in the scene pass of `post_effects.cpp`, before the HUD, and only read the game's state.
+
+**Rim light.** Depth edges within 85 units of the player's axis. A pixel closer to the axis of the nearest other character
+gets none, so guards stay as dark as before.
+
+**Impact focus.** Uses the same hits as the combat camera shake, so not stealth kills, and never the kills' own camera.
+The game does not slow down.
+
+Checked:
+
+- Mission 1, player and a guard fighting side by side: seven hits on the player in the first fight, each with one pulse.
+  The guard's robe had a lit edge at first and has none since the nearest-character test.
+- A pause right after a hit: the pulse runs out behind the pause menu. 21:9 at 4K: rim light only.
+- Speed, mission 1, unlimited, one round. RTX 3070 at 4K: 9.1 ms a frame with both off, 9.6 with the rim light, 9.5 with the
+  focus running nonstop, 9.0 with it on and no hit. Intel UHD at 720p: 35.1 to 35.3 ms off, 36.7, 37.0 and 35.9.
+- Linux: builds, and the title's shaders compile. These two effects were not run there. Android: not tested.
+- Not seen: a hit dealt by the player (none landed in the tests), grabs, bodies on the ground, bosses, other missions.
+  With ambient occlusion or sharpening on, the changed pass was not compared with the previous version.
+
+**Verdict.** The impact focus reads well and is worth keeping as an option. The rim light is weaker: at 50% it is barely
+visible, at 100% it mostly brightens bare skin, and at 720p its edge is a little jagged. It could be dropped without loss.
+
+`hit <0-1>` in the control file shows the effects of a hit without one; `TENCHU_TRACE=impact` logs the pulse.

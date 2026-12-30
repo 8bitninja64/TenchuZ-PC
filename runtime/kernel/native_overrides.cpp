@@ -9,6 +9,7 @@
 #include "host/frame_delta.h"
 #include "host/animation_timing.h"
 #include "host/combat_shake.h"
+#include "host/impact_focus.h"
 #include "kernel/cheats.h"
 #include "host/overlay.h"
 #include "gpu/gpu_progress.h"
@@ -222,7 +223,10 @@ void setVector(PPCVRegister& v, const float values[4]) {
 }
 }  // namespace
 
-void tz::noteCombatHit(float power) { g_combatShake.hit(power); }
+void tz::noteCombatHit(float power) {
+    g_combatShake.hit(power);
+    host::g_impactFocus.hit(power);
+}
 
 TZ_OVERRIDE(823E1F30) {
     const uint32_t camera = ctx.r3.u32;
@@ -260,6 +264,11 @@ TZ_OVERRIDE(823E1328) {
             CameraSteps& steps = it->second;
             float shown[8];
             for (int i = 0; i < 8; ++i) shown[i] = steps.previous[i] + (steps.current[i] - steps.previous[i]) * steps.fraction;
+            // Not in the kills' own camera either.
+            if (load32(camera + 420) == 28) host::g_impactFocus.clear();
+            else host::g_impactFocus.advance(std::clamp(loadFloat(0x82B577BC), 0.0f, 0.05f));
+            if (host::g_impactFocus.strength() > 0.0f)
+                TZ_TRACE("impact", "[impact] strength %.2f, frame %.1f ms", host::g_impactFocus.strength(), loadFloat(0x82B577BC) * 1000.0f);
             // [extras] combat_shake, for this view only. Not in the kills' own camera (mode 28).
             if (g_combatShake.active()) {
                 const float strength = load32(camera + 420) == 28 ? 0.0f : float(host::settings().combatShake) / 100.0f;

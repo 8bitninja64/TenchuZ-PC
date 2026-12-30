@@ -19,23 +19,23 @@ struct Projection {
     float px = 0, py = 0, a = 0, b = 0, zScale = 1, zOffset = 0;
 };
 
-// The camera's tilt and height, from the same matrices: the world's up axis in view space and the eye's
-// world height. An upright object at height 0 (most of a stage) gives both.
+// The camera's view, from the same matrices: the world's axes and its origin in view space, and the eye's
+// world height. Most of a stage is drawn without a transform of its own, so its draws hold exactly this.
 struct Orientation {
-    float up[3] = {}, eye = 0;
+    float right[3] = {}, up[3] = {}, ahead[3] = {}, origin[3] = {}, eye = 0;
 };
 
 class PostEffects {
 public:
     void initialize(ID3D11Device* device, ID3D11DeviceContext* context);
-    // Ambient occlusion or sharpening is on (settings [graphics]).
+    // Ambient occlusion, sharpening, the rim light or an impact focus is on (settings [graphics], [extras]).
     bool enabled() const;
     // Draws that write depth offer their vertex constants (c0-c10 are read) while ambient
     // occlusion or the color grading's haze is on: the frame's camera projection is the one most of them hold.
     bool wantsProjection() const;
     // This frame's camera (or the last frame's), when one was found; call before endFrame.
     const Projection* cameraProjection() const { return projection(); }
-    // The same for its tilt and height (only noted while the haze thins with height).
+    // The same for its tilt and height (only noted while an effect needs it).
     const Orientation* cameraOrientation() const;
     void noteProjection(const float* constants, float zScale, float zOffset);
     // The composite's scene input with the effects applied (a texture of the same size and

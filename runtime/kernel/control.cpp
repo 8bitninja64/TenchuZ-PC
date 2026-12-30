@@ -336,6 +336,11 @@ void execute(Controller& c, Clock::time_point now) {
             std::string where;
             stream >> where;
             tz::watchGuestWrites(guestAddress(where));
+        } else if (command == "hit") {
+            // hit <0-1>: shows the effects of a fight's hit ([extras] combat_shake, impact_focus) without one.
+            float power = 1.0f;
+            stream >> power;
+            noteCombatHit(power);
         } else if (command == "clock") {
             // clock: logs host milliseconds since the first command (timing measurements).
             static const Clock::time_point start = now;
