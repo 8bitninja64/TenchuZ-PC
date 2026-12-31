@@ -71,6 +71,7 @@ struct SharedConstants {
     uint32_t draw[4];
     float lighting[4];  // [color] light_sources (light maps, fetch constant 7): [0] gain - 1, [1] threshold
     float pictureFade[4];  // shader_cache blendPictures: the way to the next picture, how much of it
+    float detail[4];       // shader_cache characterDetail: strength, 2 / the target's host size
 };
 
 // Layout of cbuffer ClipConstants in the translated vertex shaders (user clip planes).
@@ -553,6 +554,10 @@ struct XenosBackend::Impl {
         std::string coverageSource;                    // its HLSL until it is built
         ID3D11PixelShader* pixelBlend = nullptr;       // between two pictures of an animated texture
         std::string blendSource;                       // the same
+        ID3D11PixelShader* pixelDetail = nullptr;      // relief on characters; below: with the smoothed alpha test
+        ID3D11PixelShader* pixelDetailCoverage = nullptr;
+        std::string detailSource, detailCoverageSource;
+        bool litCharacter = false;                     // a vertex shader with the lights the relief uses
         bool picksPicture = false;                     // a vertex shader that chooses the picture
         ID3D11GeometryShader* streamOut = nullptr;  // TENCHU_PROBE_VS: captures SV_Position + t0
         xenos::ShaderInfo info;
@@ -714,7 +719,10 @@ struct XenosBackend::Impl {
         }
         release(code);
         release(errors);
-        if (!pixel) entry.picksPicture = shader_cache::picksPicture(translated.hlsl);
+        if (!pixel) {
+            entry.picksPicture = shader_cache::picksPicture(translated.hlsl);
+            entry.litCharacter = shader_cache::litCharacter(translated.hlsl);
+        }
         if (!pixel || !entry.pixel) return;
         if (hash == kSceneCompositeShader) {
             // The scene composite with strengths for its bloom, blur and depth of field ([graphics]).
@@ -724,6 +732,8 @@ struct XenosBackend::Impl {
         } else {
             entry.blendSource = shader_cache::blendPictures(translated.hlsl);
             entry.coverageSource = shader_cache::withCoverage(translated.hlsl);
+            entry.detailSource = shader_cache::characterDetail(translated.hlsl, translated.info);
+            if (!entry.detailSource.empty()) entry.detailCoverageSource = shader_cache::withCoverage(entry.detailSource);
             if (host::settings().smoothCutouts) coverageShader(entry, hash);
         }
     }
@@ -749,6 +759,17 @@ struct XenosBackend::Impl {
             entry.coverageSource = {};
         }
         return entry.pixelCoverage;
+    }
+
+    // Relief on characters ([graphics] character_detail), the same way.
+    ID3D11PixelShader* detailShader(CompiledShader& entry, uint64_t hash, bool smoothedTest) {
+        ID3D11PixelShader*& shader = smoothedTest ? entry.pixelDetailCoverage : entry.pixelDetail;
+        std::string& source = smoothedTest ? entry.detailCoverageSource : entry.detailSource;
+        if (!source.empty()) {
+            shader = buildVariant(source, hash);
+            source = {};
+        }
+        return shader;
     }
 
     // The shader that blends two pictures of an animated texture ([graphics] smooth_caustics), the same way.
@@ -1846,6 +1867,13 @@ struct XenosBackend::Impl {
         const bool blendedPictures = host::settings().smoothCaustics && ps && !smoothedTest && vs->picksPicture &&
                                      readPictureFade(picture[0], picture[1], fade) && blendShader(*ps, psHash);
         if (blendedPictures) shared.pictureFade[0] = fade.u, shared.pictureFade[1] = fade.v, shared.pictureFade[2] = fade.blend;
+        ID3D11PixelShader* detailed = host::settings().characterDetail > 0 && ps && vs->litCharacter && colorMask
+                                          ? detailShader(*ps, psHash, smoothedTest) : nullptr;
+        if (detailed) {
+            shared.detail[0] = float(host::settings().characterDetail) / 100.0f;
+            shared.detail[1] = 2.0f / float(scaledX(firstTarget->width));
+            shared.detail[2] = 2.0f / float(scaledY(firstTarget->height));
+        }
         shared.alphaTest[3] = float(shadowScale);  // fineShadows; the composite has its own use for it below
         for (int i = 0; i < 16; ++i) {
             shared.textureSize[i][0] = shared.textureSize[i][1] = shared.textureSize[i][2] = 1.0f;
@@ -1950,8 +1978,8 @@ struct XenosBackend::Impl {
             context->IASetInputLayout(nullptr);
             ID3D11Buffer* vsBuffers[3] = {vertexConstants, sharedConstants, clipConstants};
             context->VSSetConstantBuffers(0, 3, vsBuffers);
-            ID3D11Buffer* psBuffers[2] = {pixelConstants, sharedConstants};
-            context->PSSetConstantBuffers(0, 2, psBuffers);
+            ID3D11Buffer* psBuffers[3] = {pixelConstants, sharedConstants, vertexConstants};  // [2]: characterDetail
+            context->PSSetConstantBuffers(0, 3, psBuffers);
         }
         if (!bound.valid || std::memcmp(colorViews, bound.colors, sizeof(colorViews)) != 0 || depthView != bound.depth) {
             context->OMSetRenderTargets(4, colorViews, depthView);
@@ -2053,6 +2081,7 @@ struct XenosBackend::Impl {
             const bool flat = flatAll || int(primitive) == flatPrimitive;
             ID3D11PixelShader* pixel = flat ? flatShader : ps->pixel;
             if (!flat && adjustedComposite) pixel = ps->pixelAdjustable;
+            else if (!flat && detailed) pixel = detailed;
             else if (!flat && smoothedTest) pixel = ps->pixelCoverage;
             else if (!flat && blendedPictures) pixel = ps->pixelBlend;
             if (!bound.valid || pixel != bound.pixel) {

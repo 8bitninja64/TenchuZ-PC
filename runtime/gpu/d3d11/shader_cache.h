@@ -34,6 +34,11 @@ std::string fineShadows(const std::string& hlsl, const xenos::ShaderInfo& info);
 // way to it in xy, how much in z); empty when it does not read its texture there.
 bool picksPicture(const std::string& vertexHlsl);
 std::string blendPictures(const std::string& hlsl);
+// Relief on characters ([graphics] character_detail). The title lights them per vertex; this variant takes
+// small bumps from the color texture and lights them with the same lights (the vertex shader's constants,
+// bound as b2; g_detail: strength, 2 / target size). litCharacter: a vertex shader with those lights.
+bool litCharacter(const std::string& vertexHlsl);
+std::string characterDetail(const std::string& hlsl, const xenos::ShaderInfo& info);
 constexpr uint64_t kPictureShader = 0x24B4609EA06718B1ull;  // the one the stages use (K2XMesh.FXO)
 
 const std::filesystem::path& directory();

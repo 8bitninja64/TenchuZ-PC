@@ -226,6 +226,95 @@ std::string blendPictures(const std::string& hlsl) {
     return source;
 }
 
+bool litCharacter(const std::string& vertexHlsl) {
+    // Skinned (a bone matrix by index), and lit by the main light (c10) and the back light (c14).
+    return vertexHlsl.find(") + a0, 0, 255)]") != std::string::npos && vertexHlsl.find("(-c[10])") != std::string::npos &&
+           vertexHlsl.find("(-c[14])") != std::string::npos;
+}
+
+namespace {
+constexpr const char* kCharacterDetail = R"(
+cbuffer VertexConstants : register(b2) { float4 g_vertex[256]; };
+static const float kReliefHeight = 3.0;  // game units, at 100%
+static const float kSheen = 0.07;        // what the bumps of black cloth reflect
+
+
+float ReliefHeight(Texture2D map, SamplerState state, float2 uv, float2 dx, float2 dy) {
+    return dot(map.SampleGrad(state, uv, dx, dy).rgb, 1.0 / 3.0);
+}
+// How much brighter or darker the bumps make this pixel, from the title's own lights.
+float Relief(Texture2D map, SamplerState state, float2 uv, float4 pixel, float3 color) {
+    // The position in view space, back through the viewport and the title's view-projection matrix (c0-c3).
+    float3 right = float3(g_vertex[0].x, g_vertex[1].x, g_vertex[2].x), up = float3(g_vertex[0].y, g_vertex[1].y, g_vertex[2].y);
+    float3 ahead = float3(g_vertex[0].w, g_vertex[1].w, g_vertex[2].w);
+    float px = length(right), py = length(up);
+    float2 ndc = float2(pixel.x * g_detail.y - 1.0, 1.0 - pixel.y * g_detail.z);
+    float3 P = float3((ndc - g_positionOffset.xy) / g_positionScale.xy / float2(px, py), 1.0) * pixel.w;
+    float3 Px = ddx(P), Py = ddy(P);
+    float2 dx = ddx(uv), dy = ddy(uv), size;
+    map.GetDimensions(size.x, size.y);
+    // Slopes of the brightness, relative to it, over a texel or a pixel, whichever is wider.
+    float2 reach = max(1.0 / size, 0.5 * (abs(dx) + abs(dy)));
+    float l = ReliefHeight(map, state, uv - float2(reach.x, 0), dx, dy), r = ReliefHeight(map, state, uv + float2(reach.x, 0), dx, dy);
+    float t = ReliefHeight(map, state, uv - float2(0, reach.y), dx, dy), b = ReliefHeight(map, state, uv + float2(0, reach.y), dx, dy);
+    float level = 0.25 * (l + r + t + b) + 0.08;
+    float2 slope = float2(r - l, b - t) / (2.0 * reach * level);
+    // The bumped normal from screen derivatives (Mikkelsen's surface gradient).
+    float3 N = cross(Px, Py);
+    if (dot(N, N) <= 0.0) return 1.0;
+    N = normalize(N);
+    if (dot(N, P) > 0.0) N = -N;
+    float3 R1 = cross(Py, N), R2 = cross(N, Px);
+    float area = dot(Px, R1);
+    if (abs(area) < 1e-12) return 1.0;
+    float3 gradient = (dot(slope, dx) * R1 + dot(slope, dy) * R2) / area;
+    // Painted lines and folds have steep steps: no slope gets past 45 degrees.
+    gradient *= kReliefHeight * g_detail.x;
+    gradient /= 1.0 + length(gradient);
+    float3 bumped = normalize(N - gradient);
+    // The title's diffuse light, before and after: ambient, main and back light.
+    float3 sun = -g_vertex[10].xyz, back = -g_vertex[14].xyz;
+    sun = float3(dot(sun, right) / px, dot(sun, up) / py, dot(sun, ahead));
+    back = float3(dot(back, right) / px, dot(back, up) / py, dot(back, ahead));
+    const float3 kLuma = float3(0.299, 0.587, 0.114);
+    float ambient = dot(g_vertex[9].xyz, kLuma), main = dot(g_vertex[11].xyz * g_vertex[16].xyz, kLuma);
+    float reverse = dot(g_vertex[15].xyz * g_vertex[16].xyz, kLuma);
+    float before = ambient + main * saturate(dot(N, sun)) + reverse * saturate(dot(N, back));
+    float after = ambient + main * saturate(dot(bumped, sun)) + reverse * saturate(dot(bumped, back));
+    // Skin stays smooth: painted pores and features make bad bumps.
+    float high = max(color.r, max(color.g, color.b)), low = min(color.r, min(color.g, color.b));
+    float saturation = (high - low) / max(high, 1e-3);
+    float skin = float(color.r >= color.g && color.g >= color.b) * smoothstep(0.12, 0.25, saturation) *
+                 (1.0 - smoothstep(0.6, 0.75, saturation)) * smoothstep(0.2, 0.35, high);
+    return lerp(clamp((after + 0.02) / (before + 0.02), 0.4, 2.0), 1.0, 0.85 * skin);
+}
+
+)";
+}  // namespace
+
+std::string characterDetail(const std::string& hlsl, const xenos::ShaderInfo& info) {
+    // The color texture is fetch constant 2, read once at the first interpolator.
+    for (size_t slot = 0; slot < info.textures.size(); ++slot) {
+        if (info.textures[slot].fetchConstant != 2) continue;
+        const std::string number = std::to_string(slot);
+        const std::regex read(R"(float2 uv = r\[0\]\.xy;\s+uv \*= ([^;]+);\s+float4 texel = t)" + number + R"(\.Sample\(s)" +
+                              number + R"(, uv\);\s+texel = ApplySwizzle\([^;]+\);\n)");
+        std::smatch match;
+        if (!std::regex_search(hlsl, match, read)) return {};
+        std::string source = hlsl;
+        source.insert(size_t(match.position() + match.length()),
+                      "texel.rgb = max((texel.rgb + kSheen) * Relief(t" + number + ", s" + number + ", uv, input.position, texel.rgb) - kSheen, 0.0);\n");
+        const size_t main = source.find("PixelOutput main(");
+        const size_t member = source.find("float4 g_lighting;");
+        const size_t close = member == std::string::npos ? member : source.find("\n};", member);
+        if (close == std::string::npos || main == std::string::npos) return {};
+        source.insert(main, kCharacterDetail);
+        source.insert(close, "\n    float4 g_pictureFade;\n    float4 g_detail;");
+        return source;
+    }
+    return {};
+}
+
 const std::filesystem::path& directory() {
     static const std::filesystem::path path = [] {
         // Under cache/, which RecompLauncher's save backups leave out (the game's cache: device
@@ -296,6 +385,7 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
     struct Job {
         xenos::ShaderType type;
         std::vector<uint32_t> words;
+        bool character;  // from the characters' effect: characterDetail too
     };
     std::vector<Job> jobs;
     std::set<uint64_t> known;
@@ -313,7 +403,7 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
             return result;
         }
         const auto add = [&](xenos::ShaderType type, std::vector<uint32_t> words) {
-            if (known.insert(microcodeHash(words)).second) jobs.push_back({type, std::move(words)});
+            if (known.insert(microcodeHash(words)).second) jobs.push_back({type, std::move(words), std::string(name) == "K2XSkinMesh"});
         };
         for (const EffectShader& shader : shaders) {
             if (shader.type == xenos::ShaderType::Pixel) add(shader.type, shader.words);
@@ -360,6 +450,11 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                 if (const std::string adjustable = adjustableComposite(hlsl); !adjustable.empty()) build(adjustable);
             } else if (job.type == xenos::ShaderType::Pixel) {
                 if (const std::string smooth = withCoverage(hlsl); !smooth.empty()) build(smooth);
+                if (job.character)
+                    if (const std::string detail = characterDetail(hlsl, translated.info); !detail.empty()) {
+                        build(detail);
+                        if (const std::string smooth = withCoverage(detail); !smooth.empty()) build(smooth);
+                    }
                 if (microcodeHash(job.words) == kPictureShader)
                     if (const std::string blended = blendPictures(hlsl); !blended.empty()) build(blended);
                 if (const std::string fine = fineShadows(hlsl, translated.info); !fine.empty()) {

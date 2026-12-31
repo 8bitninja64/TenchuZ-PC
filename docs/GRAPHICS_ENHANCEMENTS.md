@@ -180,3 +180,27 @@ was barely visible, at 100% it mostly brightened bare skin, and at 720p its edge
 at 4K, about 1.5 ms on the Intel UHD at 720p.
 
 `hit <0-1>` in the control file shows the effects of a hit without one; `TENCHU_TRACE=impact` logs the pulse.
+
+## Character detail (prototype, after the audit)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[graphics] character_detail` 0-100 | 0 | Cloth, armor and hair get relief worked out from the existing color textures. At once |
+
+The game has normal maps for the world but none for characters, which it lights per vertex. A variant of the character
+pixel shaders (`characterDetail` in `shader_cache.cpp`) reads the slopes of the color texture's brightness as small bumps,
+lights them with the title's own ambient, main and back light, and scales the texture color by the difference. A faint
+sheen makes the bumps show on black cloth. Skin colors keep 15% of the effect, so faces and limbs stay smooth.
+
+Checked:
+
+- Mission 1 (the ninja from both sides, a guard up close) and the training stage; 21:9 with ambient occlusion; with
+  smooth cut-out edges and 4x MSAA.
+- Speed, mission 1, unlimited, off and on twice. RTX 3070 at 4K: 9.3 and 9.4 ms off, 9.5 and 9.2 on. Intel UHD at 720p: 35.3 and
+  35.6 ms off, 35.9 and 36.2 on.
+- Standing still at 720p, the ninja's picture changes a little more from frame to frame (0.42 against 0.34 of 255).
+- Linux: builds, and the 12 variants compile. Not looked at there. Android: not tested.
+- Not seen: other missions, bosses, other player characters, fast motion.
+
+Limits: the bumps are a guess. Painted patterns become relief too (the ninja's swirls look embroidered), and brown cloth
+near a skin tone gets little. Lanterns' point light and hit flashes do not light the bumps. Swords are not included.

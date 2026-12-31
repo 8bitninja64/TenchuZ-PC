@@ -154,6 +154,9 @@ msaa = 2
 ; Smooths the edges of cut-out surfaces (leaves, fences, cloth), which anti-aliasing alone leaves
 ; jagged. Needs msaa 2 or more; best with 4 or 8.
 smooth_cutouts = false
+; Surface detail on characters in percent (0 = off, the original): folds, weave and armor catch the
+; light, worked out from the existing textures.
+character_detail = 0
 ; Water caustics (the moving light on walls near water) fade from picture to picture instead of
 ; switching 30 times a second or slower. Shows above 30 fps.
 smooth_caustics = false
@@ -439,6 +442,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "depth_of_field_strength") settings.depthOfFieldStrength = std::clamp(std::stoi(value), 0, 100);
             else if (key == "bloom_strength") settings.bloomStrength = std::clamp(std::stoi(value), 0, 150);
             else if (key == "motion_blur") settings.motionBlur = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "character_detail") settings.characterDetail = std::clamp(std::stoi(value), 0, 100);
             else if (key == "smooth_cutouts") settings.smoothCutouts = parseBool(value);
             else if (key == "smooth_caustics") settings.smoothCaustics = parseBool(value);
             else if (key == "msaa") {
@@ -666,7 +670,7 @@ void setOriginalLookAndRules(Settings& s) {
     s.depthOfFieldStrength = s.bloomStrength = s.motionBlur = 100;
     applyPreset(s, kColorPresets[0]);
     s.lightSources = 100;
-    s.shadowQuality = s.combatShake = s.impactFocus = 0;
+    s.characterDetail = s.shadowQuality = s.combatShake = s.impactFocus = 0;
     s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = false;
     s.enemiesStayKnockedOut = s.ceilingNoTimeLimit = false;
     s.playAs.clear();
@@ -770,6 +774,7 @@ void saveSettings() {
         {"graphics", "bloom_strength", std::to_string(s.bloomStrength)},
         {"graphics", "motion_blur", std::to_string(s.motionBlur)},
         {"graphics", "smooth_cutouts", text(s.smoothCutouts)},
+        {"graphics", "character_detail", std::to_string(s.characterDetail)},
         {"graphics", "smooth_caustics", text(s.smoothCaustics)},
         {"graphics", "msaa", std::to_string(s.msaa)},
         {"color", "exposure", exposureText},

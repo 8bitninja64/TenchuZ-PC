@@ -1271,3 +1271,9 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 
 ## Fifth graphics batch: impact focus (2026-12-31)
 - Off by default. `[extras] impact_focus`, in `post_effects.cpp` `apply` (before the HUD). `null_gpu.cpp` publishes the player's position (`host/stage_ground.h`) at each swap; the camera votes give the full view matrix. The pulse (`host/impact_focus.h`) is fed by `noteCombatHit`, never game time. Control command `hit <0-1>`, trace `impact`. Rim light tried and dropped: docs/GRAPHICS_ENHANCEMENTS.md.
+
+## Character detail prototype (2026-12-31)
+- `[graphics] character_detail`, shader_cache `characterDetail`: a variant of the K2XSkinMesh pixel shaders; the color texture is fetch constant 2 at r[0].xy.
+  The draw's vertex constants are bound to the pixel shader as b2. Lit skinned vertex shaders (`litCharacter`) all use: c0-c3 view-projection
+  (clip = x*c0 + y*c1 + z*c2 + c3), c9 ambient, c10/c11 main light direction/color, c12/c13 point light, c14/c15 back light, c16 material.
+- Scaling the texture alone shows nothing on black cloth; the small sheen (kSheen) does.

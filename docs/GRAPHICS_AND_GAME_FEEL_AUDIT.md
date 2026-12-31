@@ -11,6 +11,7 @@ Date: 2026-12-30. Audited revision: `main` at `ea019e6`. The audit itself change
 > by default. The cross-fade needed one shader, not several.
 > **Update, fifth batch.** Item 11: the impact emphasis is built as "Impact Focus", off by default, without touching game
 > time. The rim light was tried and dropped; reasons in GRAPHICS_ENHANCEMENTS.md.
+> **After the roadmap.** Characters can get relief from their color textures ("Character Detail", off by default).
 >
 > **Correction on camera shake.** This report took `sub_823E1810` for an impact shake. It only runs while the ninja's
 > strength gives out on a ceiling (camera mode 12); fights never shake the original's camera. Item 6 therefore became a

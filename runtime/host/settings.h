@@ -45,6 +45,7 @@ struct Settings {
     int sharpening = 0;           // contrast-adaptive sharpening, percent (0 = off)
     bool smaa = false;            // [graphics] post_antialiasing: SMAA on the scene before the HUD
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
+    int characterDetail = 0;      // percent, 0..100: relief on characters from their textures (shader_cache.h)
     bool smoothCutouts = false;   // cut-out edges (foliage, fences) smoothed over the MSAA samples
     bool smoothCaustics = false;  // water caustics fade from picture to picture (gpu/picture_fade.h)
     bool stableBloom = true;      // bloom from the 720p footprint at resolution scales above 1
