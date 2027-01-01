@@ -2,7 +2,11 @@
 #include "gpu/registers.h"
 #include "gpu/d3d11/shader_cache.h"
 #include "gpu/picture_fade.h"
+#include "gpu/d3d11/night_sky.h"
+#include "gpu/d3d11/weather_effects.h"
+#include "gpu/stage_models.h"
 #include "host/stage_ground.h"
+#include "host/weather.h"
 #include "gpu/d3d11/texture_cache.h"
 #include "gpu/d3d11/blood_decals.h"
 #include "gpu/d3d11/surface_maps.h"
@@ -76,9 +80,11 @@ struct SharedConstants {
     float detail[4];       // shader_cache characterDetail: strength, 2 / the target's host size
     float blade[4][4];     // shader_cache bloodyBlade
     float surface[4];      // shader_cache remasteredSurface: strength
-    float wet[4];          // the same, wet floors: strength, 2 / the target's host size (z, w)
+    float wet[4];          // the same, wet floors: strength, is there a last picture, 2 / the target's host size
     float wetWorld[3][4];    // a pixel's place in the world, as blade[0..2]
     float wetPicture[3][4];  // a place in the last picture: x, y, w
+    float weather[4];        // the same, [weather]: how wet, how white, seconds, rain falling now
+    float roofAt[4];         // where a place is in the map of roofs (weather_effects.h)
 };
 
 // Layout of cbuffer ClipConstants in the translated vertex shaders (user clip planes).
@@ -267,6 +273,7 @@ D3D11_COMPARISON_FUNC comparison(uint32_t function) {
 // in the same target, then the target is resolved to the front buffer.
 constexpr uint64_t kSceneCompositeShader = shader_cache::kSceneComposite;
 // The bloom chain's first step: 16 taps of the 1280x720 scene (fetch constant 1) into 320x180.
+constexpr uint64_t kSkyShader = 0x24B4609EA06718B1ull;  // the sky's models, and other plain textured ones
 constexpr uint64_t kBloomShrinkShader = 0x723D9B291D342106ull;
 // Copies the finished 3D scene to the target the composite reads, one full-screen rectangle.
 constexpr uint64_t kSceneCopyVertexShader = 0x327A2EFDD3DAD0BDull, kSceneCopyShader = 0xC148D5EC3D3F6D33ull;
@@ -1257,6 +1264,16 @@ struct XenosBackend::Impl {
     // Wet floors ([graphics] wet_floors) mirror the last picture: its camera (x, y and w of a place in the
     // world) and the camera of this one, both taken from the floors' own draws.
     float wetCamera[3][4]{}, wetCameraBefore[3][4]{};
+    // Rain and snow ([weather]), falling and on the ground.
+    WeatherEffects weatherEffects;
+    ID3D11ShaderResourceView* roofMap = nullptr;
+    float weatherNow[2][4]{};
+    uint64_t weatherFrame = ~0ull;
+    static bool weathered() {  // the ground is wet or white
+        const host::weather::State& w = host::weather::g_state;
+        return w.stage && (w.soaked > 0.0f || w.cover > 0.0f);
+    }
+    static bool keepsPicture() { return host::settings().wetFloors > 0 || (weathered() && host::weather::g_state.soaked > 0.0f); }
     uint64_t wetCameraFrame = ~0ull, wetSceneFrame = ~0ull;
     bool wetFloor(SharedConstants& shared, uint32_t width, uint32_t height) {
         const float* c = reinterpret_cast<const float*>(registers) + reg::SHADER_CONSTANT_000_X;  // c0: to the picture, c8: to the world
@@ -1275,10 +1292,21 @@ struct XenosBackend::Impl {
                 wetCamera[0][lane] = c[lane * 4], wetCamera[1][lane] = c[lane * 4 + 1], wetCamera[2][lane] = c[lane * 4 + 3];
             wetCameraFrame = frames;
         }
-        if (wetSceneFrame + 1 != frames) return false;  // no last picture
+        shared.wet[2] = 2.0f / float(scaledX(width)), shared.wet[3] = 2.0f / float(scaledY(height));
+        if (weathered()) {
+            const host::weather::State& w = host::weather::g_state;
+            if (weatherFrame != frames) {  // once a frame: both tiles must match
+                weatherFrame = frames;
+                roofMap = weatherEffects.roofs(weatherNow[1]);
+                weatherNow[0][0] = w.soaked, weatherNow[0][1] = w.cover, weatherNow[0][2] = std::fmod(float(w.seconds), 600.0f);
+                weatherNow[0][3] = w.kind == host::weather::kSnow ? 0.0f : w.strength * float(host::settings().weatherAmount) / 100.0f;
+            }
+            std::memcpy(shared.weather, weatherNow, sizeof(weatherNow));
+        }
+        if (wetSceneFrame + 1 != frames || !keepsPicture()) return true;  // no last picture
+        shared.wet[1] = 1.0f;
         std::memcpy(shared.wetPicture, wetCameraBefore, sizeof(wetCameraBefore));
         shared.wet[0] = float(host::settings().wetFloors) / 100.0f;
-        shared.wet[2] = 2.0f / float(scaledX(width)), shared.wet[3] = 2.0f / float(scaledY(height));
         return true;
     }
     // The scene composite: what the next frame's floors mirror.
@@ -1297,6 +1325,57 @@ struct XenosBackend::Impl {
             wetSceneFrame = frames;
         }
         forgetBoundState();  // the passes bound their own pipeline
+    }
+    // New skies ([weather] sky): the title's dome drawn with the shader of night_sky.h, its clouds left out.
+    std::atomic<ID3D11PixelShader*> skyShader{nullptr};
+    std::atomic<ID3D11ShaderResourceView*> skyNoise{nullptr};
+    bool skyAsked = false;
+    ID3D11Buffer* skyConstants = nullptr;
+    float airColor[3] = {39 / 255.0f, 47 / 255.0f, 64 / 255.0f};  // what the title clears the scene to
+    NightSky::Constants skyNow{};
+    uint64_t skyFrame = ~0ull;
+    bool skyReady() {
+        if (!skyAsked) {
+            skyAsked = true;
+            D3D11_BUFFER_DESC desc{sizeof(NightSky::Constants), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+            device->CreateBuffer(&desc, nullptr, &skyConstants);
+            std::thread([this] {
+                skyNoise = NightSky::createNoise(device);
+                skyShader = NightSky::createShader(device);
+            }).detach();
+        }
+        return skyConstants && skyNoise.load() && skyShader.load();
+    }
+    gpu::SkyPart skyPart(uint64_t psHash, const CompiledShader& vs) {
+        if (!host::settings().sky || psHash != kSkyShader || vs.info.vertexFetchConstants.empty()) return gpu::SkyPart::None;
+        const uint32_t address = reg(reg::SHADER_CONSTANT_FETCH_00_0 + vs.info.vertexFetchConstants[0] * 2) & 0x1FFFFFFC;
+        const gpu::SkyPart part = gpu::skyPart(address);
+        return part != gpu::SkyPart::None && skyReady() ? part : gpu::SkyPart::None;
+    }
+    // What the sky's shader needs for this draw. The weather is read once a frame: both tiles must match.
+    bool skyView(const SharedConstants& shared, uint32_t width, uint32_t height) {
+        const float* c = reinterpret_cast<const float*>(registers) + reg::SHADER_CONSTANT_000_X;
+        if (!unproject(c, shared, skyNow.world)) return false;
+        if (skyFrame != frames) {
+            skyFrame = frames;
+            const host::weather::State& w = host::weather::g_state;
+            skyNow.pixel[3] = w.seconds;
+            const float x = gpu::g_stageSky.light[0], z = gpu::g_stageSky.light[2], level = std::sqrt(x * x + z * z);
+            // The full moon stands where the stage's light comes from, low enough to be seen while playing.
+            const float rise = 31.0f / 57.29578f;
+            skyNow.moon[0] = (level > 0.01f ? x / level : 0.5f) * std::cos(rise);
+            skyNow.moon[1] = std::sin(rise);
+            skyNow.moon[2] = (level > 0.01f ? z / level : 0.866f) * std::cos(rise);
+            skyNow.moon[3] = 0.024f;
+            skyNow.flash[0] = w.flashX, skyNow.flash[1] = 0.0f, skyNow.flash[2] = w.flashZ, skyNow.flash[3] = w.flash;
+            skyNow.bolt[0] = w.bolt, skyNow.bolt[1] = w.boltSeed, skyNow.bolt[2] = 1.0f;
+            skyNow.bolt[3] = w.seconds * 0.0011f;
+            for (int i = 0; i < 3; ++i) skyNow.air[i] = std::pow(airColor[i], 2.2f);
+        }
+        skyNow.pixel[0] = 2.0f / float(scaledX(width)), skyNow.pixel[1] = 2.0f / float(scaledY(height));
+        skyNow.pixel[2] = float(host::settings().sky);
+        context->UpdateSubresource(skyConstants, 0, nullptr, &skyNow, 0, 0);
+        return true;
     }
     PostEffects postEffects;
     lavalog::Recorder lavaLog{device, context};  // lava_Floor_Log.txt (issue #3)
@@ -1701,7 +1780,23 @@ struct XenosBackend::Impl {
             views[0] = view;
             forgetBoundState();  // the passes bound their own pipeline
         }
+        // The weather falls into the finished scene, before the title's bloom.
+        const host::weather::State& w = host::weather::g_state;
+        if (!w.stage || (w.strength <= 0.0f && w.flash <= 0.0f)) return;
+        const Projection* camera = postEffects.cameraProjection();
+        const Orientation* view = postEffects.cameraOrientation();
+        const auto depth = resolved.find(sceneDepthAddress);
+        if (!camera || !view || !sceneDepthAddress || !validResolved(depth) || !depth->second.depth ||
+            depth->second.width != scene->width || depth->second.height != scene->height || !weatherEffects.ready(device, context))
+            return;
+        TextureFetch fetch;
+        for (int i = 0; i < 6; ++i) fetch.words[i] = reg(reg::SHADER_CONSTANT_FETCH_00_0 + info.textures[0].fetchConstant * 6 + i);
+        if (auto* weather = weatherEffects.draw(views[0], depth->second.texture, depth->second.view, *camera, *view, airColor,
+                                                (fetch.swizzle() & 7) == 2))
+            views[0] = weather;
+        forgetBoundState();
     }
+    uint32_t sceneDepthAddress = 0;  // where the scene composite read the scene's depth
 
     // Stable bloom ([graphics] stable_bloom): at resolution scales above 1 the bloom shrink
     // reads the scene box-filtered back to its guest size, the footprint its taps were made
@@ -1779,6 +1874,7 @@ struct XenosBackend::Impl {
         ID3D11SamplerState* pixelSamplers[16]{};
         ID3D11ShaderResourceView* surfaceMaterial = nullptr;
         bool surfaceDetail = false;
+        bool sky = false;
         bool shadowMask = false;
         bool wetPicture = false;
         SharedConstants shared{};
@@ -1799,6 +1895,7 @@ struct XenosBackend::Impl {
         bound.valid = false;
         bound.surfaceMaterial = nullptr;
         bound.surfaceDetail = false;
+        bound.sky = false;
         bound.shadowMask = false;
         bound.wetPicture = false;
         forgetTextureBindings();
@@ -1887,6 +1984,8 @@ struct XenosBackend::Impl {
         auto* vs = shader(vsHash, xenos::ShaderType::Vertex);
         auto* ps = edramMode == 4 ? shader(psHash, xenos::ShaderType::Pixel) : nullptr;
         if (!vs || (edramMode == 4 && !ps)) { ++dropped[2]; return; }  // shader
+        const gpu::SkyPart sky = ps ? skyPart(psHash, *vs) : gpu::SkyPart::None;
+        if (sky == gpu::SkyPart::Clouds) return;  // the new skies have their own
 
         // Direct draws: list primitives whose vertex buffers and indices are all current
         // in the mirror read their indices in the vertex shader, so the index list is
@@ -2147,12 +2246,13 @@ struct XenosBackend::Impl {
         // Remastered surfaces: the world's lit draws, once their shader and material map are ready.
         ID3D11PixelShader* surfaced = nullptr;
         ID3D11ShaderResourceView* material = nullptr;
-        if ((host::settings().remasteredSurfaces > 0 || host::settings().wetFloors > 0) && ps && colorMask && !bloody && !blendedPictures)
+        if ((host::settings().remasteredSurfaces > 0 || host::settings().wetFloors > 0 || weathered()) && ps && colorMask && !bloody && !blendedPictures)
             if ((surfaced = workerVariant(*ps, psHash, ps->surfaceSource[smoothedTest], ps->pixelSurface[smoothedTest])))
                 material = surfaceMaterial();
         if (!material) surfaced = nullptr;
         if (surfaced) shared.surface[0] = float(host::settings().remasteredSurfaces) / 100.0f;
-        const bool wet = surfaced && host::settings().wetFloors > 0 && wetFloor(shared, firstTarget->width, firstTarget->height);
+        const bool wet = surfaced && (host::settings().wetFloors > 0 || weathered()) && wetFloor(shared, firstTarget->width, firstTarget->height);
+        const bool newSky = sky == gpu::SkyPart::Dome && skyView(shared, firstTarget->width, firstTarget->height);
         shared.alphaTest[3] = float(shadowScale);  // fineShadows; the composite has its own use for it below
         for (int i = 0; i < 16; ++i) {
             shared.textureSize[i][0] = shared.textureSize[i][1] = shared.textureSize[i][2] = 1.0f;
@@ -2191,14 +2291,14 @@ struct XenosBackend::Impl {
             forgetBoundState();
         }
         if (ps && psHash == kSceneCompositeShader) {
-            if (host::settings().wetFloors > 0) keepWetScene(ps->info, pixelViewCount);
+            if (keepsPicture()) keepWetScene(ps->info, pixelViewCount);
             if (postEffects.enabled()) substituteCompositeScene(ps->info, pixelViews, pixelViewCount);
             noteSceneDepth(ps->info, pixelViewCount);
         } else if (ps && psHash == kBloomShrinkShader) {
             if (renderScale >= 2 && host::settings().stableBloom)
                 substituteBloomSource(ps->info, pixelViews, pixelViewCount);
         } else if (ps && rectangles && vsHash == kSceneCopyVertexShader && psHash == kSceneCopyShader) {
-            if (host::settings().smaa) substituteCopiedScene(ps->info, pixelViews, pixelViewCount, *firstTarget);
+            if (host::settings().smaa || host::weather::g_state.stage) substituteCopiedScene(ps->info, pixelViews, pixelViewCount, *firstTarget);
         } else if (ps && rectangles && tracePostFx && firstTarget->samples == 1 && pixelViewCount >= 2) {
             noteCompositeCandidate(psHash, ps->info, pixelViewCount);
         }
@@ -2362,7 +2462,8 @@ struct XenosBackend::Impl {
             static const bool flatAll = traceEnabled("flat");
             const bool flat = flatAll || int(primitive) == flatPrimitive;
             ID3D11PixelShader* pixel = flat ? flatShader : ps->pixel;
-            if (!flat && adjustedComposite) pixel = ps->pixelAdjustable;
+            if (!flat && newSky) pixel = skyShader.load();
+            else if (!flat && adjustedComposite) pixel = ps->pixelAdjustable;
             else if (!flat && detailed) pixel = detailed;
             else if (!flat && bloody) pixel = bloody;
             else if (!flat && surfaced) pixel = surfaced;
@@ -2378,6 +2479,13 @@ struct XenosBackend::Impl {
                 context->PSSetSamplers(13, 1, &surfaceSampler);
                 bound.surfaceDetail = true;
             }
+            if (newSky && !bound.sky) {
+                ID3D11ShaderResourceView* noise = skyNoise.load();
+                context->PSSetShaderResources(25, 1, &noise);
+                context->PSSetSamplers(13, 1, &surfaceSampler);
+                context->PSSetConstantBuffers(3, 1, &skyConstants);
+                bound.sky = true;
+            }
             if (shadowScale && !bound.shadowMask) {
                 context->PSSetShaderResources(24, 1, &shadowMask);
                 bound.shadowMask = true;
@@ -2386,6 +2494,7 @@ struct XenosBackend::Impl {
                 ID3D11ShaderResourceView* picture[2] = {postEffects.keptScene(), postEffects.keptDepth()};
                 ID3D11SamplerState* clamp = postEffects.clampSampler();
                 context->PSSetShaderResources(22, 2, picture);
+                context->PSSetShaderResources(26, 1, &roofMap);
                 context->PSSetSamplers(14, 1, &clamp);
                 bound.wetPicture = true;
             }
@@ -2791,6 +2900,8 @@ struct XenosBackend::Impl {
             const uint32_t value = reg(reg::RB_COLOR_CLEAR);
             const float color[4] = {((value >> 16) & 0xFF) / 255.0f, ((value >> 8) & 0xFF) / 255.0f,
                                     (value & 0xFF) / 255.0f, (value >> 24) / 255.0f};
+            TZ_TRACE("skyclear", "[sky] clear %08X target %03X pitch %u samples %u", value, reg(reg::RB_COLOR_INFO) & 0xFFF, pitch, samples);
+            if (samples > 1 && (value & 0xFFFFFF)) std::copy(color, color + 3, airColor);
             ID3D11DeviceContext1* context1 = nullptr;
             if (SUCCEEDED(context->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&context1)))) {
                 const D3D11_RECT hostRect = scaled(rect);
@@ -2893,6 +3004,12 @@ struct XenosBackend::Impl {
     ID3D11ShaderResourceView* sceneDepthView = nullptr;
     uint64_t sceneDepthFrame = ~0ull;
     void noteSceneDepth(const xenos::ShaderInfo& info, UINT count) {
+        for (UINT slot = 0; slot < count; ++slot)
+            if (info.textures[slot].fetchConstant == 3) {
+                TextureFetch fetch;
+                for (int i = 0; i < 6; ++i) fetch.words[i] = reg(reg::SHADER_CONSTANT_FETCH_00_0 + 3 * 6 + i);
+                sceneDepthAddress = fetch.baseAddress() & 0x1FFFFFFF;
+            }
         if (host::settings().haze <= 0 && !host::overlay::isOpen()) return;  // open: haze may be turned on
         for (UINT slot = 0; slot < count; ++slot) {
             if (info.textures[slot].fetchConstant != 3) continue;

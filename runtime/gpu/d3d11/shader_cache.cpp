@@ -1,5 +1,7 @@
 #include "gpu/d3d11/shader_cache.h"
 
+#include "gpu/d3d11/night_sky.h"
+#include "gpu/d3d11/weather_effects.h"
 #include "gpu/effect_shaders.h"
 #include "gpu/xenos/translator.h"
 #include "host/settings.h"
@@ -10,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <map>
 #include <mutex>
@@ -512,20 +515,70 @@ float4 WetMirror(float3 P, float3 R, float rough) {
     float3 seen = g_wetScene.SampleLevel(g_wetSampler, uv, rough * log2(1.0 + away / 25.0)).rgb;
     return float4(lerp(color, seen, sure), sure);
 }
-float3 Wet(float3 color, Surface surface, float2 bump, float tone, float4 pixel, float3 air) {
+// The weather on the ground ([weather]): what lies open to the sky gets wet or white.
+Texture2D<float> g_roofs : register(t26);
+float3 WeatherPlace(float4 pixel) {
+    float4 at = float4((pixel.x * g_wet.z - 1.0) * pixel.w, (1.0 - pixel.y * g_wet.w) * pixel.w, pixel.w, 1.0);
+    return float3(dot(g_wetWorld[0], at), dot(g_wetWorld[1], at), dot(g_wetWorld[2], at));
+}
+float WeatherOpen(float3 P) {
+    if (g_roofAt.w <= 0.0) return 1.0;
+    // Some blows in under a roof's edge, unevenly.
+    float2 at = (P.xz + 26.0 * (float2(WetNoise(P.xz / 24.0), WetNoise(P.zx / 24.0 + 9.0)) - 0.5) - g_roofAt.xy) * g_roofAt.z - 0.5;
+    float2 cell = floor(at), f = at - cell, size;
+    g_roofs.GetDimensions(size.x, size.y);
+    if (any(cell < 0.0) || any(cell + 1.0 >= size)) return 1.0;
+    int2 c = int2(cell);
+    float height = P.y + 15.0;
+    float4 open = step(float4(g_roofs.Load(int3(c, 0)), g_roofs.Load(int3(c + int2(1, 0), 0)),
+                              g_roofs.Load(int3(c + int2(0, 1), 0)), g_roofs.Load(int3(c + 1, 0))), height);
+    return lerp(lerp(open.x, open.y, f.x), lerp(open.z, open.w, f.x), f.y);
+}
+// How much of a place is white.
+float SnowOn(float4 pixel, float3 N) {
+    float3 P = WeatherPlace(pixel), face = normalize(cross(ddx(P), ddy(P)) + 1e-9), eye = float3(g_wetWorld[0].w, g_wetWorld[1].w, g_wetWorld[2].w) - P;
+    if (dot(face, eye) < 0.0) face = -face;
+    N = normalize(N + 1e-9);
+    float up = dot(N, face) > 0.7 ? N.y : face.y;
+    float much = g_weather.y * smoothstep(0.35, 0.80, up) * WeatherOpen(P);
+    float uneven = 0.55 * WetNoise(P.xz / 95.0 + P.y / 60.0) + 0.30 * WetNoise(P.xz / 27.0 + 3.0) + 0.15 * WetNoise(P.xz / 6.0);
+    return smoothstep(uneven - 0.16, uneven + 0.16, much * 1.25 - 0.06);
+}
+// The rings of raindrops in standing water, as a slope.
+float2 Ripples(float2 at, float away) {
+    float2 slope = 0.0;
+    float fade = 1.0 - smoothstep(500.0, 1100.0, away);
+    [branch] if (fade <= 0.0) return slope;
+    [unroll] for (int layer = 0; layer < 3; ++layer) {
+        float size = 34.0 + 13.0 * layer;
+        float2 p = at / size + float(layer) * 5.17, cell = floor(p);
+        float own = WetHash(cell + 11.0), turn = g_weather.z * (0.9 + 0.5 * own) + own * 9.0, age = frac(turn);
+        float2 from = p - cell - 0.3 - 0.4 * float2(WetHash(cell + floor(turn) * 0.37), WetHash(cell.yx + floor(turn) * 0.53 + 5.0));
+        float reach = length(from), phase = (reach - 0.30 * age) * 42.0;
+        slope += from / max(reach, 0.01) * sin(phase) * exp(-phase * phase * 0.035) * (1.0 - age) * (1.0 - age) * step(own, 0.15 + g_weather.w);
+    }
+    return slope * fade;
+}
+float3 Wet(float3 color, Surface surface, float2 bump, float tone, float4 pixel, float3 air, float3 round) {
     float4 at = float4((pixel.x * g_wet.z - 1.0) * pixel.w, (1.0 - pixel.y * g_wet.w) * pixel.w, pixel.w, 1.0);
     float3 P = float3(dot(g_wetWorld[0], at), dot(g_wetWorld[1], at), dot(g_wetWorld[2], at));
     float3 eye = float3(g_wetWorld[0].w, g_wetWorld[1].w, g_wetWorld[2].w) - P, face = cross(ddx(P), ddy(P));
     float away = length(eye);
     eye /= away;
     face = normalize(dot(face, eye) < 0.0 ? -face : face);
+    // The title's own normal is smooth across the ground's triangles. (It turns with the object: only where the two agree.)
+    round = normalize(round + 1e-9);
+    if (dot(round, face) > 0.8) face = round;
     float level = smoothstep(0.88, 0.97, face.y) * (1.0 - smoothstep(3000.0, 5000.0, away));
-    float2 wet = surface.wet * level * g_wet.x;
+    float soaked = g_weather.x > 0.0 ? g_weather.x * WeatherOpen(P) : 0.0, amount = max(g_wet.x, 0.85 * soaked);
+    color *= 1.0 - 0.22 * soaked * (1.0 - level);  // walls and slopes only get darker
+    float2 wet = surface.wet * level * amount;
     [branch] if (wet.y < 0.01) return color;
     // Water stands in the low places, and the dark of a texture is mostly its seams and hollows.
     float ground = 0.62 * WetNoise(P.xz / 210.0) + 0.27 * WetNoise(P.xz / 83.0 + 17.0) + 0.11 * WetNoise(P.xz / 31.0 + 5.0);
-    float puddle = wet.x * smoothstep(0.44, 0.52, ground + 0.22 * (0.30 - tone) + 0.06 * (g_wet.x - 0.5));
+    float puddle = wet.x * smoothstep(0.44, 0.52, ground + 0.22 * (0.30 - tone) + 0.06 * (amount - 0.5));
     float3 slope = (surface.T * bump.x + surface.B * bump.y) * lerp(0.10, 0.008, puddle);
+    if (soaked > 0.05 && g_weather.w > 0.0) slope.xz += Ripples(P.xz, away) * soaked * (0.03 + 0.09 * puddle);
     float3 N = normalize(face + slope * (1.0 - smoothstep(600.0, 2500.0, away)));
     float3 R = reflect(-eye, N);
     R = normalize(float3(R.x, max(R.y, 0.02), R.z));
@@ -551,8 +604,12 @@ std::string remasteredSurface(const std::string& hlsl, const xenos::ShaderInfo& 
         if (constant == 4) normal = int(slot);
         if (constant == 7) light = int(slot);
     }
-    if (color < 0 || normal < 0 || light < 0 || info.textures.size() > 13) return {};
+    if (color < 0 || light < 0 || info.textures.size() > 13) return {};
     std::string source = hlsl;
+    // Plain earth has no normal map, and other outputs: normal r0, the way to the eye r2, the impact light minus the
+    // position r5, the air between r7.
+    const bool plain = normal < 0;
+    if (plain && source.find("XDot3((r[5]).zxyy, (r[5]).zxyy)") == std::string::npos) return {};
     const auto after = [&](int slot, const char* at, const std::string& code) {
         const std::string number = std::to_string(slot);
         const std::regex read(R"(float2 uv = r\[)" + std::string(at) + R"(;\s+uv \*= [^;]+;\s+float4 texel = t)" + number +
@@ -562,10 +619,10 @@ std::string remasteredSurface(const std::string& hlsl, const xenos::ShaderInfo& 
         source.insert(size_t(match.position() + match.length()), code);
         return true;
     };
-    if (!after(color, R"(1\]\.xy)", "wetTone = dot(texel.rgb, 1.0 / 3.0);\n// Seams and dark stains do not shine.\ntexel.rgb = texel.rgb * surface.tone + surface.sheen * smoothstep(0.02, 0.45, dot(texel.rgb, 1.0 / 3.0));\n") ||
+    if (!after(color, R"(1\]\.xy)", "wetTone = dot(texel.rgb, 1.0 / 3.0);\n// Seams and dark stains do not shine.\ntexel.rgb = texel.rgb * surface.tone + surface.sheen * smoothstep(0.02, 0.45, dot(texel.rgb, 1.0 / 3.0)) * (1.0 - snow);\ntexel.rgb = lerp(texel.rgb, snowColor, snow);\n") ||
         !after(light, R"(1\]\.zw)", "texel.rgb *= surface.lamp;\n") ||
-        !after(normal, R"(2\]\.xy)",
-               "{ float3 n = texel.xyz * 2.0 - 1.0; n = normalize(float3(n.xy / max(n.z, 0.2) - surface.slope, 1.0)); wetBump = n.xy; texel.xyz = n * 0.5 + 0.5; }\n"))
+        (!plain && !after(normal, R"(2\]\.xy)",
+               "{ float3 n = texel.xyz * 2.0 - 1.0; n = normalize(float3((n.xy / max(n.z, 0.2) - surface.slope) * (1.0 - 0.7 * snow), 1.0)); wetBump = n.xy; texel.xyz = n * 0.5 + 0.5; }\n")))
         return {};
     const std::string start = "float4 oDepth = input.position.zzzz";
     const size_t begin = source.find(start);
@@ -574,11 +631,22 @@ std::string remasteredSurface(const std::string& hlsl, const xenos::ShaderInfo& 
     source.insert(begin, "Surface surface = SurfaceOf(s" + c + ", input.t[1].xy * g_textureScale[" + std::to_string(color / 2) +
                              (color % 2 ? "].zw" : "].xy") + ", t" + l + ", s" + l + ", input.t[1].zw * g_textureScale[" +
                              std::to_string(light / 2) + (light % 2 ? "].zw" : "].xy") +
-                             ", input.t[2].xy, input.t[4].xyz, input.t[5].xyz, input.t[8].xyz);\n    float2 wetBump = 0.0;\n    float wetTone = 0.0;\n    ");
+                             (plain ? ", input.t[1].xy, input.t[0].xyz, input.t[2].xyz, input.t[5].xyz);\n    r[0].xyz = normalize(r[0].xyz + 1e-6) - (surface.T * surface.slope.x + surface.B * surface.slope.y);\n"
+                                    : ", input.t[2].xy, input.t[0].xyz, input.t[5].xyz, input.t[8].xyz);\n") +
+                             "    float snow = g_weather.y > 0.0 ? SnowOn(input.position, input.t[0].xyz) : 0.0;\n"
+                             // White ground beside a fire would only burn out: the baked light is (2 * map) squared.
+                             "    float3 snowColor = float3(0.66, 0.71, 0.79);\n    [branch] if (snow > 0.0) {\n        float baked = 2.0 * t" + l + ".SampleLevel(s" + l +
+                             ", input.t[1].zw * g_textureScale[" + std::to_string(light / 2) + (light % 2 ? "].zw" : "].xy") + ", 0).g;\n"
+                             "        snowColor /= max(1.0, 0.25 + 0.75 * baked * baked);\n    }\n    float2 wetBump = 0.0;\n    float wetTone = 0.0;\n    ");
+    // Snow does not shine: c4 is the strength of the title's highlight.
+    for (const char* shine : {"(c[4]).xyzz)", "(c[4]).xxxx)"}) {
+        const size_t at = source.find(shine, begin);
+        if (at != std::string::npos) source.insert(at + std::strlen(shine) - 1, " * (1.0 - 0.95 * snow)");
+    }
     const size_t end = source.find("output.color = oC;");
     if (end == std::string::npos) return {};
     // The air between (r10) dims what the floor mirrors as it does the floor.
-    source.insert(end, "if (g_wet.x > 0.0) oC[0].rgb = Wet(oC[0].rgb, surface, wetBump, wetTone, input.position, saturate(input.t[10].xyz));\n    ");
+    source.insert(end, "if (g_wet.y > 0.0) oC[0].rgb = Wet(oC[0].rgb, surface, wetBump, wetTone, input.position, saturate(input.t[" + std::string(plain ? "7" : "10") + "].xyz), input.t[0].xyz);\n    ");
     const size_t main = source.find("PixelOutput main(");
     const size_t member = source.find("float4 g_lighting;");
     const size_t close = member == std::string::npos ? member : source.find("\n};", member);
@@ -587,7 +655,7 @@ std::string remasteredSurface(const std::string& hlsl, const xenos::ShaderInfo& 
     const bool shaded = source.find("g_shadowAmount") != std::string::npos;
     source.insert(main, std::string("#define WET_SHADE ") + (shaded ? "(1.0 - g_shadowAmount * (1.0 - 0.5 * puddle))" : "1.0") + "\n" +
                             kSurface + kWet);
-    source.insert(close, "\n    float4 g_pictureFade;\n    float4 g_detail;\n    float4 g_blade[4];\n    float4 g_surface;\n    float4 g_wet;\n    float4 g_wetWorld[3];\n    float4 g_wetPicture[3];");
+    source.insert(close, "\n    float4 g_pictureFade;\n    float4 g_detail;\n    float4 g_blade[4];\n    float4 g_surface;\n    float4 g_wet;\n    float4 g_wetWorld[3];\n    float4 g_wetPicture[3];\n    float4 g_weather;\n    float4 g_roofAt;");
     return source;
 }
 
@@ -716,6 +784,8 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
         std::vector<uint32_t> words;
         bool character;  // from the characters' effect: characterDetail too
         bool mesh;       // from the rigid meshes' effect: bloodyBlade too
+        std::string own;  // not the title's: our sky and weather, ready to compile
+        const char* profile = nullptr;
     };
     std::vector<Job> jobs;
     std::set<uint64_t> known;
@@ -742,6 +812,15 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                     if (layoutFits(shader, layout)) add(shader.type, bindLayout(shader, layout));
         }
     }
+    const auto addOwn = [&](std::string source, const char* profile) {
+        Job job{};
+        job.own = std::move(source), job.profile = profile;
+        jobs.push_back(std::move(job));
+    };
+    addOwn(NightSky::source(), "ps_5_0");
+    int passes = 0;
+    const WeatherEffects::Pass* pass = WeatherEffects::passes(passes);
+    for (int i = 0; i < passes; ++i) addOwn(WeatherEffects::source(pass[i].entry), pass[i].profile);
     result.total = int(jobs.size());
 
     std::atomic<size_t> next{0};
@@ -757,15 +836,14 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
 #endif
         for (size_t i; (i = next++) < jobs.size();) {
             const Job& job = jobs[i];
-            const auto translated = xenos::translate(xenos::decode(job.type, job.words));
-            const std::string& hlsl = translated.hlsl;
+            const char* profile = job.profile ? job.profile : profileOf(job.type);
             const auto build = [&](const std::string& source) {
                 ID3DBlob* errors = nullptr;
                 bool loaded = false;
-                ID3DBlob* code = compile(source, profileOf(job.type), &errors, &loaded);
+                ID3DBlob* code = compile(source, profile, &errors, &loaded);
                 // Compiled, or found, and really on the disk.
                 std::error_code error;
-                if (!code || !std::filesystem::exists(file(source, profileOf(job.type)), error)) {
+                if (!code || !std::filesystem::exists(file(source, profile), error)) {
                     ++failed;
                     logf("[shaders] %016llX failed: %s", (unsigned long long)microcodeHash(job.words),
                          errors ? static_cast<const char*>(errors->GetBufferPointer()) : "cannot write the cache");
@@ -775,6 +853,11 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                 if (code) code->Release();
                 if (errors) errors->Release();
             };
+            if (job.profile) {
+                build(job.own);
+            } else {
+            const auto translated = xenos::translate(xenos::decode(job.type, job.words));
+            const std::string& hlsl = translated.hlsl;
             build(hlsl);
             if (microcodeHash(job.words) == kSceneComposite) {
                 if (const std::string adjustable = adjustableComposite(hlsl); !adjustable.empty()) build(adjustable);
@@ -805,6 +888,7 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                     if (const std::string smooth = withCoverage(fine); !smooth.empty()) build(smooth);
                     buildSurface(fine);
                 }
+            }
             }
             {
                 std::lock_guard lock(mutex);

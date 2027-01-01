@@ -135,6 +135,7 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/blood.cpp
     runtime/kernel/blood_splatter.cpp
     runtime/kernel/blood_sword.cpp
+    runtime/kernel/stage_scene.cpp
     runtime/kernel/cheats.cpp
     runtime/kernel/native_options.cpp
     runtime/kernel/mmio_fault.cpp
@@ -151,11 +152,14 @@ add_library(TenchuRuntime OBJECT
     runtime/gpu/d3d11/texture_replace.cpp
     runtime/gpu/d3d11/blood_decals.cpp
     runtime/gpu/d3d11/surface_maps.cpp
+    runtime/gpu/d3d11/night_sky.cpp
+    runtime/gpu/d3d11/weather_effects.cpp
     runtime/gpu/d3d11/post_effects.cpp
     runtime/gpu/d3d11/lava_floor_log.cpp
     runtime/gpu/d3d11/perf_log.cpp
     runtime/gpu/d3d11/button_prompts.cpp
     runtime/audio/audio_driver.cpp
+    runtime/audio/weather_sound.cpp
     runtime/audio/xma.cpp
     runtime/movie/movie_player.cpp)
 target_include_directories(TenchuRuntime PUBLIC "${CMAKE_SOURCE_DIR}/runtime" "${TENCHU_SIMDE_DIR}")

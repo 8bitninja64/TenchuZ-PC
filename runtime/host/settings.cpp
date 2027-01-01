@@ -171,6 +171,19 @@ wet_floors = 0
 ; switching 30 times a second or slower. Shows above 30 fps.
 smooth_caustics = false
 
+[weather]
+; Skies and weather made by this port, for the picture and the sound only (guards see and hear as always).
+; sky: original, starry, full_moon or stormy (with lightning).
+sky = original
+; weather: none, rain, snow or storm (rain with lightning and thunder). Indoors stays dry.
+weather = none
+; How much rain or snow falls, in percent (10 to 100).
+amount = 60
+; How bright lightning flashes are, in percent. 0 = no lightning (if flashing light is a problem for you).
+lightning = 70
+; How loud rain, wind and thunder are, in percent.
+sound = 70
+
 [color]
 ; Color and lighting of the 3D scene (the HUD and menus are not affected); F1 > Color has
 ; presets. Exposure in stops (-2..2); white balance temperature (-100 cool .. 100 warm) and
@@ -466,6 +479,12 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
                 const int samples = std::stoi(value);
                 settings.msaa = samples >= 8 ? 8 : samples >= 4 ? 4 : samples >= 2 ? 2 : 1;
             }
+        } else if (section == "weather") {
+            if (key == "sky") settings.sky = value == "starry" ? 1 : value == "full_moon" ? 2 : value == "stormy" ? 3 : 0;
+            else if (key == "weather") settings.weather = value == "rain" ? 1 : value == "snow" ? 2 : value == "storm" ? 3 : 0;
+            else if (key == "amount") settings.weatherAmount = std::clamp(std::stoi(value), 10, 100);
+            else if (key == "sound") settings.weatherSound = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "lightning") settings.lightning = std::clamp(std::stoi(value), 0, 100);
         } else if (section == "color") {
             if (key == "exposure") settings.exposure = std::clamp(std::stof(value), -2.0f, 2.0f);
             else if (key == "temperature") settings.temperature = std::clamp(std::stoi(value), -100, 100);
@@ -696,6 +715,7 @@ void setOriginalLookAndRules(Settings& s) {
     applyPreset(s, kColorPresets[0]);
     s.lightSources = 100;
     s.shadowDarkness = 30;
+    s.sky = s.weather = 0;
     s.remasteredSurfaces = s.wetFloors = s.characterDetail = s.shadowQuality = s.combatShake = s.impactFocus = 0;
     s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = s.bloodySword = false;
     s.enemiesStayKnockedOut = s.ceilingNoTimeLimit = false;
@@ -794,6 +814,11 @@ void saveSettings() {
         {"graphics", "sharpening", std::to_string(s.sharpening)},
         {"graphics", "stable_bloom", text(s.stableBloom)},
         {"graphics", "character_shadows", text(s.characterShadows)},
+        {"weather", "sky", s.sky == 1 ? "starry" : s.sky == 2 ? "full_moon" : s.sky == 3 ? "stormy" : "original"},
+        {"weather", "weather", s.weather == 1 ? "rain" : s.weather == 2 ? "snow" : s.weather == 3 ? "storm" : "none"},
+        {"weather", "amount", std::to_string(s.weatherAmount)},
+        {"weather", "lightning", std::to_string(s.lightning)},
+        {"weather", "sound", std::to_string(s.weatherSound)},
         {"graphics", "shadow_quality", s.shadowQuality == 2 ? "very_high" : s.shadowQuality == 1 ? "high" : "original"},
         {"graphics", "shadow_quality_revision", std::to_string(s.shadowQualityRevision)},
         {"graphics", "shadow_darkness", std::to_string(s.shadowDarkness)},

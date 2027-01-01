@@ -3,6 +3,7 @@
 // source voice (Linux: an SDL3 audio stream). Without an audio device the callback is ticked at the hardware
 // rate and its output dropped. TENCHU_NOAUDIO=1 forces the silent path;
 // TENCHU_AUDIO_DUMP=<file.wav> also records the submitted frames.
+#include "audio/weather_sound.h"
 #include "kernel/kernel.h"
 #include "host/settings.h"
 #include "host/overlay.h"
@@ -250,6 +251,7 @@ struct Output {
                 const uint32_t bits = load32(samples + (channel * kFrameSamples + i) * 4);
                 std::memcpy(&buffer[i * kChannels + channel], &bits, 4);
             }
+        tz::audio::mixWeather(buffer.data(), kFrameSamples);
         record(buffer.data());
         if (streamChannels == kChannels) {
             SDL_PutAudioStreamData(stream, buffer.data(), int(sizeof(buffer)));
@@ -328,6 +330,7 @@ struct Output {
                 const uint32_t bits = load32(samples + (channel * kFrameSamples + i) * 4);
                 std::memcpy(&buffer[i * kChannels + channel], &bits, 4);
             }
+        tz::audio::mixWeather(buffer.data(), kFrameSamples);
         record(buffer.data());
         XAUDIO2_BUFFER submission{};
         submission.AudioBytes = UINT32(sizeof(buffer));

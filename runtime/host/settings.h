@@ -55,6 +55,11 @@ struct Settings {
     bool bloodSplatter = true;    // [extras] blood_splatter (kernel/blood_splatter.cpp)
     bool bloodyFootprints = true;  // [extras] bloody_footprints (kernel/blood_splatter.cpp)
     bool bloodySword = true;       // [extras] bloody_sword (kernel/blood_sword.cpp)
+    int sky = 0;                  // [weather] sky: host/weather.h Sky
+    int weather = 0;              // [weather] weather: host/weather.h Kind
+    int weatherAmount = 60;       // [weather] amount: of rain or snow, percent
+    int weatherSound = 70;        // [weather] sound: how loud rain, wind and thunder are, percent
+    int lightning = 70;           // [weather] lightning: how bright the flashes are, percent (0 = none)
     int shadowQuality = 1;        // [graphics] shadow_quality: 0 original, 1 high (as fine as the picture), 2 very high (4096)
     int shadowQualityRevision = 0; // [graphics] shadow_quality_revision: raised to high once (instance())
     int shadowDarkness = 70;      // [graphics] shadow_darkness: percent, 30 is the original's; not with quality original

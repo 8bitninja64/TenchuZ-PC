@@ -265,6 +265,25 @@ std::vector<Category> build() {
                                          &Settings::characterDetail, range(0, 100, 10), percentOrOff));
     out.push_back(remastered);
 
+    Category weather{"Sky & Weather", "New night skies, rain, snow and storms.\nFor the picture and the sound only.", {}};
+    weather.items.push_back(list<int>("Sky", "The stage keeps its own light.\nStormy has lightning.", &Settings::sky, {0, 1, 2, 3},
+                                      [](int v) { return std::string(v == 1 ? "Starry" : v == 2 ? "Full Moon" : v == 3 ? "Stormy" : "Original"); }));
+    weather.items.push_back(list<int>("Weather", "Guards see and hear as always.\nIt stays dry under roofs.", &Settings::weather, {0, 1, 2, 3},
+                                      [](int v) { return std::string(v == 1 ? "Rain" : v == 2 ? "Snow" : v == 3 ? "Storm" : "None"); }));
+    {
+        Item amount = list<int>("Amount", "How much rain or snow falls.", &Settings::weatherAmount, range(10, 100, 10), percent);
+        amount.enabled = [] { return settings().weather != 0; };
+        weather.items.push_back(amount);
+        Item lightning = list<int>("Lightning", "How bright the flashes are.\nOff if flashing light is a problem for you.",
+                                   &Settings::lightning, range(0, 100, 10), percentOrOff);
+        lightning.enabled = [] { return settings().weather == 3 || settings().sky == 3; };
+        weather.items.push_back(lightning);
+        Item sound = list<int>("Weather Sound", "How loud rain, wind and thunder are.", &Settings::weatherSound, range(0, 100, 10), percentOrOff);
+        sound.enabled = [] { return settings().weather != 0 || settings().sky == 3; };
+        weather.items.push_back(sound);
+    }
+    out.push_back(weather);
+
     Category color{"Color & Lighting", "Color grading of the 3D scene.\nThe HUD and menus keep their colors.", {}};
     {
         Item preset;

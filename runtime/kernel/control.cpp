@@ -4,6 +4,7 @@
 #include "net/identity.h"
 #include "net/presence.h"
 #include "cheats.h"
+#include "host/weather.h"
 #include "host/settings.h"
 #include "host/overlay.h"
 
@@ -336,6 +337,8 @@ void execute(Controller& c, Clock::time_point now) {
             std::string where;
             stream >> where;
             tz::watchGuestWrites(guestAddress(where));
+        } else if (command == "strike") {  // lightning now, with a stormy sky or a storm
+            host::weather::g_state.strike = true;
         } else if (command == "hit") {
             // hit <0-1>: shows the effects of a fight's hit ([extras] combat_shake, impact_focus) without one.
             float power = 1.0f;

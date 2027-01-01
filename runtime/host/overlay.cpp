@@ -95,10 +95,10 @@ ULONGLONG g_padCaptureSince = 0;
 std::atomic<bool> g_popupOpen{false};
 
 enum Section {
-    kDisplay, kGraphics, kRemastered, kColor, kAudio, kGame, kMultiplayer, kControls, kMissions, kCheats, kMods, kExtras, kUpdate, kAbout,
+    kDisplay, kGraphics, kRemastered, kWeather, kColor, kAudio, kGame, kMultiplayer, kControls, kMissions, kCheats, kMods, kExtras, kUpdate, kAbout,
     kSectionCount
 };
-const char* kSectionNames[kSectionCount] = {"Display",  "Graphics", "Remastered Graphics", "Color",  "Audio", "Game",   "Multiplayer",
+const char* kSectionNames[kSectionCount] = {"Display",  "Graphics", "Remastered Graphics", "Sky & Weather", "Color",  "Audio", "Game",   "Multiplayer",
                                             "Controls", "Missions", "Cheats", "Mods",  "Extras", "Update", "About"};
 int g_section = 0;
 // Two panes: choosing a section moves the highlight into its options; B
@@ -801,6 +801,27 @@ bool drawRemastered(Settings& st) {
     ImGui::TextDisabled("Folds, weave and armor on characters catch the light. Off: the original.");
     ImGui::Spacing();
     ImGui::TextDisabled("Each works alone. The first time, a surface keeps its original look for some seconds.");
+    return changed;
+}
+
+// Skies and weather made by this port (gpu/d3d11/night_sky.h, weather.h); they apply live.
+bool drawWeather(Settings& st) {
+    bool changed = false;
+    focusFirstOption();
+    changed |= ImGui::Combo("Sky", &st.sky, "Original\0Starry\0Full moon\0Stormy\0");
+    ImGui::TextDisabled("The stage keeps its own light. Stormy has lightning.");
+    changed |= ImGui::Combo("Weather", &st.weather, "None\0Rain\0Snow\0Storm\0");
+    ImGui::TextDisabled("Guards see and hear as always. It stays dry under roofs.");
+    ImGui::BeginDisabled(st.weather == 0);
+    changed |= ImGui::SliderInt("Amount", &st.weatherAmount, 10, 100, "%d%%", ImGuiSliderFlags_NoInput);
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(st.weather != 3 && st.sky != 3);
+    changed |= ImGui::SliderInt("Lightning", &st.lightning, 0, 100, st.lightning ? "%d%%" : "Off", ImGuiSliderFlags_NoInput);
+    ImGui::EndDisabled();
+    ImGui::BeginDisabled(st.weather == 0 && st.sky != 3);
+    changed |= ImGui::SliderInt("Weather sound", &st.weatherSound, 0, 100, st.weatherSound ? "%d%%" : "Off", ImGuiSliderFlags_NoInput);
+    ImGui::EndDisabled();
+    ImGui::TextDisabled("How bright the flashes are. Turn it off if flashing light is a problem for you.");
     return changed;
 }
 
@@ -1891,6 +1912,7 @@ void drawMenu() {
         "Window, frame rate, picture shape and the HUD.",
         "Effects of the 3D scene. The HUD and menus are not affected.",
         "New surfaces and wet ground on top of the game's own. All off: the original.",
+        "New night skies, rain, snow and storms. For the picture and the sound only.",
         "Exposure, colors, haze and the light of lanterns.",
         "Volume and speakers.",
         "Language, updates and the game's own behaviour.",
@@ -1925,6 +1947,7 @@ void drawMenu() {
     case kDisplay: changed |= drawDisplay(st); break;
     case kGraphics: changed |= drawGraphics(st); break;
     case kRemastered: changed |= drawRemastered(st); break;
+    case kWeather: changed |= drawWeather(st); break;
     case kColor: changed |= drawColor(st); break;
     case kAudio: changed |= drawAudio(st); break;
     case kGame: changed |= drawGame(st); break;
