@@ -146,6 +146,7 @@ add_library(TenchuRuntime OBJECT
     runtime/gpu/null_gpu.cpp
     runtime/gpu/ray_tree.cpp
     runtime/gpu/d3d11/ray_light.cpp
+    runtime/gpu/d3d11/round_outline.cpp
     runtime/gpu/gpu_progress.cpp
     runtime/gpu/d3d11/renderer.cpp
     runtime/gpu/d3d11/xenos_backend.cpp

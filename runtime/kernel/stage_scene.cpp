@@ -112,6 +112,8 @@ void makeRoofs(gpu::StageShape& shape, const std::vector<bool>& leaves) {
     }
 }
 
+uint32_t g_wantedShape = 0;  // the newest asked for (g_stageShapeMutex): a late thread must not bring back an old stage
+
 void makeShape(std::vector<RawModel> models, uint32_t number) {
     const auto start = std::chrono::steady_clock::now();
     auto shape = std::make_shared<gpu::StageShape>();
@@ -148,7 +150,7 @@ void makeShape(std::vector<RawModel> models, uint32_t number) {
          shape->high[0] - shape->low[0], shape->high[1] - shape->low[1], shape->high[2] - shape->low[2],
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     std::lock_guard lock(gpu::g_stageShapeMutex);
-    if (!shape->corners.empty()) gpu::g_stageShape = std::move(shape);
+    if (shape->number == g_wantedShape && !shape->corners.empty()) gpu::g_stageShape = std::move(shape);
 }
 
 // Copies the stage's models once they are all there and have stayed the same for half a second.
@@ -188,6 +190,7 @@ void noteShape() {
         if (made) {
             made = 0;
             std::lock_guard lock(gpu::g_stageShapeMutex);
+            g_wantedShape = 0;
             gpu::g_stageShape = nullptr;
         }
         return;
@@ -206,7 +209,11 @@ void noteShape() {
         raw[i].indices.assign(indices, indices + parts[i].indexSize);
     }
     for (uint32_t i = 0; i < count; ++i) TZ_TRACE("sky", "[stage] part flags %08X stride %u vertices %u triangles %u", flagsOf[i], parts[i].stride, parts[i].size / parts[i].stride, parts[i].indexSize / 6);
-    std::thread(makeShape, std::move(raw), ++number).detach();
+    {
+        std::lock_guard lock(gpu::g_stageShapeMutex);
+        g_wantedShape = ++number;
+    }
+    std::thread(makeShape, std::move(raw), number).detach();
 }
 
 // Own random numbers: the title's must go on as they would.

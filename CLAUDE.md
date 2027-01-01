@@ -1318,3 +1318,14 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   shaders' fade is negative. It must be unbound as a target before it is read, and its bind flag reset in forgetBoundState. Without it: 105 -> 81 fps at 4K.
 - A map finer than the picture costs the Intel UHD dearly (2048 at 720p: 26 -> 16 fps). Measure both GPUs before a picture setting becomes a default.
 - Variants (remastered, wet) are built from the `fineShadows` source, so --compile-shaders builds both sets.
+
+## Sky, weather, real-time light, smoother outlines (2027-01-01)
+- All off by default; docs/GRAPHICS_ENHANCEMENTS.md has design and numbers. Order in the scene copy (xenos_backend `substituteCopiedScene`): SMAA, real-time
+  light, weather, then the title's bloom. Control command `menu <n>`: 3 is Sky & Weather, every later page moved up by one.
+- kernel/stage_scene.cpp copies the stage's triangles once stable (roof map, gpu/ray_tree.h) on a thread; only the newest request may publish.
+- kernel/light_scene.cpp: lamps = live fire effects (0x82BDF820) + light volumes type 1 and 6 (0x833B1DD8; type 0 = dark zones, not lights).
+- ray_light.cpp: a low-size pixel stands for one picture pixel (part * i + part / 2). Map back through the same one, or the history creeps.
+- round_outline.cpp edits the lit characters' translated vertex shaders (place from c0-c2, normal from c10) and adds hull + domain shaders. An edge is
+  bent only if neither end is a seam, and both sides must compute it bit for bit alike. vkd3d has no clip distances in domain shaders.
+- HS and DS are unbound right after each such draw: no other pass knows of them.
+- Stop all test games before building: a running one locks TenchuZ.exe, and the old exe looks like a change that does nothing.

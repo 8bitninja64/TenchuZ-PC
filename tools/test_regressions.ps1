@@ -11,11 +11,12 @@ function Check-Exit([string]$step) {
 }
 foreach ($test in 'frame_delta', 'animation_timing', 'portable_paths', 'language', 'release_layout', 'resolve_watch', 'network',
                   'shader_control', 'identity', 'combo_gate', 'texture_replace', 'zip_mods', 'xmesh', 'achievements', 'native_text', 'stick_shape',
-                  'effect_shaders', 'launcher_art', 'cheat_settings', 'console_gamma') {
+                  'effect_shaders', 'launcher_art', 'cheat_settings', 'console_gamma', 'ray_outline') {
   $sources = @("tools/test_$test.cpp")
   $includes = @('/Iruntime')
   if ($test -in @('language', 'animation_timing')) { $sources += 'runtime/host/settings.cpp' }
   if ($test -eq 'texture_replace') { $sources += 'runtime/gpu/d3d11/texture_replace.cpp', 'runtime/host/settings.cpp' }
+  if ($test -eq 'ray_outline') { $sources += 'runtime/gpu/ray_tree.cpp', 'runtime/gpu/d3d11/round_outline.cpp' }
   if ($test -eq 'zip_mods') { $sources += 'runtime/kernel/zip_mods.cpp'; $includes += '/Itools' }
   if ($test -eq 'xmesh') { $sources += 'runtime/kernel/xmesh.cpp' }
   if ($test -eq 'achievements') { $sources += 'runtime/host/achievements.cpp' }
@@ -51,6 +52,8 @@ Check-Exit 'Animation timing'
 Check-Exit 'Back + Start combo gate'
 & "$scratch/test_stick_shape.exe"
 Check-Exit 'Stick dead zone and sensitivity'
+& "$scratch/test_ray_outline.exe"
+Check-Exit 'Ray tree and smoother outlines'
 & "$scratch/test_texture_replace.exe"
 Check-Exit 'Texture pack files'
 & "$scratch/test_zip_mods.exe" "$scratch/zip-mods"

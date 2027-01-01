@@ -263,7 +263,8 @@ std::vector<Category> build() {
                                          &Settings::wetFloors, range(0, 100, 10), percentOrOff));
     remastered.items.push_back(list<int>("Character Detail", "Folds, weave and armor catch the light.\nOff: the original.",
                                          &Settings::characterDetail, range(0, 100, 10), percentOrOff));
-    remastered.items.push_back(list<int>("Real-Time Light", "Lanterns and fires cast soft shadows.\nHigh: light also bounces off walls.",
+    remastered.items.push_back(toggle("Smoother Outlines", "Round heads, shoulders and limbs.\nOff: the original.", &Settings::smoothOutlines));
+    remastered.items.push_back(list<int>("Real-Time Light", "Lanterns and fires cast soft shadows.\nHigh: light also bounces, for strong PCs.",
                                          &Settings::realTimeLight, {0, 1, 2}, [](int v) { return std::string(v == 2 ? "High" : v ? "Low" : "Off"); }));
     {
         Item strength = list<int>("Light Strength", "How strong the real-time light is.", &Settings::realTimeLightStrength, range(10, 100, 10), percent);

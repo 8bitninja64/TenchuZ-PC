@@ -319,3 +319,51 @@ checked: other missions, slopes and stairs, AMD graphics, Android.
 Speed, mission 1, unlimited, MSAA 2x, original and high twice each, one after the other: RTX 3070 at 4K 107 and 102 fps original, 105
 and 102 high; Intel UHD at 720p 25.7 and 25.6 original, 29.4 and 29.2 high. Without the 64 x 64 mask of where casters are (ground with none nearby
 skips the filter) high was 81 at 4K; with a 2048 map at 720p the Intel UHD fell to 16.
+
+## Night skies and weather (2027-01-01)
+
+All off by default (Esc > Sky & Weather, Options > Recomp Settings > Sky & Weather); they apply at once. For the picture and
+the sound only: guards see and hear as always.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[weather] sky` original, starry, full_moon, stormy | original | A new night sky in place of the game's: stars, a full moon behind thin clouds, or storm clouds with lightning. The stage keeps its own light |
+| `[weather] weather` none, rain, snow, storm | none | Rain with wet ground, puddles and rings, snow that settles, or a storm with flashes on the world. Dry under roofs |
+| `[weather] amount`, `lightning`, `sound` | 60, 70, 70 | How much falls, how bright flashes are (0 = none), how loud it is |
+
+Everything is computed: no pictures or recordings were added. A map of the stage's roofs, made from its own triangles on a
+thread, says where it is dry. Checked in the hideout and mission 1; not in other missions.
+
+Speed, mission 1, unlimited: RTX 3070 at 4K 115 fps without, 83 in rain, 75 in snow; Intel UHD at 720p 29, 23 and 19. The
+skies alone cost nothing measurable. The first rain of a session can stop the picture once for about 0.15 s.
+
+## Real-time light and shadows (2027-01-01)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[graphics] real_time_light` off, low, high | off | Lanterns, candles and fires light the stage and the characters, with soft shadows that move with them. High also lets light bounce off walls and darkens corners |
+| `[graphics] real_time_light_strength` 10-100 | 60 | How strong it is |
+
+How it works: a shader follows random rays through a tree of the stage's triangles (`gpu/ray_tree.h`) and the characters' limbs,
+taken as capsules (`kernel/light_scene.cpp`). No ray tracing hardware is used. It works on the finished scene, at 720 lines (low: 360),
+gathers up to 28 frames, smooths along each surface and multiplies the result into the picture before its bloom. Lamps are
+found where the game itself has them: its fire effects and the lit areas of a stage.
+
+It is not full path tracing: one bounce, and it adds to the light painted into the stage instead of replacing it. Leaves
+and things that move (doors, objects) cast no shadow in it. Characters' shadows are as round as their capsules.
+
+Checked: the hideout at night and mission 1 (gate, garden), standing, running and turning: no flicker. Linux: builds, and all
+shaders compile; not looked at there. Not checked: other missions, AMD graphics, Android.
+
+Speed, mission 1, unlimited: RTX 3070 at 4K 109 fps off, 93 low, 73 high; at 720p 183, 187, 180. Intel UHD at 720p 29 off, 25 low,
+9 high: high is for strong graphics cards.
+
+## Smoother character outlines (2027-01-01)
+
+`[graphics] smooth_outlines`, off by default (Remastered Graphics page). The GPU splits the triangles of characters and bends them along
+their normals (curved PN triangles), more the larger they are on the screen. Edges where a mesh ends, or is meant to be
+hard, stay straight, or gaps would open; so clothing hems and blades keep their shape. Shadows and water reflections keep
+the original shape.
+
+Checked: the player and mission 1's guards, no gaps seen. Not checked: open fights, other characters and missions. Speed: RTX 3070 at 4K 104 and 100 fps, Intel UHD
+28 and 26. Linux: builds, and the shaders compile.

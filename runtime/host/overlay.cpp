@@ -799,8 +799,10 @@ bool drawRemastered(Settings& st) {
     ImGui::TextDisabled("Ground and floors look wet and mirror what stands on them, with puddles outside. Off: the original.");
     changed |= ImGui::SliderInt("Character detail", &st.characterDetail, 0, 100, st.characterDetail ? "%d%%" : "Off", ImGuiSliderFlags_NoInput);
     ImGui::TextDisabled("Folds, weave and armor on characters catch the light. Off: the original.");
+    changed |= ImGui::Checkbox("Smoother character outlines", &st.smoothOutlines);
+    ImGui::TextDisabled("Heads, shoulders and limbs are round instead of angular. Off: the original.");
     changed |= ImGui::Combo("Real-time light", &st.realTimeLight, "Off\0Low\0High\0");
-    ImGui::TextDisabled("Lanterns and fires light the stage and cast soft shadows. High: light also bounces. Off: the original.");
+    ImGui::TextDisabled("Lanterns and fires cast soft shadows. High: light also bounces; for strong graphics cards. Off: the original.");
     ImGui::BeginDisabled(st.realTimeLight == 0);
     changed |= ImGui::SliderInt("Light strength", &st.realTimeLightStrength, 10, 100, "%d%%", ImGuiSliderFlags_NoInput);
     ImGui::EndDisabled();

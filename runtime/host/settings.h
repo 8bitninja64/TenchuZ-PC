@@ -46,6 +46,7 @@ struct Settings {
     bool smaa = false;            // [graphics] post_antialiasing: SMAA on the scene before the HUD
     int msaa = 2;                 // samples of the title's 2x MSAA targets: 1 (off), 2, 4 or 8 (next start)
     int characterDetail = 0;      // percent, 0..100: relief on characters from their textures (shader_cache.h)
+    bool smoothOutlines = false;  // round instead of angular characters (d3d11/round_outline.h)
     int realTimeLight = 0;        // [graphics] real_time_light: 0 off, 1 low, 2 high (d3d11/ray_light.h)
     int realTimeLightStrength = 60;  // percent
     int wetFloors = 0;            // percent, 0..100: level ground mirrors the picture (shader_cache.cpp kWet)

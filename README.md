@@ -230,6 +230,11 @@ RTX 3070 laptop; menus and the hideout run far higher.
   [docs/GRAPHICS_ENHANCEMENTS.md](docs/GRAPHICS_ENHANCEMENTS.md#remastered-surfaces).
 - **Wet floors** (Esc > Remastered Graphics, off by default): wet ground that mirrors lanterns, walls and characters, with puddles on
   stone and earth. See [docs/GRAPHICS_ENHANCEMENTS.md](docs/GRAPHICS_ENHANCEMENTS.md#wet-floors).
+- **Real-time light** (Esc > Remastered Graphics, off by default): lanterns, candles and fires light walls and characters and cast soft
+  shadows that move. High adds light that bounces off walls and needs a strong graphics card.
+- **Smoother character outlines** (Esc > Remastered Graphics, off by default): round heads, shoulders and limbs.
+- **Sky & Weather** (Esc > Sky & Weather, off by default): a starry, full-moon or stormy night sky; rain, snow or a storm with
+  lightning and sound. Guards see and hear as always.
 - **Extras** (Esc > Extras; on by default, turn them off to play as in the original): more and redder blood with
   pools that stay as long as the bodies, blood splatter on walls and on the ground, bloody footprints, blood on the sword,
   knocked-out enemies that stay down until another enemy wakes them, and no time limit for hanging from
@@ -292,7 +297,8 @@ On Linux, Direct3D 11 runs on Vulkan through DXVK-native (zlib), shaders compile
 vkd3d-shader (LGPL 2.1+, with a small patch in `tools/patches`), and the window, input and
 sound use SDL3 (zlib). The Linux release bundles a trimmed Zig toolchain (MIT, with its
 bundled licenses) for the first-start compile.
-The optional SMAA is the reference implementation by Jorge Jimenez and others (MIT,
+The idea of weather, skies and ray-traced light for a Tenchu game comes from
+[tenchu-native](https://github.com/Fuuzetsu/tenchu-native) (MIT); no code of it is used. The optional SMAA is the reference implementation by Jorge Jimenez and others (MIT,
 `runtime/third_party/smaa`), and the optional upscaling is AMD FidelityFX Super Resolution 1 (MIT).
 The launcher (`launcher.exe`) is [Recomp Hub](https://github.com/8bitninja64/recomp-hub)
 (GPL-3.0-or-later), unchanged; its license and notices are `LICENSE-launcher.txt` and

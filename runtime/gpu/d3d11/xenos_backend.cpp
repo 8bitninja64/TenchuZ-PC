@@ -4,6 +4,7 @@
 #include "gpu/picture_fade.h"
 #include "gpu/d3d11/night_sky.h"
 #include "gpu/d3d11/ray_light.h"
+#include "gpu/d3d11/round_outline.h"
 #include "gpu/d3d11/weather_effects.h"
 #include "gpu/stage_models.h"
 #include "host/stage_ground.h"
@@ -594,6 +595,9 @@ struct XenosBackend::Impl {
         bool skinned = false;                          // a vertex shader that moves its vertices with bones
         bool litCharacter = false;                     // a vertex shader with the lights the relief uses
         bool picksPicture = false;                     // a vertex shader that chooses the picture
+        std::string roundSource;                       // a lit character's, for smooth_outlines (round_outline.h)
+        std::atomic<ID3D11VertexShader*> vertexRound = nullptr;
+        int vertexWords = 0;
         ID3D11GeometryShader* streamOut = nullptr;  // TENCHU_PROBE_VS: captures SV_Position + t0
         xenos::ShaderInfo info;
         bool failed = false;
@@ -613,6 +617,7 @@ struct XenosBackend::Impl {
         CompiledShader* entry = nullptr;
         std::string variant;  // set: only this variant, for *target
         std::atomic<ID3D11PixelShader*>* target = nullptr;
+        bool round = false;  // the vertex shader of smooth_outlines
     };
     std::mutex shaderJobMutex;
     std::condition_variable shaderJobReady;
@@ -638,7 +643,8 @@ struct XenosBackend::Impl {
                 shaderJobs.pop_front();
             }
             if (!job.variant.empty()) {
-                *job.target = buildVariant(job.variant, job.hash);
+                if (job.round) buildRound(job.variant, *job.entry, job.hash);
+                else *job.target = buildVariant(job.variant, job.hash);
                 continue;
             }
             build(job.hash, job.type, job.words, *job.entry);
@@ -766,6 +772,7 @@ struct XenosBackend::Impl {
         if (!pixel) {
             entry.picksPicture = shader_cache::picksPicture(translated.hlsl);
             entry.litCharacter = shader_cache::litCharacter(translated.hlsl);
+            if (entry.litCharacter) entry.roundSource = RoundOutline::vertex(translated.hlsl), entry.vertexWords = RoundOutline::vertexWords(translated.hlsl);
             entry.skinned = translated.hlsl.find(") + a0, 0, 255)]") != std::string::npos;
         }
         if (!pixel || !entry.pixel) return;
@@ -798,6 +805,69 @@ struct XenosBackend::Impl {
         release(code);
         release(errors);
         return shader;
+    }
+
+    // Smoother character outlines ([graphics] smooth_outlines, round_outline.h): a vertex shader for each of
+    // the characters' ones, and one pair of shaders that splits and bends the triangles.
+    RoundOutline roundOutline;
+    std::mutex roundMutex;
+    std::atomic<ID3D11HullShader*> hullShader = nullptr;
+    std::atomic<ID3D11DomainShader*> domainShader = nullptr;
+    void buildRound(const std::string& source, CompiledShader& entry, uint64_t hash) {
+        const auto code = [&](const std::string& hlsl, const char* profile, auto create) {
+            ID3DBlob* errors = nullptr;
+            if (ID3DBlob* made = compileCached(hlsl, profile, hash, &errors)) create(made->GetBufferPointer(), made->GetBufferSize()), made->Release();
+            else logf("[d3d11] %s for smooth outlines failed to compile: %s", profile, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "");
+            release(errors);
+        };
+        {
+            std::lock_guard lock(roundMutex);
+            if (!hullShader) code(RoundOutline::hull(), "hs_5_0", [&](const void* data, size_t size) {
+                ID3D11HullShader* made = nullptr;
+                device->CreateHullShader(data, size, nullptr, &made);
+                hullShader = made;
+            });
+            if (!domainShader) code(RoundOutline::domain(), "ds_5_0", [&](const void* data, size_t size) {
+                ID3D11DomainShader* made = nullptr;
+                device->CreateDomainShader(data, size, nullptr, &made);
+                domainShader = made;
+            });
+        }
+        code(source, "vs_5_0", [&](const void* data, size_t size) {
+            ID3D11VertexShader* made = nullptr;
+            device->CreateVertexShader(data, size, nullptr, &made);
+            entry.vertexRound = made;
+        });
+    }
+    // The seams of this draw's mesh when all is ready for it, else null. Nothing here waits.
+    ID3D11ShaderResourceView* roundSeams(CompiledShader& vs, uint64_t hash, const DrawRequest& request, uint32_t primitive, uint32_t count) {
+        if (!vs.roundSource.empty() && !shaderWorkers.empty()) {
+            ShaderJob job;
+            job.hash = hash, job.entry = &vs, job.variant = std::move(vs.roundSource), job.round = true;
+            vs.roundSource = {};
+            {
+                std::lock_guard lock(shaderJobMutex);
+                shaderJobs.push_front(std::move(job));
+            }
+            shaderJobReady.notify_one();
+        }
+        if (!vs.vertexRound || !hullShader || !domainShader || vs.info.vertexFetchConstants.empty() || vs.vertexWords < 9) return nullptr;
+        const uint32_t base = reg::SHADER_CONSTANT_FETCH_00_0 + vs.info.vertexFetchConstants[0] * 2;
+        const uint32_t address = reg(base) & 0x1FFFFFFC, size = ((reg(base + 1) >> 2) & 0xFFFFFF) * 4, offset = reg(reg::VGT_INDX_OFFSET);
+        const uint8_t* vertices = memory->host(Memory::fromPhysical(address));
+        uint64_t key = sampleChecksum(vertices, (std::min)(size, 0x100000u));
+        for (const uint64_t part : {uint64_t(address), uint64_t(size), uint64_t(request.indexBase), uint64_t(count), uint64_t(offset), uint64_t(primitive)})
+            key = (key ^ part) * 1099511628211ull;
+        if (roundOutline.asked(key)) return roundOutline.known(key);
+        std::vector<uint32_t> list;
+        D3D11_PRIMITIVE_TOPOLOGY kind{};
+        bool rectangles = false;
+        if (!buildIndices(request, primitive, count, list, kind, rectangles) || list.empty()) return nullptr;
+        uint32_t last = 0;
+        for (uint32_t& i : list) i += offset, last = (std::max)(last, i);
+        const uint64_t bytes = (uint64_t(last) + 1) * uint64_t(vs.vertexWords) * 4;
+        if (bytes > size) return nullptr;
+        return roundOutline.seams(device, {key, vertices, uint32_t(bytes), reg(base + 1) & 3, vs.vertexWords}, list);
     }
 
     // The shader with a smoothed alpha test ([graphics] smooth_cutouts), built when first needed; null
@@ -2246,6 +2316,9 @@ struct XenosBackend::Impl {
             shared.detail[1] = 2.0f / float(scaledX(firstTarget->width));
             shared.detail[2] = 2.0f / float(scaledY(firstTarget->height));
         }
+        ID3D11ShaderResourceView* seams = host::settings().smoothOutlines && ps && vs->litCharacter && colorMask && (primitive == 4 || primitive == 6) && !(reg(reg::PA_CL_CLIP_CNTL) & 0x3F)
+                                              ? roundSeams(*vs, vsHash, request, primitive, count) : nullptr;
+        if (seams) shared.detail[2] = 2.0f / float(scaledY(firstTarget->height));
         ID3D11PixelShader* bloody = BladeBlood::any() && ps && colorMask && stainBlade(*vs, shared, firstTarget->width, firstTarget->height)
                                         ? bladeShader(*ps, psHash, smoothedTest) : nullptr;
         // Remastered surfaces: the world's lit draws, once their shader and material map are ready.
@@ -2630,7 +2703,23 @@ struct XenosBackend::Impl {
             release(staging);
             release(target);
         }
-        context->Draw(UINT(vertexCount), 0);
+        if (seams) {
+            ID3D11Buffer* constants[2] = {vertexConstants, sharedConstants};
+            context->HSSetConstantBuffers(0, 2, constants);
+            context->DSSetConstantBuffers(0, 2, constants);
+            context->VSSetShaderResources(2, 1, &seams);
+            context->VSSetShader(vs->vertexRound, nullptr, 0);
+            context->HSSetShader(hullShader, nullptr, 0);
+            context->DSSetShader(domainShader, nullptr, 0);
+            context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST);
+            context->Draw(UINT(vertexCount), 0);
+            context->HSSetShader(nullptr, nullptr, 0);
+            context->DSSetShader(nullptr, nullptr, 0);
+            context->IASetPrimitiveTopology(topology);
+            context->VSSetShader(vs->vertex, nullptr, 0);
+        } else {
+            context->Draw(UINT(vertexCount), 0);
+        }
         if (psHash == kSceneCompositeShader) {
             sceneComposited = true;
             BladeBlood::flash = asFloat(reg(reg::SHADER_CONSTANT_000_X + 1024));  // c0: the blur of a killing blow

@@ -300,7 +300,8 @@ Two psKeep(float4 position : SV_Position) {
     float3 P = g_eye.xyz + ToWorld(RayOf((floor(position.xy) * g_small.zw + floor(g_small.zw * 0.5) + 0.5), 2.0 / g_depth.zw) * surface.z);
     float3 v = g_before[0].xyz * P.x + g_before[1].xyz * P.y + g_before[2].xyz * P.z + g_before[3].xyz;
     if (v.z < 5.0) return o;
-    float2 place = (v.xy * g_before[4].xy / v.z * float2(0.5, -0.5) + 0.5) * g_small.xy - 0.5;
+    // Back through the picture pixel each of these stands for (see psSurface), or the light creeps away.
+    float2 place = ((v.xy * g_before[4].xy / v.z * float2(0.5, -0.5) + 0.5) * 2.0 / g_depth.zw - floor(g_small.zw * 0.5) - 0.5) / g_small.zw;
     int2 corner = int2(floor(place));
     float2 part = place - corner;
     float4 light = 0.0, other = 0.0;
@@ -343,7 +344,7 @@ Two psSmooth(float4 position : SV_Position) {
     float4 surface = g_surface.Load(at), light = g_light.Load(at), other = g_other.Load(at);
     o.light = light, o.other = other;
     if (surface.z <= 0.0) return o;
-    float3 N = Unfold(surface.xy), own = ToWorld(RayOf((position.xy) * g_small.zw, 2.0 / g_depth.zw) * surface.z);
+    float3 N = Unfold(surface.xy), own = ToWorld(RayOf(floor(position.xy) * g_small.zw + floor(g_small.zw * 0.5) + 0.5, 2.0 / g_depth.zw) * surface.z);
     float noise = 0.0, n = 0.0;
     [unroll] for (int v = -1; v <= 1; ++v)
         [unroll] for (int u = -1; u <= 1; ++u) {
@@ -360,7 +361,7 @@ Two psSmooth(float4 position : SV_Position) {
             if (any(q < 0) || any(q >= int2(g_small.xy))) continue;
             float4 s = g_surface.Load(int3(q, 0));
             if (s.z <= 0.0 || abs(s.w - surface.w) > 0.5) continue;
-            float3 there = ToWorld(RayOf((q + 0.5) * g_small.zw, 2.0 / g_depth.zw) * s.z);
+            float3 there = ToWorld(RayOf(q * g_small.zw + floor(g_small.zw * 0.5) + 0.5, 2.0 / g_depth.zw) * s.z);
             float4 l = g_light.Load(int3(q, 0));
             float w = (x == 0 || y == 0 ? 0.5 : 0.25) * 1.2;
             w *= exp(-abs(dot(there - own, N)) / apart) * pow(saturate(dot(Unfold(s.xy), N)), 16.0) * exp(-abs(Bright(l.rgb) - bright) / allowed);
@@ -378,7 +379,7 @@ float4 psLight(float4 position : SV_Position) : SV_Target {
     float4 scene = g_scene.Load(int3(pixel, 0));
     float z = Distance(pixel);
     if (z <= 0.0) return scene;
-    float2 place = position.xy / g_small.zw - 0.5, part = frac(place);
+    float2 place = (position.xy - floor(g_small.zw * 0.5) - 0.5) / g_small.zw, part = frac(place);
     int2 corner = int2(floor(place));
     float4 light = 0.0, other = 0.0;
     float total = 0.0, who = 0.0;
@@ -400,7 +401,12 @@ float4 psLight(float4 position : SV_Position) : SV_Target {
     light.rgb = lerp(light.rgb, Bright(light.rgb), 0.75 * other.x / (0.6 + other.x) * (1.0 - 0.5 * who));
     float3 ratio = (other.y + light.rgb * lerp(1.8, 1.15, who)) / (1.0 + other.x * lerp(1.0, 0.45, who));
     ratio = lerp(1.0, ratio, g_how.x * exp(-z / 9000.0));
-    float3 before = Linear(scene.rgb), after = before * ratio;
+    float3 before = Linear(scene.rgb);
+    // Deep red here is the title's own glow of a fire on the ground, not the ground's color: more light on it is
+    // the lamp's, not more red.
+    float highest = max(before.r, max(before.g, before.b)), strong = (highest - min(before.r, min(before.g, before.b))) / max(highest, 1e-4);
+    float3 ground = lerp(before, Bright(before), 0.85 * smoothstep(0.35, 0.8, strong) * saturate(before.r * 12.0 - 0.3));
+    float3 after = max(before * min(ratio, 1.0) + ground * max(ratio - 1.0, 0.0), 0.0);
     // Nothing burns out that did not before.
     float3 most = max(before, 0.60);
     after = after <= most ? after : most + (1.0 - most) * (1.0 - exp(-(after - most) / (1.0 - most + 1e-3)));

@@ -2,6 +2,7 @@
 
 #include "gpu/d3d11/night_sky.h"
 #include "gpu/d3d11/ray_light.h"
+#include "gpu/d3d11/round_outline.h"
 #include "gpu/d3d11/weather_effects.h"
 #include "gpu/effect_shaders.h"
 #include "gpu/xenos/translator.h"
@@ -824,6 +825,8 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
     for (int i = 0; i < passes; ++i) addOwn(WeatherEffects::source(pass[i].entry), pass[i].profile);
     addOwn(RayLight::source("vsFull"), "vs_5_0");
     for (const char* entry : RayLight::kEntries) addOwn(RayLight::source(entry), "ps_5_0");
+    addOwn(RoundOutline::hull(), "hs_5_0");
+    addOwn(RoundOutline::domain(), "ds_5_0");
     result.total = int(jobs.size());
 
     std::atomic<size_t> next{0};
@@ -864,6 +867,9 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
             build(hlsl);
             if (microcodeHash(job.words) == kSceneComposite) {
                 if (const std::string adjustable = adjustableComposite(hlsl); !adjustable.empty()) build(adjustable);
+            } else if (job.type == xenos::ShaderType::Vertex) {
+                if (litCharacter(hlsl))
+                    if (const std::string round = RoundOutline::vertex(hlsl); !round.empty()) build(round);
             } else if (job.type == xenos::ShaderType::Pixel) {
                 if (const std::string smooth = withCoverage(hlsl); !smooth.empty()) build(smooth);
                 if (job.character)
