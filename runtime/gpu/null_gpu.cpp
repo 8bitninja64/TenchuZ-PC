@@ -2,6 +2,7 @@
 // the XDK Direct3D library to run (ring buffer, fences, interrupts, vblank)
 // without drawing anything.
 #include "kernel/kernel.h"
+#include "kernel/light_scene.h"
 #include "kernel/stage_scene.h"
 #include "kernel/blood.h"
 #include "kernel/cheats.h"
@@ -1008,6 +1009,7 @@ TZ_IMPORT(VdSwap) {
     cheats::applyFrame();
     blood::applyFrame();
     stage_scene::applyFrame();
+    light_scene::applyFrame(frame);
     // The F1 menu pauses the game here, between two frames; the command processor
     // keeps presenting the last one under the menu. The game first finishes the frame after
     // the opening (its controls are already neutral): that frame is drawn with the menu open,

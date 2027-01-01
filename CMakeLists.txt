@@ -136,6 +136,7 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/blood_splatter.cpp
     runtime/kernel/blood_sword.cpp
     runtime/kernel/stage_scene.cpp
+    runtime/kernel/light_scene.cpp
     runtime/kernel/cheats.cpp
     runtime/kernel/native_options.cpp
     runtime/kernel/mmio_fault.cpp
@@ -143,6 +144,8 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/module_loader.cpp
     runtime/kernel/xdvdfs.cpp
     runtime/gpu/null_gpu.cpp
+    runtime/gpu/ray_tree.cpp
+    runtime/gpu/d3d11/ray_light.cpp
     runtime/gpu/gpu_progress.cpp
     runtime/gpu/d3d11/renderer.cpp
     runtime/gpu/d3d11/xenos_backend.cpp

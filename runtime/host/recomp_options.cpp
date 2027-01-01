@@ -263,6 +263,13 @@ std::vector<Category> build() {
                                          &Settings::wetFloors, range(0, 100, 10), percentOrOff));
     remastered.items.push_back(list<int>("Character Detail", "Folds, weave and armor catch the light.\nOff: the original.",
                                          &Settings::characterDetail, range(0, 100, 10), percentOrOff));
+    remastered.items.push_back(list<int>("Real-Time Light", "Lanterns and fires cast soft shadows.\nHigh: light also bounces off walls.",
+                                         &Settings::realTimeLight, {0, 1, 2}, [](int v) { return std::string(v == 2 ? "High" : v ? "Low" : "Off"); }));
+    {
+        Item strength = list<int>("Light Strength", "How strong the real-time light is.", &Settings::realTimeLightStrength, range(10, 100, 10), percent);
+        strength.enabled = [] { return settings().realTimeLight != 0; };
+        remastered.items.push_back(strength);
+    }
     out.push_back(remastered);
 
     Category weather{"Sky & Weather", "New night skies, rain, snow and storms.\nFor the picture and the sound only.", {}};

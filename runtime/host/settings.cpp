@@ -167,6 +167,11 @@ remastered_surfaces = 0
 ; Wet floors in percent (0 = off, the original): floors and ground look wet and mirror what stands on them,
 ; with puddles on stone and earth.
 wet_floors = 0
+; Light and shadows worked out in real time: lanterns, lamps and fires light the stage and the characters, who cast
+; soft shadows in their light. off (the original), low (integrated graphics) or high (light also bounces off walls).
+real_time_light = off
+; How strong it is, in percent.
+real_time_light_strength = 60
 ; Water caustics (the moving light on walls near water) fade from picture to picture instead of
 ; switching 30 times a second or slower. Shows above 30 fps.
 smooth_caustics = false
@@ -471,6 +476,8 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "bloom_strength") settings.bloomStrength = std::clamp(std::stoi(value), 0, 150);
             else if (key == "motion_blur") settings.motionBlur = std::clamp(std::stoi(value), 0, 100);
             else if (key == "character_detail") settings.characterDetail = std::clamp(std::stoi(value), 0, 100);
+            else if (key == "real_time_light") settings.realTimeLight = value == "high" ? 2 : value == "low" ? 1 : 0;
+            else if (key == "real_time_light_strength") settings.realTimeLightStrength = std::clamp(std::stoi(value), 10, 100);
             else if (key == "wet_floors") settings.wetFloors = std::clamp(std::stoi(value), 0, 100);
             else if (key == "remastered_surfaces") settings.remasteredSurfaces = std::clamp(std::stoi(value), 0, 100);
             else if (key == "smooth_cutouts") settings.smoothCutouts = parseBool(value);
@@ -716,7 +723,7 @@ void setOriginalLookAndRules(Settings& s) {
     s.lightSources = 100;
     s.shadowDarkness = 30;
     s.sky = s.weather = 0;
-    s.remasteredSurfaces = s.wetFloors = s.characterDetail = s.shadowQuality = s.combatShake = s.impactFocus = 0;
+    s.realTimeLight = s.remasteredSurfaces = s.wetFloors = s.characterDetail = s.shadowQuality = s.combatShake = s.impactFocus = 0;
     s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = s.bloodySword = false;
     s.enemiesStayKnockedOut = s.ceilingNoTimeLimit = false;
     s.playAs.clear();
@@ -828,6 +835,8 @@ void saveSettings() {
         {"graphics", "motion_blur", std::to_string(s.motionBlur)},
         {"graphics", "smooth_cutouts", text(s.smoothCutouts)},
         {"graphics", "character_detail", std::to_string(s.characterDetail)},
+        {"graphics", "real_time_light", s.realTimeLight == 2 ? "high" : s.realTimeLight ? "low" : "off"},
+        {"graphics", "real_time_light_strength", std::to_string(s.realTimeLightStrength)},
         {"graphics", "wet_floors", std::to_string(s.wetFloors)},
         {"graphics", "remastered_surfaces", std::to_string(s.remasteredSurfaces)},
         {"graphics", "smooth_caustics", text(s.smoothCaustics)},

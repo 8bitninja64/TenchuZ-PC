@@ -3,6 +3,7 @@
 #include "gpu/d3d11/shader_cache.h"
 #include "gpu/picture_fade.h"
 #include "gpu/d3d11/night_sky.h"
+#include "gpu/d3d11/ray_light.h"
 #include "gpu/d3d11/weather_effects.h"
 #include "gpu/stage_models.h"
 #include "host/stage_ground.h"
@@ -1265,6 +1266,7 @@ struct XenosBackend::Impl {
     // world) and the camera of this one, both taken from the floors' own draws.
     float wetCamera[3][4]{}, wetCameraBefore[3][4]{};
     // Rain and snow ([weather]), falling and on the ground.
+    RayLight rayLight;
     WeatherEffects weatherEffects;
     ID3D11ShaderResourceView* roofMap = nullptr;
     float weatherNow[2][4]{};
@@ -1780,20 +1782,23 @@ struct XenosBackend::Impl {
             views[0] = view;
             forgetBoundState();  // the passes bound their own pipeline
         }
-        // The weather falls into the finished scene, before the title's bloom.
+        // The real-time light, then the weather that falls through it, before the title's bloom.
         const host::weather::State& w = host::weather::g_state;
-        if (!w.stage || (w.strength <= 0.0f && w.flash <= 0.0f)) return;
+        const bool weather = w.strength > 0.0f || w.flash > 0.0f, light = host::settings().realTimeLight != 0;
+        if (!w.stage || (!weather && !light)) return;
         const Projection* camera = postEffects.cameraProjection();
         const Orientation* view = postEffects.cameraOrientation();
         const auto depth = resolved.find(sceneDepthAddress);
         if (!camera || !view || !sceneDepthAddress || !validResolved(depth) || !depth->second.depth ||
-            depth->second.width != scene->width || depth->second.height != scene->height || !weatherEffects.ready(device, context))
+            depth->second.width != scene->width || depth->second.height != scene->height)
             return;
         TextureFetch fetch;
         for (int i = 0; i < 6; ++i) fetch.words[i] = reg(reg::SHADER_CONSTANT_FETCH_00_0 + info.textures[0].fetchConstant * 6 + i);
-        if (auto* weather = weatherEffects.draw(views[0], depth->second.texture, depth->second.view, *camera, *view, airColor,
-                                                (fetch.swizzle() & 7) == 2))
-            views[0] = weather;
+        const bool swapped = (fetch.swizzle() & 7) == 2;
+        if (light && rayLight.ready(device, context))
+            if (auto* lit = rayLight.draw(views[0], depth->second.texture, depth->second.view, *camera, *view, frames + 1, swapped)) views[0] = lit;
+        if (weather && weatherEffects.ready(device, context))
+            if (auto* wet = weatherEffects.draw(views[0], depth->second.texture, depth->second.view, *camera, *view, airColor, swapped)) views[0] = wet;
         forgetBoundState();
     }
     uint32_t sceneDepthAddress = 0;  // where the scene composite read the scene's depth

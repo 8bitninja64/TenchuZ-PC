@@ -1,6 +1,8 @@
 #pragma once
 // The models the stage is made of, as the renderer finds them in the title's draws: by the address of their
 // vertex data. Written between two frames by the title's thread (kernel/stage_scene.cpp).
+#include "gpu/ray_tree.h"
+
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -45,6 +47,7 @@ struct StageShape {
     std::vector<float> roofs;
     uint32_t across = 0, along = 0;  // squares in x, in z
     float corner[2]{}, cell = 20.0f;
+    RayTree tree;  // all but leaves, for rays of light
     bool open(float x, float y, float z) const {  // rain reaches this place
         const float u = (x - corner[0]) / cell, v = (z - corner[1]) / cell;
         if (!(u >= 0.0f && v >= 0.0f && u < float(across) && v < float(along))) return true;

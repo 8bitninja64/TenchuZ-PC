@@ -799,6 +799,11 @@ bool drawRemastered(Settings& st) {
     ImGui::TextDisabled("Ground and floors look wet and mirror what stands on them, with puddles outside. Off: the original.");
     changed |= ImGui::SliderInt("Character detail", &st.characterDetail, 0, 100, st.characterDetail ? "%d%%" : "Off", ImGuiSliderFlags_NoInput);
     ImGui::TextDisabled("Folds, weave and armor on characters catch the light. Off: the original.");
+    changed |= ImGui::Combo("Real-time light", &st.realTimeLight, "Off\0Low\0High\0");
+    ImGui::TextDisabled("Lanterns and fires light the stage and cast soft shadows. High: light also bounces. Off: the original.");
+    ImGui::BeginDisabled(st.realTimeLight == 0);
+    changed |= ImGui::SliderInt("Light strength", &st.realTimeLightStrength, 10, 100, "%d%%", ImGuiSliderFlags_NoInput);
+    ImGui::EndDisabled();
     ImGui::Spacing();
     ImGui::TextDisabled("Each works alone. The first time, a surface keeps its original look for some seconds.");
     return changed;
@@ -818,10 +823,10 @@ bool drawWeather(Settings& st) {
     ImGui::BeginDisabled(st.weather != 3 && st.sky != 3);
     changed |= ImGui::SliderInt("Lightning", &st.lightning, 0, 100, st.lightning ? "%d%%" : "Off", ImGuiSliderFlags_NoInput);
     ImGui::EndDisabled();
+    ImGui::TextDisabled("How bright the flashes are. Turn it off if flashing light is a problem for you.");
     ImGui::BeginDisabled(st.weather == 0 && st.sky != 3);
     changed |= ImGui::SliderInt("Weather sound", &st.weatherSound, 0, 100, st.weatherSound ? "%d%%" : "Off", ImGuiSliderFlags_NoInput);
     ImGui::EndDisabled();
-    ImGui::TextDisabled("How bright the flashes are. Turn it off if flashing light is a problem for you.");
     return changed;
 }
 

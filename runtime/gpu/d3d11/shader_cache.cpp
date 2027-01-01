@@ -1,6 +1,7 @@
 #include "gpu/d3d11/shader_cache.h"
 
 #include "gpu/d3d11/night_sky.h"
+#include "gpu/d3d11/ray_light.h"
 #include "gpu/d3d11/weather_effects.h"
 #include "gpu/effect_shaders.h"
 #include "gpu/xenos/translator.h"
@@ -821,6 +822,8 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
     int passes = 0;
     const WeatherEffects::Pass* pass = WeatherEffects::passes(passes);
     for (int i = 0; i < passes; ++i) addOwn(WeatherEffects::source(pass[i].entry), pass[i].profile);
+    addOwn(RayLight::source("vsFull"), "vs_5_0");
+    for (const char* entry : RayLight::kEntries) addOwn(RayLight::source(entry), "ps_5_0");
     result.total = int(jobs.size());
 
     std::atomic<size_t> next{0};

@@ -143,7 +143,7 @@ void makeShape(std::vector<RawModel> models, uint32_t number) {
             }
         }
     }
-    if (!shape->corners.empty()) makeRoofs(*shape, leaves);
+    if (!shape->corners.empty()) makeRoofs(*shape, leaves), shape->tree.build(shape->points, shape->corners, leaves);
     logf("[stage] shape of %zu models: %zu triangles, %.0f x %.0f x %.0f, %.0f ms", models.size(), shape->corners.size() / 3,
          shape->high[0] - shape->low[0], shape->high[1] - shape->low[1], shape->high[2] - shape->low[2],
          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
@@ -154,7 +154,7 @@ void makeShape(std::vector<RawModel> models, uint32_t number) {
 // Copies the stage's models once they are all there and have stayed the same for half a second.
 void noteShape() {
     const host::Settings& s = host::settings();
-    const bool wanted = s.weather != 0;
+    const bool wanted = s.weather != 0 || s.realTimeLight != 0;
     static uint64_t seen = 0, made = 0;
     static int same = 0;
     static uint32_t number = 0;

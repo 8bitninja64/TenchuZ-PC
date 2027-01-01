@@ -448,7 +448,7 @@ bool PostEffects::wantsProjection() const {
     static const bool trace = traceEnabled("postfx");
     const host::Settings& s = host::settings();
     // While the menu is open the haze may be turned on for the paused frame (live preview).
-    return ready_ && (s.ambientOcclusion || s.haze > 0 || s.impactFocus > 0 || s.wetFloors > 0 || s.weather != 0 || s.sky == 3 || host::overlay::isOpen() || trace);
+    return ready_ && (s.ambientOcclusion || s.haze > 0 || s.impactFocus > 0 || s.wetFloors > 0 || s.weather != 0 || s.sky == 3 || s.realTimeLight != 0 || host::overlay::isOpen() || trace);
 }
 
 void PostEffects::noteProjection(const float* constants, float zScale, float zOffset) {
@@ -472,7 +472,7 @@ void PostEffects::noteProjection(const float* constants, float zScale, float zOf
         const bool byRows = extractProjection(rows, zScale, zOffset, projection);
         found = byRows || extractProjection(columns, zScale, zOffset, projection);
         if (found && (host::settings().hazeHeightFalloff > 0 || host::settings().impactFocus > 0 ||
-                      host::settings().weather != 0 || host::settings().sky == 3 || host::overlay::isOpen()))
+                      host::settings().weather != 0 || host::settings().sky == 3 || host::settings().realTimeLight != 0 || host::overlay::isOpen()))
             noteOrientation(byRows ? rows : columns, projection);
     }
     if (!found) return;
