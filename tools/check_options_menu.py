@@ -15,6 +15,7 @@ LAUNCHER_ROWS = 64  # Recomp Hub's MAX_OPTION_ROWS
 F1_ONLY = {
     "game/disc": "picked at start (file chooser or the launcher)",
     "game/settings_revision": "internal: default changes of older files",
+    "graphics/shadow_quality_revision": "internal: shadow quality raised to high once after v1.0.0",
     "display/console_gamma_revision": "internal: console gamma turned off once after v0.6.0",
     "display/window_width": "the window's size: dragged, not chosen",
     "display/window_height": "the window's size: dragged, not chosen",

@@ -147,6 +147,21 @@ float4 ps(float4 position : SV_Position) : SV_Target {
     return float4(asUnorm, Float20e4Value(bits), 0.0, 0.0);
 }
 )";
+
+// Where the finer shadow map holds anything at all: 64 x 64 places of 16 original texels, each with the
+// highest depth (nearest caster, 0 = none) found there, plus 1 (0 = not known). Receivers skip their filter by it (shader_cache).
+const char* kShadowMaskShader = R"(
+Texture2D<float2> map : register(t0);
+cbuffer Copy : register(b0) { int scale; int3 unused; };
+float ps(float4 position : SV_Position) : SV_Target {
+    int width = 16 * scale;
+    int2 first = int2(position.xy) * width;
+    float most = 0.0;
+    [loop] for (int y = 0; y < width; ++y)
+        [loop] for (int x = 0; x < width; ++x) most = max(most, map.Load(int3(first + int2(x, y), 0)).y);
+    return 1.0 + most;
+}
+)";
 constexpr DXGI_FORMAT kResolvedDepthFormat = DXGI_FORMAT_R32G32_FLOAT;
 
 // Expands Xenos rectangle lists: three corners in, the fourth extrapolated opposite
@@ -568,6 +583,7 @@ struct XenosBackend::Impl {
         std::string bladeSource[2];
         std::atomic<ID3D11PixelShader*> pixelSurface[2]{};  // remastered surfaces, the same way
         std::string surfaceSource[2];
+        bool skinned = false;                          // a vertex shader that moves its vertices with bones
         bool litCharacter = false;                     // a vertex shader with the lights the relief uses
         bool picksPicture = false;                     // a vertex shader that chooses the picture
         ID3D11GeometryShader* streamOut = nullptr;  // TENCHU_PROBE_VS: captures SV_Position + t0
@@ -627,6 +643,9 @@ struct XenosBackend::Impl {
     ID3D11PixelShader* copyPixelShader = nullptr;
     ID3D11PixelShader* depthCopyShaders[2] = {};  // single-sample, multisampled source
     ID3D11Buffer* copyConstants = nullptr;
+    ID3D11PixelShader* shadowMaskShader = nullptr;
+    ID3D11RenderTargetView* shadowMaskTarget = nullptr;
+    ID3D11ShaderResourceView* shadowMask = nullptr;  // null: receivers read 0, "not known"
 
     CompiledShader* shader(uint64_t hash, xenos::ShaderType type) {
         auto& slot = shaderCache[hash];
@@ -739,6 +758,7 @@ struct XenosBackend::Impl {
         if (!pixel) {
             entry.picksPicture = shader_cache::picksPicture(translated.hlsl);
             entry.litCharacter = shader_cache::litCharacter(translated.hlsl);
+            entry.skinned = translated.hlsl.find(") + a0, 0, 255)]") != std::string::npos;
         }
         if (!pixel || !entry.pixel) return;
         if (hash == kSceneCompositeShader) {
@@ -894,15 +914,85 @@ struct XenosBackend::Impl {
         return {scaledX(rect.left), scaledY(rect.top), scaledX(rect.right), scaledY(rect.bottom)};
     }
 
-    // [graphics] shadow_quality (applied at start): the shadow map's own scale, 2 or 4 (and no
-    // coarser than the picture's); 0 = the original, the same scale as every target. The map is the
+    // [graphics] shadow_quality (applied at start): the shadow map's own scale, as fine as the
+    // picture (high) or 4; 0 = the original look, the same scale as every target. The map is the
     // depth-only passes into a 560-pitch float surface, which color passes of that pitch use too: it
     // gets a target of its own, and its receivers a filter for the finer map (shader_cache fineShadows).
     const uint32_t shadowScale = shadowScaleFor(host::settings().shadowQuality);
     static constexpr uint32_t kShadowPitch = 560, kShadowSize = 1024;
+    bool finerShadow(uint32_t pitch, uint32_t depthInfo) const { return shadowScale && pitch == kShadowPitch && ((depthInfo >> 16) & 1); }
     uint32_t shadowScaleFor(int quality) const {
         if (quality <= 0) return 0;
-        return quality > 1 ? 4 : std::clamp(uint32_t(std::ceil(renderScale)), 2u, 4u);
+        return quality > 1 ? 4 : std::clamp(uint32_t(std::ceil(renderScale)), 1u, 4u);
+    }
+    // Where a caster lands in the shadow map, in its original pixels. The title reads the map one
+    // pixel beside the place it draws to, and characters stand a little above the ground that is seen
+    // (on the collision surface): their shadows began beside the feet. Characters, the skinned casters,
+    // are moved by what lowering them would do, and keep their distance to the light.
+    void createShadowMask() {
+        ID3DBlob *code = nullptr, *errors = nullptr;
+        if (SUCCEEDED(D3DCompile(kShadowMaskShader, strlen(kShadowMaskShader), "shadowmask", nullptr, nullptr, "ps", "ps_5_0", 0, 0,
+                                 &code, &errors)))
+            device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &shadowMaskShader);
+        else
+            logf("[d3d11] shadow mask shader: %s", errors ? static_cast<const char*>(errors->GetBufferPointer()) : "");
+        release(code);
+        release(errors);
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = desc.Height = kShadowSize / 16;
+        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        desc.Format = DXGI_FORMAT_R32_FLOAT;
+        desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        ID3D11Texture2D* texture = nullptr;
+        if (!shadowMaskShader || FAILED(device->CreateTexture2D(&desc, nullptr, &texture))) return;
+        if (SUCCEEDED(device->CreateRenderTargetView(texture, nullptr, &shadowMaskTarget)))
+            device->CreateShaderResourceView(texture, nullptr, &shadowMask);
+        release(texture);
+    }
+    // After each resolve of the finer map, with the resolve's own pipeline state still set.
+    void drawShadowMask(ID3D11ShaderResourceView* map, const D3D11_VIEWPORT& drawn) {
+        if (!shadowMask) return;
+        ID3D11ShaderResourceView* none = nullptr;
+        context->PSSetShaderResources(24, 1, &none);
+        const int32_t constants[8] = {int32_t(shadowScale)};
+        writeBuffer(copyConstants, constants, sizeof(constants));
+        context->OMSetRenderTargets(1, &shadowMaskTarget, nullptr);
+        const float cell = float(16 * shadowScale);  // the title fills the map in two halves
+        const float left = std::floor(drawn.TopLeftX / cell), top = std::floor(drawn.TopLeftY / cell);
+        const D3D11_VIEWPORT viewport{left, top, std::ceil((drawn.TopLeftX + drawn.Width) / cell) - left,
+                                      std::ceil((drawn.TopLeftY + drawn.Height) / cell) - top, 0, 1};
+        context->RSSetViewports(1, &viewport);
+        context->PSSetShader(shadowMaskShader, nullptr, 0);
+        context->PSSetShaderResources(0, 1, &map);
+        context->Draw(3, 0);
+        context->OMSetRenderTargets(0, nullptr, nullptr);  // or it could not be read
+    }
+    float shadowDepthUnit = 0.0f;  // what a game unit along the light changes in the receivers' comparison
+    void alignShadow(bool character, const float (&scale)[3], float (&offset)[3]) {
+        constexpr float kAboveGround = 4.0f;  // game units
+        offset[0] += 1.0f;
+        offset[1] += 1.0f;
+        if (!character) return;
+        const float* c = reinterpret_cast<const float*>(registers) + reg::SHADER_CONSTANT_000_X;  // c0-c3: world to map
+        float at[3] = {0.0f, 0.0f, 0.0f};
+        if (host::g_playerKnown.load(std::memory_order_relaxed))
+            for (int i = 0; i < 3; ++i) at[i] = host::g_playerPosition[i].load(std::memory_order_relaxed);
+        const auto clip = [&](int i) { return at[0] * c[i] + at[1] * c[4 + i] + at[2] * c[8 + i] + c[12 + i]; };
+        const float w = clip(3);
+        if (!(w > 1.0f)) return;
+        // The light's way through this place: where neither x nor y of the map change.
+        float slope[3][3], way[3], length = 0.0f, change = 0.0f;
+        for (int axis = 0; axis < 3; ++axis)
+            for (int i = 0; i < 3; ++i) slope[axis][i] = c[i * 4 + axis] - clip(axis) / w * c[i * 4 + 3];
+        for (int i = 0; i < 3; ++i) {
+            const int j = (i + 1) % 3, k = (i + 2) % 3;
+            way[i] = slope[0][j] * slope[1][k] - slope[0][k] * slope[1][j];
+            length += way[i] * way[i];
+            change += way[i] * slope[2][i];
+        }
+        if (length > 0.0f) shadowDepthUnit = std::abs(change) / std::sqrt(length);
+        for (int axis = 0; axis < 2; ++axis)
+            offset[axis] -= std::clamp(kAboveGround * (c[4 + axis] - clip(axis) / w * c[7]) / w * scale[axis], -4.0f, 4.0f);
     }
     UINT hostX(UINT value, bool fine) const { return fine ? value * shadowScale : scaledX(value); }
     UINT hostY(UINT value, bool fine) const { return fine ? value * shadowScale : scaledY(value); }
@@ -960,6 +1050,7 @@ struct XenosBackend::Impl {
 
     RenderTarget* renderTarget(uint32_t base, uint32_t pitch, uint32_t format, uint32_t samples, bool isDepth, bool fine = false) {
         if (!pitch) return nullptr;
+        if (fine) samples = 1;  // the title draws its map with 2x MSAA and keeps one sample; finer texels do more
         auto& target = renderTargets[{base, pitch, format, samples, fine ? 2u : uint32_t(isDepth)}];
         if (target.texture) return &target;
         target.fine = fine;
@@ -1360,6 +1451,7 @@ struct XenosBackend::Impl {
             release(errors);
         }
         copyConstants = createConstantBuffer(32);
+        if (shadowScale) createShadowMask();
         std::memset(lastVertexConstants, 0xFF, sizeof(lastVertexConstants));
         std::memset(lastPixelConstants, 0xFF, sizeof(lastPixelConstants));
 
@@ -1687,6 +1779,7 @@ struct XenosBackend::Impl {
         ID3D11SamplerState* pixelSamplers[16]{};
         ID3D11ShaderResourceView* surfaceMaterial = nullptr;
         bool surfaceDetail = false;
+        bool shadowMask = false;
         bool wetPicture = false;
         SharedConstants shared{};
         bool sharedValid = false;
@@ -1706,6 +1799,7 @@ struct XenosBackend::Impl {
         bound.valid = false;
         bound.surfaceMaterial = nullptr;
         bound.surfaceDetail = false;
+        bound.shadowMask = false;
         bound.wetPicture = false;
         forgetTextureBindings();
     }
@@ -1874,9 +1968,11 @@ struct XenosBackend::Impl {
         const uint32_t depthControl = reg(reg::RB_DEPTHCONTROL);
         ID3D11DepthStencilView* depthView = nullptr;
         const RenderTarget* depthTarget = nullptr;
+        bool shadowMap = false;  // a caster of the finer shadow map
         if (depthControl & 7) {
             const uint32_t info = reg(reg::RB_DEPTH_INFO);
-            const bool fine = shadowScale && pitch == kShadowPitch && samples == 1 && ((info >> 16) & 1) && !firstTarget;
+            const bool fine = finerShadow(pitch, info) && !firstTarget;
+            shadowMap = fine;
             if (auto* target = renderTarget(info & 0xFFF, pitch, (info >> 16) & 1, samples, true, fine)) {
                 depthView = target->depth;
                 depthTarget = target;
@@ -2007,6 +2103,8 @@ struct XenosBackend::Impl {
             offset[0] += 0.5f;
             offset[1] += 0.5f;
         }
+        // Not the rectangles that clear the map: they are placed in pixels, without a viewport.
+        if (shadowMap && (vte & 1)) alignShadow(vs->skinned, scale, offset);
         shared.positionScale[0] = scale[0] * 2.0f / width;
         shared.positionScale[1] = -scale[1] * 2.0f / height;
         shared.positionScale[2] = scale[2];
@@ -2084,6 +2182,8 @@ struct XenosBackend::Impl {
         } else {
             shared.lighting[0] = float(host::settings().lightSources - 100) / 100.0f;
             shared.lighting[1] = lightThreshold >= 0.0f ? lightThreshold : 0.42f;
+            shared.lighting[2] = shadowScale ? float(host::settings().shadowDarkness) / 100.0f : 0.0f;  // fineShadows
+            shared.lighting[3] = shadowScale && shadowDepthUnit > 0.0f ? 1.0f / shadowDepthUnit : 0.0f;
         }
         // Uploading or mipmapping a texture draws with its own pipeline state.
         if (textures.pipelineChanges() != texturePipelineChanges) {
@@ -2277,6 +2377,10 @@ struct XenosBackend::Impl {
                 context->PSSetShaderResources(20, 1, &detail);
                 context->PSSetSamplers(13, 1, &surfaceSampler);
                 bound.surfaceDetail = true;
+            }
+            if (shadowScale && !bound.shadowMask) {
+                context->PSSetShaderResources(24, 1, &shadowMask);
+                bound.shadowMask = true;
             }
             if (wet && !bound.wetPicture) {
                 ID3D11ShaderResourceView* picture[2] = {postEffects.keptScene(), postEffects.keptDepth()};
@@ -2569,7 +2673,7 @@ struct XenosBackend::Impl {
             source = renderTarget(info & 0xFFF, pitch, (info >> 16) & 0xF, samples, false);
         } else if (sourceSelect == 4) {
             const uint32_t info = reg(reg::RB_DEPTH_INFO);
-            const bool fine = shadowScale && pitch == kShadowPitch && samples == 1 && ((info >> 16) & 1);
+            const bool fine = finerShadow(pitch, info);
             source = renderTarget(info & 0xFFF, pitch, (info >> 16) & 1, samples, true, fine);
         }
         const bool depthSource = sourceSelect == 4;
@@ -2666,6 +2770,7 @@ struct XenosBackend::Impl {
                 context->Draw(3, 0);
                 ID3D11ShaderResourceView* none = nullptr;
                 context->PSSetShaderResources(0, 1, &none);
+                if (fine && depthSource) drawShadowMask(target->view, viewport);
                 target->swapped = swap;
                 target->depth = depthSource;
                 if (dumpFrame() && single) {
@@ -2701,8 +2806,8 @@ struct XenosBackend::Impl {
                 const uint32_t value = reg(reg::RB_DEPTH_CLEAR);
                 context->ClearDepthStencilView(depth->depth, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
                                                float(value >> 8) / 16777215.0f, UINT8(value & 0xFF));
-                if (shadowScale && pitch == kShadowPitch && samples == 1 && ((info >> 16) & 1))
-                    if (auto* map = renderTarget(info & 0xFFF, pitch, 1, samples, true, true))
+                if (finerShadow(pitch, info))
+                    if (auto* map = renderTarget(info & 0xFFF, pitch, 1, 1, true, true))
                         context->ClearDepthStencilView(map->depth, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
                                                        float(value >> 8) / 16777215.0f, UINT8(value & 0xFF));
             }

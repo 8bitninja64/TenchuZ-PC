@@ -1306,3 +1306,15 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Remastered surfaces, wet floors and character detail have their own page after Graphics in both menus (overlay `drawRemastered`,
   recomp_options "Remastered Graphics"). New remaster effects go there. The ini keys stay under `[graphics]`.
 - Control command `menu <n>`: 2 is now this page, so every later page moved up by one.
+
+## Character shadows meet the feet (2027-01-01)
+- `shadow_quality` is high by default now (marker `shadow_quality_revision`), with `shadow_darkness` 70. Original = the title's picture, untouched.
+- The title reads its shadow map exactly 1 original texel (x and y) beside where it draws: PA_SU_VTX_CNTL = 4 draws clip 0 at 512.5, receivers look up
+  513.5. xenos_backend `alignShadow` moves the casters by it, and skinned ones (`entry.skinned`) also down by 4 units.
+- The title draws the map with samples = 2 in RB_SURFACE_INFO. `finerShadow()` must not ask for samples == 1: until this fix it did, and the finer map
+  of `shadow_quality` was never used (its receivers' filter was).
+- shader_cache: the darkest a shadow gets is a literal 0.3, raised to g_lighting.z; `ContactShadow` needs g_lighting.w; `g_shadowAmount` dims the wet mirror.
+- `kShadowMaskShader` (t24): 64 x 64 highest depths; receivers skip the filter where no caster can matter. Empty map = depth 0, casters higher, the
+  shaders' fade is negative. It must be unbound as a target before it is read, and its bind flag reset in forgetBoundState. Without it: 105 -> 81 fps at 4K.
+- A map finer than the picture costs the Intel UHD dearly (2048 at 720p: 26 -> 16 fps). Measure both GPUs before a picture setting becomes a default.
+- Variants (remastered, wet) are built from the `fineShadows` source, so --compile-shaders builds both sets.

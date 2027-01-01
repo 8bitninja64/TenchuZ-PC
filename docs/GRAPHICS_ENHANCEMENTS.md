@@ -74,7 +74,7 @@ Checked:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `[graphics] shadow_quality` original / high / very_high | original | Character shadow map at 2x (3x or 4x when `resolution_scale` is higher) or 4x its 1024 texels, with a smooth filter of its own. Next start |
+| `[graphics] shadow_quality` original / high / very_high | original (high since 2027-01-01, see "Character shadows that meet the feet") | Character shadow map at 2x (3x or 4x when `resolution_scale` is higher) or 4x its 1024 texels, with a smooth filter of its own. Next start |
 | `[extras] combat_shake` 0-100 | 0 | New: a short camera shake (0.28 s) when a fight lands a hit on or by the player. The original has none. At once |
 
 A larger map alone looked worse: the title's 13 taps shrink with the texels, and the edge turns hard and jagged. The
@@ -288,3 +288,34 @@ Checked:
 
 Limits: only what is in the picture can be mirrored; the rest gets a dim glow. Indoor floors get wet too: nothing tells
 inside from outside. The first time, a floor waits some seconds for its shader and looks original until then.
+
+## Character shadows that meet the feet (2027-01-01)
+
+A fix, on by default: the player and all other characters seemed to float, because their shadows were faint and began
+beside the feet.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[graphics] shadow_quality` | high | High and Very High now draw the corrected shadows. High's map is as fine as the picture (1024 at 720p, 3072 at 4K), Very High's is 4096. Original is the Xbox 360's picture, unchanged. Next start |
+| `[graphics] shadow_darkness` 30-90 | 70 | How dark they are; the original's are 30. Not with Original. At once |
+
+Three causes:
+
+- The game looks its shadow map up one texel (right and down) from where it draws into it, 3 to 6 game units. The casters are moved by that.
+- Characters stand on the collision surface, about 4 units above the ground that is seen. Their shadows, not the
+  characters, are lowered by that.
+- A foot is thin for the map, and the filter's average loses it. A second look at the same map darkens the ground
+  where a caster is within a few units of it.
+
+On wet floors the mirrored light is dimmed by the shadow too; it used to cover most of it.
+
+Existing TenchuZ.ini files are moved from original to high once (`shadow_quality_revision`); a later choice of Original
+stays. "Original Look and Rules" sets Original and 30.
+
+Checked on Windows: mission 1 from five sides, running, with wet floors and remastered surfaces; four other characters; Ninja
+Training; the hideout by day and night; Original. Linux: builds, and all shaders compile; not looked at there. Not
+checked: other missions, slopes and stairs, AMD graphics, Android.
+
+Speed, mission 1, unlimited, MSAA 2x, original and high twice each, one after the other: RTX 3070 at 4K 107 and 102 fps original, 105
+and 102 high; Intel UHD at 720p 25.7 and 25.6 original, 29.4 and 29.2 high. Without the 64 x 64 mask of where casters are (ground with none nearby
+skips the filter) high was 81 at 4K; with a 2048 map at 720p the Intel UHD fell to 16.

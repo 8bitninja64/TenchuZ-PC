@@ -220,11 +220,15 @@ std::vector<Category> build() {
     graphics.items.push_back(toggle("Character Shadows", "Shadows of characters and objects.\nOff is faster on integrated graphics.",
                                     &Settings::characterShadows));
     {
-        Item quality = list<int>("Shadow Quality", "Finer, smoother shadows. Uses more memory.",
+        Item quality = list<int>("Shadow Quality", "Original: as on the Xbox 360, beside the feet.",
                                  &Settings::shadowQuality, {0, 1, 2},
                                  [](int v) { return std::string(v == 2 ? "Very High" : v == 1 ? "High" : "Original"); }, true);
         quality.enabled = [] { return settings().characterShadows; };
         graphics.items.push_back(quality);
+        Item darkness = list<int>("Shadow Darkness", "How dark the shadows are. 30%: the original.\nNot with the Original quality.",
+                                  &Settings::shadowDarkness, range(30, 90, 10), percent);
+        darkness.enabled = [] { return settings().characterShadows && settings().shadowQuality > 0; };
+        graphics.items.push_back(darkness);
     }
     graphics.items.push_back(toggle("Depth of Field", "The original blurs distant scenery slightly.\nOff keeps everything sharp.",
                                     &Settings::depthOfField));

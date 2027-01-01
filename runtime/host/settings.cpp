@@ -133,9 +133,13 @@ stable_bloom = true
 ; Shadows that characters and objects cast on the ground. false: faster on integrated
 ; graphics (about 15-25%), no character shadows.
 character_shadows = true
-; Detail of those shadows: original (1024 x 1024, more with resolution_scale), high (2048) or
-; very_high (4096, about 200 MB of video memory). Finer outlines. Applies at the next start.
-shadow_quality = original
+; Detail of those shadows: original (as on the Xbox 360: 1024 x 1024, more with resolution_scale,
+; faint and a little beside the feet), high (as fine as the picture) or very_high (4096, about 200 MB of video memory);
+; the last two meet the feet and use shadow_darkness. Applies at the next start.
+shadow_quality = high
+shadow_quality_revision = 1
+; How dark they are in percent (30 to 90; the original's are 30). Not with shadow_quality = original.
+shadow_darkness = 70
 ; The game's depth of field: true blurs distant scenery slightly, as on the Xbox 360.
 ; false (the default) keeps the whole scene sharp.
 depth_of_field = false
@@ -446,6 +450,8 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "sharpening") settings.sharpening = std::clamp(std::stoi(value), 0, 100);
             else if (key == "stable_bloom") settings.stableBloom = parseBool(value);
             else if (key == "shadow_quality") settings.shadowQuality = value == "very_high" ? 2 : value == "high" ? 1 : 0;
+            else if (key == "shadow_quality_revision") settings.shadowQualityRevision = std::stoi(value);
+            else if (key == "shadow_darkness") settings.shadowDarkness = std::clamp(std::stoi(value), 30, 90);
             else if (key == "character_shadows") settings.characterShadows = parseBool(value);
             else if (key == "depth_of_field") settings.depthOfField = parseBool(value);
             else if (key == "depth_of_field_strength") settings.depthOfFieldStrength = std::clamp(std::stoi(value), 0, 100);
@@ -560,6 +566,7 @@ Settings& instance() {
         if (std::ifstream file{path}) {
             result.revision = 0;  // a file without settings_revision predates revision 1
             result.consoleGammaRevision = 0;
+            result.shadowQualityRevision = 0;
             parse(result, file);
             // Revision 2 (v0.4.3): depth of field off by default, for the sharpest picture. Files
             // written by earlier versions all said true (the old default), so turn it off once.
@@ -573,6 +580,12 @@ Settings& instance() {
             if (result.consoleGammaRevision < 1) {
                 result.consoleGamma = false;
                 result.consoleGammaRevision = 1;
+                migrated = true;
+            }
+            // Shadows that begin at the feet need the finer map; files from before all say original.
+            if (result.shadowQualityRevision < 1) {
+                result.shadowQuality = (std::max)(result.shadowQuality, 1);
+                result.shadowQualityRevision = 1;
                 migrated = true;
             }
         } else {
@@ -682,6 +695,7 @@ void setOriginalLookAndRules(Settings& s) {
     s.depthOfFieldStrength = s.bloomStrength = s.motionBlur = 100;
     applyPreset(s, kColorPresets[0]);
     s.lightSources = 100;
+    s.shadowDarkness = 30;
     s.remasteredSurfaces = s.wetFloors = s.characterDetail = s.shadowQuality = s.combatShake = s.impactFocus = 0;
     s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = s.bloodySword = false;
     s.enemiesStayKnockedOut = s.ceilingNoTimeLimit = false;
@@ -781,6 +795,8 @@ void saveSettings() {
         {"graphics", "stable_bloom", text(s.stableBloom)},
         {"graphics", "character_shadows", text(s.characterShadows)},
         {"graphics", "shadow_quality", s.shadowQuality == 2 ? "very_high" : s.shadowQuality == 1 ? "high" : "original"},
+        {"graphics", "shadow_quality_revision", std::to_string(s.shadowQualityRevision)},
+        {"graphics", "shadow_darkness", std::to_string(s.shadowDarkness)},
         {"graphics", "depth_of_field", text(s.depthOfField)},
         {"graphics", "depth_of_field_strength", std::to_string(s.depthOfFieldStrength)},
         {"graphics", "bloom_strength", std::to_string(s.bloomStrength)},

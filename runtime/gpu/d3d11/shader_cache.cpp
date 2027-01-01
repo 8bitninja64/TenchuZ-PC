@@ -127,6 +127,46 @@ float FineShadow(Texture2D map, SamplerState state, float2 size, float2 scale, u
     return sum / total;
 }
 
+// How close a caster stands to this place, whatever the light's side: dark where a foot meets the
+// ground, which is too thin for the map to always show. g_lighting.w: the reference's change a game unit, inverted.
+static float g_shadowAmount = 0.0;  // kept for the wet floors
+float ContactShadow(Texture2D map, SamplerState state, float2 size, float2 scale, uint swizzle) {
+    if (g_lighting.w <= 0.0) return 0.0;
+    float cell = ceil(g_alphaTest.w * 0.5), sum = 0.0, total = 0.0;
+    float2 position = g_shadowUv * size, first = (floor((position - 1.0) / (2.0 * cell)) - 1.0) * 2.0 * cell;
+    [unroll] for (int y = 0; y < 4; ++y) {
+        [unroll] for (int x = 0; x < 4; ++x) {
+            float2 texel = first + float2(x, y) * 2.0 * cell;
+            float2 uv = (texel + 1.0) / size * scale;
+            float4 depth = (swizzle & 7) == 1 ? map.GatherGreen(state, uv) : map.GatherRed(state, uv);
+            float4 near = saturate(1.4 - abs(g_shadowReference - (1.0 - depth) * g_shadowFade) * g_lighting.w / 10.0);
+            float4 dx = (texel.x + float4(0.5, 1.5, 1.5, 0.5) - position.x) / cell;
+            float4 dy = (texel.y + float4(1.5, 1.5, 0.5, 0.5) - position.y) / cell;
+            float4 weight = saturate(1.0 - (dx * dx + dy * dy) / 9.0);
+            sum += dot(near, weight);
+            total += dot(weight, 1.0);
+        }
+    }
+    return smoothstep(0.0, 0.45, sum / total);
+}
+
+Texture2D<float> g_shadowMask : register(t24);  // xenos_backend kShadowMaskShader
+float CharacterShadow(Texture2D map, SamplerState state, float2 size, float2 scale, uint swizzle) {
+    // Most ground has no caster between it and the light: the four places around it tell.
+    int2 at = int2(floor(g_shadowUv * 64.0 - 0.5));
+    float4 most = float4(g_shadowMask.Load(int3(clamp(at, 0, 63), 0)), g_shadowMask.Load(int3(clamp(at + int2(1, 0), 0, 63), 0)),
+                         g_shadowMask.Load(int3(clamp(at + int2(0, 1), 0, 63), 0)), g_shadowMask.Load(int3(clamp(at + 1, 0, 63), 0)));
+    float nearest = max(max(most.x, most.y), max(most.z, most.w)) - 1.0 + 1e-6;
+    bool known = min(min(most.x, most.y), min(most.z, most.w)) > 0.0 && g_shadowFade <= 0.0 && (swizzle & 7) == 1;
+    float contact = g_lighting.w > 0.0 ? 14.0 / g_lighting.w : 0.0;  // how far ContactShadow looks
+    float shadow = 0.0;
+    [branch] if (!known || g_shadowReference <= (1.0 - nearest) * g_shadowFade + contact) {
+        shadow = FineShadow(map, state, size, scale, swizzle);
+        [branch] if (shadow < 1.0) shadow = max(shadow, ContactShadow(map, state, size, scale, swizzle));
+    }
+    return shadow;
+}
+
 )";
 
 }  // namespace
@@ -134,7 +174,8 @@ float FineShadow(Texture2D map, SamplerState state, float2 size, float2 scale, u
 std::string fineShadows(const std::string& hlsl, const xenos::ShaderInfo& info) {
     // All of the title's 20 receivers share this filter: 13 taps around one position, lit where
     // "reference > (1 - depth) * fade", their weighted average, and its limit (the darkest a shadow gets).
-    // The position, reference and fade are kept as they pass; the average is replaced.
+    // The position, reference and fade are kept as they pass; the average is replaced, and the limit
+    // (0.3) raised to g_lighting.z ([graphics] shadow_darkness).
     static const std::regex reference(R"(float4 v = float4\(\((r\[\d+\])\)\.(\w)\2\2\2 > \(r\[)");
     static const std::regex fade(R"(float4 v = XMul\(\(r\[\d+\]\)\.\w+, \((r\[\d+\])\)\.(\w)\2\2\2\);)");
     static const std::regex limited(
@@ -175,12 +216,13 @@ std::string fineShadows(const std::string& hlsl, const xenos::ShaderInfo& info) 
             !std::regex_search(hlsl.begin() + std::max(referenceAt, fadeAt), hlsl.end(), match, limited)) return {};
         const size_t limitAt = std::max(referenceAt, fadeAt) + size_t(match.position());
 
+        const std::string map = "t" + number + ", s" + number + ", g_textureSize[" + number + "].xy * g_alphaTest.w, " + scale +
+                                ", g_textureSwizzle[" + std::to_string(slot / 4) + "][" + std::to_string(slot % 4) + "]";
         // From the back, so the earlier places stay valid.
         std::string source = hlsl;
         source.replace(limitAt, size_t(match.length()),
-                       "float4 v = (FineShadow(t" + number + ", s" + number + ", g_textureSize[" + number +
-                           "].xy * g_alphaTest.w, " + scale + ", g_textureSwizzle[" + std::to_string(slot / 4) + "][" +
-                           std::to_string(slot % 4) + "]) * (" + match[5].str() + ")." + match[6].str() + ").xxxx;");
+                       "float4 v = (CharacterShadow(" + map + ") * max((" + match[5].str() + ")." +
+                           match[6].str() + ", g_lighting.z)).xxxx; g_shadowAmount = v.x;");
         const std::pair<size_t, std::string> keep[] = {{referenceAt, "g_shadowReference = " + referenceName + ";\n"},
                                                        {fadeAt, "g_shadowFade = " + fadeName + ";\n"}};
         const int later = referenceAt > fadeAt ? 0 : 1;
@@ -492,7 +534,7 @@ float3 Wet(float3 color, Surface surface, float2 bump, float tone, float4 pixel,
     float much = lerp(0.35, 1.0, grazing * grazing) * lerp(0.6 * wet.y, 1.0, puddle);
     // Wet ground is darker; light adds up as light, not as the picture's numbers.
     color *= 1.0 - 0.30 * max(puddle, 0.5 * wet.y);
-    float3 light = pow(mirror.rgb, 1.7) * 1.2 * air;
+    float3 light = pow(mirror.rgb, 1.7) * 1.2 * air * WET_SHADE;
     return sqrt(max(color * color * (1.0 - 0.5 * much) + light * much, 0.0));
 }
 
@@ -541,7 +583,10 @@ std::string remasteredSurface(const std::string& hlsl, const xenos::ShaderInfo& 
     const size_t member = source.find("float4 g_lighting;");
     const size_t close = member == std::string::npos ? member : source.find("\n};", member);
     if (close == std::string::npos || main == std::string::npos) return {};
-    source.insert(main, std::string(kSurface) + kWet);
+    // A shadow also dims what the wet ground mirrors, or it would fade there; least in the puddles.
+    const bool shaded = source.find("g_shadowAmount") != std::string::npos;
+    source.insert(main, std::string("#define WET_SHADE ") + (shaded ? "(1.0 - g_shadowAmount * (1.0 - 0.5 * puddle))" : "1.0") + "\n" +
+                            kSurface + kWet);
     source.insert(close, "\n    float4 g_pictureFade;\n    float4 g_detail;\n    float4 g_blade[4];\n    float4 g_surface;\n    float4 g_wet;\n    float4 g_wetWorld[3];\n    float4 g_wetPicture[3];");
     return source;
 }
@@ -740,11 +785,14 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                         build(detail);
                         if (const std::string smooth = withCoverage(detail); !smooth.empty()) build(smooth);
                     }
-                if (job.mesh)
-                    if (const std::string surface = remasteredSurface(hlsl, translated.info); !surface.empty()) {
+                const auto buildSurface = [&](const std::string& from) {
+                    if (!job.mesh) return;
+                    if (const std::string surface = remasteredSurface(from, translated.info); !surface.empty()) {
                         build(surface);
                         if (const std::string smooth = withCoverage(surface); !smooth.empty()) build(smooth);
                     }
+                };
+                buildSurface(hlsl);
                 if (job.mesh)
                     if (const std::string blade = bloodyBlade(hlsl); !blade.empty()) {
                         build(blade);
@@ -755,6 +803,7 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                 if (const std::string fine = fineShadows(hlsl, translated.info); !fine.empty()) {
                     build(fine);
                     if (const std::string smooth = withCoverage(fine); !smooth.empty()) build(smooth);
+                    buildSurface(fine);
                 }
             }
             {

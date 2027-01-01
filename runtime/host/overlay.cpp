@@ -731,7 +731,11 @@ bool drawGraphics(Settings& st) {
     if (st.characterShadows) {
         static const char* const kQualities[] = {"Original", "High", "Very High"};
         changed |= ImGui::Combo("Shadow quality", &st.shadowQuality, kQualities, 3);
-        ImGui::TextDisabled("Finer outlines (Very High: about 200 MB of video memory). Applied on the next start.");
+        ImGui::TextDisabled("High and Very High (about 200 MB of video memory) meet the feet. Applied on the next start.");
+        ImGui::BeginDisabled(st.shadowQuality == 0);
+        changed |= ImGui::SliderInt("Shadow darkness", &st.shadowDarkness, 30, 90, "%d%%");
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("30%% = the original. Not with the Original quality.");
     }
     changed |= ImGui::Checkbox("Depth of field", &st.depthOfField);
     ImGui::TextDisabled("The original blurs distant scenery slightly; off keeps everything sharp.");
