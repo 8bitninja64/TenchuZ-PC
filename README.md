@@ -226,7 +226,7 @@ RTX 3070 laptop; menus and the hideout run far higher.
   moves with your ninja's animations; it applies when the hideout or a mission loads, and your
   own outfit returns when you switch it off. See [docs/MODDING.md](docs/MODDING.md#play-as-esc--extras).
 - **Extras** (Esc > Extras; on by default, turn them off to play as in the original): more and redder blood with
-  pools that stay as long as the bodies, blood splatter on walls and on the ground, bloody footprints,
+  pools that stay as long as the bodies, blood splatter on walls and on the ground, bloody footprints, blood on the sword,
   knocked-out enemies that stay down until another enemy wakes them, and no time limit for hanging from
   ceilings. The last two are always off in multiplayer.
 - **Cheats** (F1 > Cheats; they stay on until you turn them off, and multiplayer starts with all of them off): infinite health, one-hit kills, invisible

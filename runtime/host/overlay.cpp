@@ -1553,6 +1553,10 @@ bool drawExtras(Settings& st) {
     changed |= ImGui::Checkbox("Bloody footprints", &st.bloodyFootprints);
     wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
                 "Your ninja leaves footprints for some steps after walking through blood. They fade within 20 seconds.");
+    changed |= ImGui::Checkbox("Bloody sword", &st.bloodySword);
+    wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
+                "A killing blow leaves blood on the blade, and the swing that ends the move throws it off. "
+                "Off: the original, where the blade stays clean.");
     changed |= ImGui::SliderInt("Combat camera shake", &st.combatShake, 0, 100, st.combatShake ? "%d%%" : "Off");
     wrappedText(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled),
                 "The camera shakes when a fight lands a hit. Only the picture moves. Off: the original, which has none.");

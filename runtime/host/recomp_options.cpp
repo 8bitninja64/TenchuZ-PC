@@ -481,6 +481,8 @@ std::vector<Category> build() {
                                   &Settings::bloodSplatter));
     extras.items.push_back(toggle("Bloody Footprints", "Walk through blood and leave footprints\nfor a short while.",
                                   &Settings::bloodyFootprints));
+    extras.items.push_back(toggle("Bloody Sword", "A killing blow leaves blood on the blade, and the\nlast swing throws it off. Off: the original.",
+                                  &Settings::bloodySword));
     extras.items.push_back(list<int>("Combat Camera Shake", "The camera shakes when a fight lands a hit.\nOff: the original.",
                                      &Settings::combatShake, range(0, 100, 10), percentOrOff));
     extras.items.push_back(list<int>("Impact Focus", "The picture pulls in when a fight lands a hit.\nOff: the original.",

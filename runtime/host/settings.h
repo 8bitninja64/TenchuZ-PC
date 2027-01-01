@@ -52,6 +52,7 @@ struct Settings {
     bool enhancedBlood = true;    // [extras] enhanced_blood (kernel/blood.cpp)
     bool bloodSplatter = true;    // [extras] blood_splatter (kernel/blood_splatter.cpp)
     bool bloodyFootprints = true;  // [extras] bloody_footprints (kernel/blood_splatter.cpp)
+    bool bloodySword = true;       // [extras] bloody_sword (kernel/blood_sword.cpp)
     int shadowQuality = 0;        // [graphics] shadow_quality: 0 original, 1 high (2048), 2 very high (4096)
     bool characterShadows = true; // the game's shadow maps (characters and objects on the ground)
     bool depthOfField = false;    // the game's depth of field (distant scenery slightly blurred); off: sharpest

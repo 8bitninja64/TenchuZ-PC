@@ -5,6 +5,7 @@
 // (136), one wall's (or the ground's) splats at a time with its direction, lets the title draw it
 // (sub_82389690), and puts the type back as it was. See blood.cpp for the layout of an effect slot.
 #include "kernel/blood.h"
+#include "kernel/blood_parts.h"
 
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
@@ -29,15 +30,6 @@ constexpr uint32_t kForever = 0x40000000;
 constexpr size_t kMaxSplats = 768;
 constexpr float kOffWall = 2.5f, kSeen = 5000.0f, kPi = 3.14159265f;
 
-struct Vec {
-    float x = 0, y = 0, z = 0;
-};
-Vec operator+(Vec a, Vec b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-Vec operator-(Vec a, Vec b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-Vec operator*(Vec a, float s) { return {a.x * s, a.y * s, a.z * s}; }
-float dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-Vec cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-
 float loadFloat(uint32_t address) {
     const uint32_t bits = load32(address);
     float value;
@@ -52,11 +44,15 @@ void storeFloat(uint32_t address, float value) {
 Vec loadVec(uint32_t address) { return {loadFloat(address), loadFloat(address + 4), loadFloat(address + 8)}; }
 uint32_t slotAddress(uint32_t type, uint32_t slot) { return kSlots + type * kTypeSize + slot * kSlotSize; }
 
+}  // namespace
+
 float random(float least, float most) {  // the title's own generator is left alone
     static uint32_t state = 0x2545F491;
     state ^= state << 13, state ^= state >> 17, state ^= state << 5;
     return least + (most - least) * float(state >> 8) / 16777215.0f;
 }
+
+namespace {
 
 struct Splat {
     Vec at, normal;
@@ -67,19 +63,19 @@ struct Splat {
     bool ground = false, turned = false;  // turned: the picture half a turn round
     float foot = 0;      // a footprint: 1 right, -1 left (the renderer draws its shape)
     Vec heading;         // of a footprint: where the toes point
+    bool flung = false;  // from the sword (blood_sword.cpp), not from a wound
 };
 std::vector<Splat> g_splats;
 std::array<bool, kSlotCount> g_live[2];  // the slots of kKill and kHit that were in use in the last frame
 
 // ---- Finding walls and ground ----------------------------------------------------------------------
 
-struct Wall {
-    Vec at, normal;
-    bool fixed = false;  // part of the stage, not a door or another thing that moves
-};
 // Kinds of surface (result + 112) a ray passes through: ones characters walk through and nobody sees, such as
 // a sheet 15 units over the floor of mission 1's kitchen.
 constexpr uint32_t kUnseen = 4;
+
+}  // namespace
+
 bool castRay(Vec from, Vec to, Wall& wall) {
     // Room for the result in the part of the stack callGuest leaves free.
     const uint32_t result = (currentContext().r1.u32 - 0x1E0) & ~15u;
@@ -95,6 +91,9 @@ bool castRay(Vec from, Vec to, Wall& wall) {
     if (dot(wall.normal, to - from) > 0.0f) wall.normal = wall.normal * -1.0f;
     return true;
 }
+
+namespace {
+
 bool isGround(Vec normal) { return normal.y > 0.75f; }
 // The two directions a splat's width and height lie in.
 void axes(Vec normal, Vec& side, Vec& up) {
@@ -244,6 +243,7 @@ void watch(uint32_t type, std::array<bool, kSlotCount>& live, uint32_t who) {
         if (now && !live[s] && !found && load32(slot + 516) < 0x10000) found = true, wound = loadVec(slot + 16);
         live[s] = now;
     }
+    if (found && type == kKill) swordStruck(wound);
     if (!found || !host::settings().bloodSplatter) return;
     const Vec player = loadVec(who + 0xD80);
     const float direction = std::atan2(wound.x - player.x, wound.z - player.z);
@@ -299,13 +299,11 @@ bool inBlood(Vec at) {
             return true;
     return false;
 }
-// A bone's place and the way its -z axis points: virtual function 45 of a character, (result, this, bone).
+// A bone's place and the way its -z axis points.
 Vec bone(uint32_t who, uint32_t index, Vec& heading) {
-    const uint32_t matrix = (currentContext().r1.u32 - 0x1E0) & ~15u;
-    std::memset(memory->host<uint8_t>(matrix), 0, 64);
-    callGuest(load32(load32(who) + 180), {matrix, who, index});
-    heading = loadVec(matrix + 32) * -1.0f, heading.y = 0;
-    return loadVec(matrix + 48);
+    const Bone found = boneOf(who, index);
+    heading = found.z * -1.0f, heading.y = 0;
+    return found.at;
 }
 void leavePrint(Foot& foot, float side) {
     const Vec moved = foot.stood - foot.print;
@@ -416,13 +414,29 @@ void storeDirection(Vec n) {
 
 }  // namespace
 
+// Virtual function 45 of a character: (result, this, bone).
+Bone boneOf(uint32_t who, uint32_t index) {
+    const uint32_t matrix = (currentContext().r1.u32 - 0x1E0) & ~15u;
+    std::memset(memory->host<uint8_t>(matrix), 0, 64);
+    callGuest(load32(load32(who) + 180), {matrix, who, index});
+    return {loadVec(matrix), loadVec(matrix + 16), loadVec(matrix + 32), loadVec(matrix + 48)};
+}
+
+void addDrop(const Wall& wall, float size, float flight) {
+    addSplat(wall, size, size * random(0.8f, 1.3f), flight, 0);
+    g_splats.back().flung = true;
+}
+
 void applySplatter() {
     const uint32_t who = load32(0x82B58A58);
-    if (!who || !host::settings().bloodSplatter) g_splats.clear(), g_groundNext.clear();
+    if (!who) g_splats.clear();
+    if (!who || !host::settings().bloodSplatter) g_groundNext.clear();
+    std::erase_if(g_splats, [](const Splat& s) { return !(s.flung ? host::settings().bloodySword : host::settings().bloodSplatter); });
     const bool prints = who && load32(0x82B58E6C) && host::settings().bloodyFootprints;
     if (!prints) g_prints.clear(), g_feet = {};
     if (!who) {
         for (auto& live : g_live) live.fill(false);
+        applySword(0, 0.0f);
         return;
     }
     const float ms = std::clamp(loadFloat(0x82B57824), 0.0f, 100.0f);
@@ -443,12 +457,14 @@ void applySplatter() {
     }
     watch(kKill, g_live[0], who);
     watch(kHit, g_live[1], who);
+    applySword(load32(0x82B58E6C) ? who : 0, ms);
     if (prints) walk(who, ms);
 }
 
 void addSplatCenters(std::vector<gpu::BloodPlace>& places) {
     for (const Splat& s : g_splats) places.push_back({{s.at.x, s.at.y - ranDown(s) * 0.5f, s.at.z}});
     for (const Splat& s : g_prints) places.push_back({{s.at.x, s.at.y, s.at.z}, {s.heading.x, s.heading.z, s.foot}});
+    for (const FlyingDrop& d : flyingDrops()) places.push_back({{d.at.x, d.at.y, d.at.z}, {}, {d.speed.x, d.speed.y, d.speed.z}, d.size});
 }
 
 // The title leaves a whole particle out once its middle is out of the picture (sub_823E0E40, which tests a
@@ -508,7 +524,7 @@ void drawSplatter() {
     const uint32_t who = load32(0x82B58A58), device = load32(0x833A26B8);
     if (!who || !device) return;
     if (host::settings().enhancedBlood) drawLeftOutPools(device);
-    if (g_splats.empty() && g_prints.empty()) return;
+    if (g_splats.empty() && g_prints.empty() && flyingDrops().empty()) return;
     const uint32_t first = slotAddress(kLayer, 0);
     if (const uint32_t count = load32(first + 116); count == 0 || count > kSlotCount) return;  // not loaded
     const Vec player = loadVec(who + 0xD80);
@@ -516,6 +532,16 @@ void drawSplatter() {
     for (const auto* list : {&g_splats, &g_prints})
         for (const Splat& s : *list)
             if (const Vec way = s.at - player; s.age > 0.0f && dot(way, way) < kSeen * kSeen) left.push_back(&s);
+    // Drops in the air: the renderer turns their squares into streaks (gpu/d3d11/blood_decals.h).
+    std::vector<Splat> drops;
+    for (const FlyingDrop& d : flyingDrops()) {
+        Splat drop;
+        drop.at = d.at, drop.normal = {0, 1, 0}, drop.width = drop.height = 8.0f, drop.alpha = 1.0f, drop.age = 1000.0f;
+        drop.ground = true;
+        drops.push_back(drop);
+    }
+    if (gpu::flyingBlood)
+        for (const Splat& drop : drops) left.push_back(&drop);
     TZ_TRACE("blooddraw", "[blood] %zu of %zu splats drawn", left.size(), g_splats.size() + g_prints.size());
     if (left.empty()) return;
 

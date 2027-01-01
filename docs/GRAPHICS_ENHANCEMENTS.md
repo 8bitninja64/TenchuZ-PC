@@ -204,3 +204,28 @@ Checked:
 
 Limits: the bumps are a guess. Painted patterns become relief too (the ninja's swirls look embroidered), and brown cloth
 near a skin tone gets little. Lanterns' point light and hit flashes do not light the bumps. Swords are not included.
+
+## Bloody sword
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[extras] bloody_sword` | true | A killing blow leaves blood on the player's sword; the swing of the pose after it throws the blood off. At once. false is the original, where the blade stays clean |
+
+The renderer finds the sword among the draws by the place of the hand that holds it and uses a variant of its pixel shader
+(`bloodyBlade` in `shader_cache.cpp`): streaks along the blade, darker where thick, with steel showing between them. A
+worker builds that shader: building it in the frame of the blow made one long frame, and the game then skipped
+its own blood effects. The drops are streaks in the air that follow the way the blade was going and leave small
+splats where they land. They work without `blood_splatter`.
+
+The blood comes off once the ninja stands and the body lies on the ground or is out of reach. Before that the blade is
+also fast, while it is pulled out. Blood left over goes with the next hard swing, when the sword is put away, or after 30 seconds.
+
+Checked:
+
+- Mission 1, one guard: stealth kills from behind, from the front and from both sides, and a grab. At 60 fps all five; at 30
+  and 120 fps some of them. With MSAA off and with smooth cut-out edges.
+- Speed, RTX 3070 at 4K, unlimited, off and on twice: no difference between frames with blood on the blade and before.
+- Linux: builds, and the shaders compile. Not looked at there. Android and Intel graphics: not tested.
+- Not seen: open fights, bosses, other missions, other player characters and weapons.
+
+Limits: one kind of stab on the ground has no blood of the game's own, so only the sword is bloody there.

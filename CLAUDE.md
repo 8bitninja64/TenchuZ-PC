@@ -1277,3 +1277,11 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
   The draw's vertex constants are bound to the pixel shader as b2. Lit skinned vertex shaders (`litCharacter`) all use: c0-c3 view-projection
   (clip = x*c0 + y*c1 + z*c2 + c3), c9 ambient, c10/c11 main light direction/color, c12/c13 point light, c14/c15 back light, c16 material.
 - Scaling the texture alone shows nothing on black cloth; the small sheen (kSheen) does.
+
+## Bloody sword (2027-01-01)
+- `[extras] bloody_sword`, ON by default (the user asked for it). kernel/blood_sword.cpp (when, drops), gpu/blade_blood.h (hand matrices to the renderer,
+  which finds the sword by vertex constants c8-c11 = the hand bone's matrix: 10 right, 17 left), shader_cache `bloodyBlade`, blood_decals `drawDrops`.
+  Shared helpers: kernel/blood_parts.h. The blade lies along the bone's -z. TENCHU_TRACE=sword logs speed, body state and blood.
+- Never stall a frame during a kill: the title runs its animation's events by exact frame, and a long frame skips them (a whole kill lost its blood
+  while a shader was built in the draw). Build variants on the shader workers.
+- Some kills ask for no blood effect at all: the scene composite's pixel constant c0 (kill blur) jumping to 1 marks the blow there.

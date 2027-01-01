@@ -870,13 +870,13 @@ choices = [
 [[options.categories.rows]]
 id = "blood"
 label = "Blood"
-help = "Everything: more and redder blood, pools that stay as long as the bodies, splatter on walls and the ground, and bloody footprints. The game's own menu (Esc > Extras) has a switch for each."
+help = "Everything: more and redder blood, pools that stay as long as the bodies, splatter on walls and the ground, bloody footprints, and blood on the sword after a kill. The game's own menu (Esc > Extras) has a switch for each."
 default = "all"
 choices = [
-  { id = "all", label = "Everything", set = { "extras/enhanced_blood" = "true", "extras/blood_splatter" = "true", "extras/bloody_footprints" = "true" } },
-  { id = "no_footprints", label = "Without footprints", set = { "extras/enhanced_blood" = "true", "extras/blood_splatter" = "true", "extras/bloody_footprints" = "false" } },
-  { id = "pools", label = "Without splatter", set = { "extras/enhanced_blood" = "true", "extras/blood_splatter" = "false", "extras/bloody_footprints" = "false" } },
-  { id = "original", label = "Original", set = { "extras/enhanced_blood" = "false", "extras/blood_splatter" = "false", "extras/bloody_footprints" = "false" } },
+  { id = "all", label = "Everything", set = { "extras/enhanced_blood" = "true", "extras/blood_splatter" = "true", "extras/bloody_footprints" = "true", "extras/bloody_sword" = "true" } },
+  { id = "no_footprints", label = "Without footprints", set = { "extras/enhanced_blood" = "true", "extras/blood_splatter" = "true", "extras/bloody_footprints" = "false", "extras/bloody_sword" = "true" } },
+  { id = "pools", label = "Without splatter", set = { "extras/enhanced_blood" = "true", "extras/blood_splatter" = "false", "extras/bloody_footprints" = "false", "extras/bloody_sword" = "false" } },
+  { id = "original", label = "Original", set = { "extras/enhanced_blood" = "false", "extras/blood_splatter" = "false", "extras/bloody_footprints" = "false", "extras/bloody_sword" = "false" } },
 ]
 
 [[options.categories.rows]]

@@ -315,6 +315,59 @@ std::string characterDetail(const std::string& hlsl, const xenos::ShaderInfo& in
     return {};
 }
 
+namespace {
+constexpr const char* kBloodyBlade = R"(
+float BladeHash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float BladeNoise(float2 p) {
+    float2 cell = floor(p), f = p - cell;
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(BladeHash(cell), BladeHash(cell + float2(1, 0)), f.x),
+                lerp(BladeHash(cell + float2(0, 1)), BladeHash(cell + 1.0), f.x), f.y);
+}
+// How bloody this pixel of the sword is. The blade lies along -z, from the guard at 10.5 to its tip.
+float BladeBlood(float4 pixel) {
+    float4 at = float4((pixel.x * g_blade[3].z - 1.0) * pixel.w, (1.0 - pixel.y * g_blade[3].w) * pixel.w, pixel.w, 1.0);
+    float3 place = float3(dot(g_blade[0], at), dot(g_blade[1], at), dot(g_blade[2], at));
+    float along = -place.z - 11.0, run = saturate(along / (g_blade[3].y - 11.0));
+    // Long streaks, patches at the edges, and most of it near the tip. The last of it is there too.
+    float streaks = 0.55 * BladeNoise(float2(along * 0.11, place.x * 1.3 + 7.0)) +
+                    0.45 * BladeNoise(float2(along * 0.45, place.x * 2.1 + place.y * 2.0 + 31.0));
+    float amount = g_blade[3].x, blood = streaks + 0.34 * run + 0.95 * amount - 1.40;
+    return along > 0.0 ? smoothstep(0.0, 0.30, blood) * saturate(amount * 6.0) : 0.0;
+}
+
+)";
+}  // namespace
+
+std::string bloodyBlade(const std::string& hlsl) {
+    // The color picture and the one of its shine, both read once at the first interpolator.
+    static const std::regex read(R"(float2 uv = r\[0\]\.xy;\s+uv \*= [^;]+;\s+float4 texel = t([01])\.Sample\(s[01], uv\);\s+texel = ApplySwizzle\([^;]+\);\n)");
+    std::string source;
+    auto from = hlsl.begin();
+    bool color = false;
+    for (std::sregex_iterator i(hlsl.begin(), hlsl.end(), read), end; i != end; ++i) {
+        const std::smatch& m = *i;
+        source.append(from, m[0].second);
+        from = m[0].second;
+        // Wet: red where it is thin, darker where it is thick, and it still shines.
+        if (m[1].str() == "0") {
+            if (color) return {};
+            color = true;
+            source += "{ float wet = BladeBlood(input.position); texel.rgb = lerp(texel.rgb, lerp(float3(0.34, 0.016, 0.012), float3(0.15, 0.004, 0.004), wet), saturate(wet * 2.2) * 0.94); }\n";
+        } else {
+            source += "texel.rgb *= 1.0 - 0.6 * BladeBlood(input.position);\n";
+        }
+    }
+    if (!color) return {};
+    source.append(from, hlsl.end());
+    const size_t main = source.find("PixelOutput main("), member = source.find("float4 g_lighting;");
+    const size_t close = member == std::string::npos ? member : source.find("\n};", member);
+    if (close == std::string::npos || main == std::string::npos) return {};
+    source.insert(main, kBloodyBlade);
+    source.insert(close, "\n    float4 g_pictureFade;\n    float4 g_detail;\n    float4 g_blade[4];");
+    return source;
+}
+
 const std::filesystem::path& directory() {
     static const std::filesystem::path path = [] {
         // Under cache/, which RecompLauncher's save backups leave out (the game's cache: device
@@ -386,6 +439,7 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
         xenos::ShaderType type;
         std::vector<uint32_t> words;
         bool character;  // from the characters' effect: characterDetail too
+        bool mesh;       // from the rigid meshes' effect: bloodyBlade too
     };
     std::vector<Job> jobs;
     std::set<uint64_t> known;
@@ -403,7 +457,7 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
             return result;
         }
         const auto add = [&](xenos::ShaderType type, std::vector<uint32_t> words) {
-            if (known.insert(microcodeHash(words)).second) jobs.push_back({type, std::move(words), std::string(name) == "K2XSkinMesh"});
+            if (known.insert(microcodeHash(words)).second) jobs.push_back({type, std::move(words), std::string(name) == "K2XSkinMesh", std::string(name) == "K2XMesh"});
         };
         for (const EffectShader& shader : shaders) {
             if (shader.type == xenos::ShaderType::Pixel) add(shader.type, shader.words);
@@ -454,6 +508,11 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                     if (const std::string detail = characterDetail(hlsl, translated.info); !detail.empty()) {
                         build(detail);
                         if (const std::string smooth = withCoverage(detail); !smooth.empty()) build(smooth);
+                    }
+                if (job.mesh)
+                    if (const std::string blade = bloodyBlade(hlsl); !blade.empty()) {
+                        build(blade);
+                        if (const std::string smooth = withCoverage(blade); !smooth.empty()) build(smooth);
                     }
                 if (microcodeHash(job.words) == kPictureShader)
                     if (const std::string blended = blendPictures(hlsl); !blended.empty()) build(blended);

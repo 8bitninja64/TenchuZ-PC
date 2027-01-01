@@ -235,6 +235,9 @@ blood_splatter = true
 ; Your ninja leaves bloody footprints for some steps after walking through blood. They fade within
 ; 20 seconds. false: the original's (none).
 bloody_footprints = true
+; A killing blow leaves blood on your ninja's sword, and the swing that ends the move throws it off
+; as drops. false: the original (the blade stays clean).
+bloody_sword = true
 ; Camera shake when a fight lands a hit, in percent (0 = off, the original: it has none).
 ; Only the picture moves: aiming, timing and guards are not affected.
 combat_shake = 0
@@ -502,6 +505,7 @@ void apply(Settings& settings, const std::string& section, const std::string& ke
             else if (key == "impact_focus") settings.impactFocus = std::clamp(std::stoi(value), 0, 100);
             else if (key == "combat_shake") settings.combatShake = std::clamp(std::stoi(value), 0, 100);
             else if (key == "bloody_footprints") settings.bloodyFootprints = parseBool(value);
+            else if (key == "bloody_sword") settings.bloodySword = parseBool(value);
         } else if (section == "cheats") {
             settings.cheats[key] = parseBool(value);
         } else if (section == "keyboard") {
@@ -671,7 +675,7 @@ void setOriginalLookAndRules(Settings& s) {
     applyPreset(s, kColorPresets[0]);
     s.lightSources = 100;
     s.characterDetail = s.shadowQuality = s.combatShake = s.impactFocus = 0;
-    s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = false;
+    s.enhancedBlood = s.bloodSplatter = s.bloodyFootprints = s.bloodySword = false;
     s.enemiesStayKnockedOut = s.ceilingNoTimeLimit = false;
     s.playAs.clear();
 }
@@ -805,6 +809,7 @@ void saveSettings() {
         {"extras", "enhanced_blood", text(s.enhancedBlood)},
         {"extras", "blood_splatter", text(s.bloodSplatter)},
         {"extras", "bloody_footprints", text(s.bloodyFootprints)},
+        {"extras", "bloody_sword", text(s.bloodySword)},
         {"extras", "combat_shake", std::to_string(s.combatShake)},
         {"extras", "impact_focus", std::to_string(s.impactFocus)},
         {"extras", "play_as", s.playAs},

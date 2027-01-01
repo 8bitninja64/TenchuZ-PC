@@ -20,11 +20,12 @@ public:
         float color[4];
         float uv[4][2];
         float foot[3];  // as in Place
+        float center[3], speed[3], drop;
     };
     using Place = BloodPlace;
     // Any thread: this frame's pools, splats and footprints (replaces the last list).
     static void publish(std::vector<Place> places);
-    static bool published(Quad& quad);  // fills in quad.foot
+    static bool published(Quad& quad);  // fills in foot to drop
 
     void initialize(ID3D11Device* device, ID3D11DeviceContext* context);
     // The caller has bound the color targets (no depth), the viewport, the scissor and the blend state,
@@ -34,8 +35,16 @@ public:
     bool draw(const std::vector<Quad>& quads, const float (&toClip)[4][4], float width, float height,
               ID3D11ShaderResourceView* depth, bool multisampled, ID3D11ShaderResourceView* picture,
               const float (&pictureScale)[2], uint32_t swizzle);
+    // The squares with a drop, as streaks along their speed; the same terms.
+    void drawDrops(const std::vector<Quad>& quads, const float (&toClip)[4][4], float width, float height,
+                   ID3D11ShaderResourceView* depth, bool multisampled);
 
 private:
+    ID3D11VertexShader* dropVertex_ = nullptr;
+    ID3D11PixelShader* dropPixel_[2]{};
+    ID3D11Buffer* dropConstants_ = nullptr;
+    ID3D11BlendState* dropBlend_ = nullptr;
+    ID3D11RasterizerState* dropRaster_ = nullptr;
     ID3D11DeviceContext* context_ = nullptr;
     ID3D11VertexShader* vertex_ = nullptr;
     ID3D11PixelShader* pixel_[2]{};  // single-sample depth, multisampled depth

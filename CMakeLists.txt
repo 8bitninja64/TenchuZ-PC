@@ -134,6 +134,7 @@ add_library(TenchuRuntime OBJECT
     runtime/kernel/native_overrides.cpp
     runtime/kernel/blood.cpp
     runtime/kernel/blood_splatter.cpp
+    runtime/kernel/blood_sword.cpp
     runtime/kernel/cheats.cpp
     runtime/kernel/native_options.cpp
     runtime/kernel/mmio_fault.cpp

@@ -5,6 +5,7 @@
 #include "host/stage_ground.h"
 #include "gpu/d3d11/texture_cache.h"
 #include "gpu/d3d11/blood_decals.h"
+#include "gpu/blade_blood.h"
 #include "gpu/d3d11/post_effects.h"
 #include "gpu/d3d11/lava_floor_log.h"
 #include "gpu/d3d11/perf_log.h"
@@ -72,6 +73,7 @@ struct SharedConstants {
     float lighting[4];  // [color] light_sources (light maps, fetch constant 7): [0] gain - 1, [1] threshold
     float pictureFade[4];  // shader_cache blendPictures: the way to the next picture, how much of it
     float detail[4];       // shader_cache characterDetail: strength, 2 / the target's host size
+    float blade[4][4];     // shader_cache bloodyBlade
 };
 
 // Layout of cbuffer ClipConstants in the translated vertex shaders (user clip planes).
@@ -557,6 +559,8 @@ struct XenosBackend::Impl {
         ID3D11PixelShader* pixelDetail = nullptr;      // relief on characters; below: with the smoothed alpha test
         ID3D11PixelShader* pixelDetailCoverage = nullptr;
         std::string detailSource, detailCoverageSource;
+        std::atomic<ID3D11PixelShader*> pixelBlade[2]{};  // blood on the sword; [1]: with the smoothed alpha test
+        std::string bladeSource[2];
         bool litCharacter = false;                     // a vertex shader with the lights the relief uses
         bool picksPicture = false;                     // a vertex shader that chooses the picture
         ID3D11GeometryShader* streamOut = nullptr;  // TENCHU_PROBE_VS: captures SV_Position + t0
@@ -576,6 +580,8 @@ struct XenosBackend::Impl {
         xenos::ShaderType type{};
         std::vector<uint32_t> words;
         CompiledShader* entry = nullptr;
+        std::string blade;  // set: only this variant, for entry->pixelBlade
+        bool smoothedTest = false;
     };
     std::mutex shaderJobMutex;
     std::condition_variable shaderJobReady;
@@ -599,6 +605,10 @@ struct XenosBackend::Impl {
                 shaderJobReady.wait(lock, [&] { return !shaderJobs.empty(); });
                 job = std::move(shaderJobs.front());
                 shaderJobs.pop_front();
+            }
+            if (!job.blade.empty()) {
+                job.entry->pixelBlade[job.smoothedTest] = buildVariant(job.blade, job.hash);
+                continue;
             }
             build(job.hash, job.type, job.words, *job.entry);
             job.entry->done.store(true, std::memory_order_release);
@@ -734,6 +744,8 @@ struct XenosBackend::Impl {
             entry.coverageSource = shader_cache::withCoverage(translated.hlsl);
             entry.detailSource = shader_cache::characterDetail(translated.hlsl, translated.info);
             if (!entry.detailSource.empty()) entry.detailCoverageSource = shader_cache::withCoverage(entry.detailSource);
+            entry.bladeSource[0] = shader_cache::bloodyBlade(translated.hlsl);
+            if (!entry.bladeSource[0].empty()) entry.bladeSource[1] = shader_cache::withCoverage(entry.bladeSource[0]);
             if (host::settings().smoothCutouts) coverageShader(entry, hash);
         }
     }
@@ -771,6 +783,77 @@ struct XenosBackend::Impl {
         }
         return shader;
     }
+
+    // Blood on the player's sword ([extras] bloody_sword). Built by a worker, null until then: it is first
+    // needed as a kill strikes, and after a long frame the title skips what its animation does at that
+    // moment (the kill then had no blood at all).
+    ID3D11PixelShader* bladeShader(CompiledShader& entry, uint64_t hash, bool smoothedTest) {
+        std::string& source = entry.bladeSource[smoothedTest];
+        if (!source.empty()) {
+            if (shaderWorkers.empty()) {
+                entry.pixelBlade[smoothedTest] = buildVariant(source, hash);
+            } else {
+                ShaderJob job;
+                job.hash = hash, job.entry = &entry, job.blade = std::move(source), job.smoothedTest = smoothedTest;
+                {
+                    std::lock_guard lock(shaderJobMutex);
+                    shaderJobs.push_front(std::move(job));
+                }
+                shaderJobReady.notify_one();
+            }
+            source = {};
+        }
+        return entry.pixelBlade[smoothedTest];
+    }
+    // Is this draw the sword in the player's hand, with blood on it? Fills in what the shader needs.
+    bool stainBlade(const CompiledShader& vs, SharedConstants& shared, uint32_t width, uint32_t height) {
+        const float* c = reinterpret_cast<const float*>(registers) + reg::SHADER_CONSTANT_000_X;
+        BladeStain stain;
+        if (vs.info.vertexFetchConstants.empty() || !BladeBlood::find(c + 8 * 4, stain)) return false;
+        // How long it is: the farthest vertex along -z (position first in each vertex of eight words).
+        const uint32_t base = reg::SHADER_CONSTANT_FETCH_00_0 + vs.info.vertexFetchConstants[0] * 2;
+        const uint32_t address = reg(base) & ~3u, endian = reg(base + 1) & 3, size = ((reg(base + 1) >> 2) & 0xFFFFFF) * 4;
+        if (address != bladeAddress[stain.hand]) {
+            float tip = 0.0f;
+            const uint8_t* data = memory->host(Memory::fromPhysical(address));
+            for (uint32_t at = 0; at + 32 <= (std::min)(size, 64u * 1024u); at += 32) {
+                uint32_t raw;
+                std::memcpy(&raw, data + at + 8, 4);
+                tip = (std::max)(tip, -asFloat(gpuSwap(raw, endian)));
+            }
+            bladeAddress[stain.hand] = address, bladeLength[stain.hand] = tip;
+        }
+        const float length = bladeLength[stain.hand];
+        if (!(length > 25.0f && length < 250.0f)) return false;  // something else in the hand
+        BladeBlood::length[stain.hand] = length, BladeBlood::seen[stain.hand] = true;
+        // clip = x * c0 + y * c1 + z * c2 + c3, then the viewport: solved for x, y, z from its x, y and w.
+        double m[3][3], from[3];
+        for (int k = 0; k < 4; ++k) {
+            const double w = c[k * 4 + 3];
+            const double row[3] = {c[k * 4] * double(shared.positionScale[0]) + shared.positionOffset[0] * w,
+                                   c[k * 4 + 1] * double(shared.positionScale[1]) + shared.positionOffset[1] * w, w};
+            for (int i = 0; i < 3; ++i) (k < 3 ? m[i][k] : from[i]) = row[i];
+        }
+        const auto minor = [&](int r, int k) {
+            const int a = (r + 1) % 3, b = (r + 2) % 3, d = (k + 1) % 3, e = (k + 2) % 3;
+            return m[a][d] * m[b][e] - m[a][e] * m[b][d];
+        };
+        const double whole = m[0][0] * minor(0, 0) + m[0][1] * minor(0, 1) + m[0][2] * minor(0, 2);
+        if (std::fabs(whole) < 1e-9) return false;
+        for (int k = 0; k < 3; ++k) {
+            double rest = 0.0;
+            for (int i = 0; i < 3; ++i) {
+                const double value = minor(i, k) / whole;
+                shared.blade[k][i] = float(value), rest -= value * from[i];
+            }
+            shared.blade[k][3] = float(rest);
+        }
+        shared.blade[3][0] = stain.amount, shared.blade[3][1] = length;
+        shared.blade[3][2] = 2.0f / float(scaledX(width)), shared.blade[3][3] = 2.0f / float(scaledY(height));
+        return true;
+    }
+    uint32_t bladeAddress[2]{};
+    float bladeLength[2]{};
 
     // The shader that blends two pictures of an animated texture ([graphics] smooth_caustics), the same way.
     ID3D11PixelShader* blendShader(CompiledShader& entry, uint64_t hash) {
@@ -1562,7 +1645,7 @@ struct XenosBackend::Impl {
         const uint32_t base = reg::SHADER_CONSTANT_FETCH_00_0 + bindings[0] * 2;
         const uint32_t address = (reg(base) & ~3u) + reg(reg::VGT_INDX_OFFSET) * 32, endian = reg(base + 1) & 3;
         const uint8_t* data = memory->host(Memory::fromPhysical(address));
-        std::vector<BloodDecals::Quad> quads;
+        std::vector<BloodDecals::Quad> quads, drops;
         bool blood = false;
         for (uint32_t q = 0; q < count / 4; ++q) {
             BloodDecals::Quad quad{};
@@ -1576,7 +1659,7 @@ struct XenosBackend::Impl {
             for (int i = 0; i < 4; ++i) quad.color[i] = float((color >> (i == 3 ? 24 : 16 - i * 8)) & 0xFF) / 255.0f;
             if (quad.corner[0][0] == quad.corner[2][0] && quad.corner[0][2] == quad.corner[2][2]) continue;  // unused
             blood |= BloodDecals::published(quad);
-            quads.push_back(quad);
+            (quad.drop > 0.0f ? drops : quads).push_back(quad);
         }
         if (!blood) return false;
         float toClip[4][4];
@@ -1590,6 +1673,7 @@ struct XenosBackend::Impl {
         context->OMSetRenderTargets(4, colorViews, nullptr);  // its depth is read
         const bool drawn = bloodDecals.draw(quads, toClip, viewport.Width, viewport.Height, depthTarget->depthView,
                                             depthTarget->samples > 1, picture, shared.textureScale[0], shared.textureSwizzle[0]);
+        bloodDecals.drawDrops(drops, toClip, viewport.Width, viewport.Height, depthTarget->depthView, depthTarget->samples > 1);
         forgetBoundState();
         if (traceFrame()) logf("[draw]   blood: %zu squares %s", quads.size(), drawn ? "projected" : "NOT drawn");
         return true;
@@ -1874,6 +1958,8 @@ struct XenosBackend::Impl {
             shared.detail[1] = 2.0f / float(scaledX(firstTarget->width));
             shared.detail[2] = 2.0f / float(scaledY(firstTarget->height));
         }
+        ID3D11PixelShader* bloody = BladeBlood::any() && ps && colorMask && stainBlade(*vs, shared, firstTarget->width, firstTarget->height)
+                                        ? bladeShader(*ps, psHash, smoothedTest) : nullptr;
         shared.alphaTest[3] = float(shadowScale);  // fineShadows; the composite has its own use for it below
         for (int i = 0; i < 16; ++i) {
             shared.textureSize[i][0] = shared.textureSize[i][1] = shared.textureSize[i][2] = 1.0f;
@@ -2082,6 +2168,7 @@ struct XenosBackend::Impl {
             ID3D11PixelShader* pixel = flat ? flatShader : ps->pixel;
             if (!flat && adjustedComposite) pixel = ps->pixelAdjustable;
             else if (!flat && detailed) pixel = detailed;
+            else if (!flat && bloody) pixel = bloody;
             else if (!flat && smoothedTest) pixel = ps->pixelCoverage;
             else if (!flat && blendedPictures) pixel = ps->pixelBlend;
             if (!bound.valid || pixel != bound.pixel) {
@@ -2212,7 +2299,10 @@ struct XenosBackend::Impl {
             release(target);
         }
         context->Draw(UINT(vertexCount), 0);
-        if (psHash == kSceneCompositeShader) sceneComposited = true;
+        if (psHash == kSceneCompositeShader) {
+            sceneComposited = true;
+            BladeBlood::flash = asFloat(reg(reg::SHADER_CONSTANT_000_X + 1024));  // c0: the blur of a killing blow
+        }
         if (lavaLog.capturing()) noteLavaDraw(primitive, count, vsHash, psHash, ps, firstTarget, pixelViews, pixelViewCount);
         // The scene before the HUD: for HDR, color grading, and while the menu is open (the Color
         // page grades the paused frame live).

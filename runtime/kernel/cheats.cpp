@@ -3,6 +3,7 @@
 // (vtable 0x82023BC0); the game-data manager MGR = *0x82B57814 holds the profile
 // (MGR+0xA0: money, skills, costumes, mission stats) and the inventory (MGR+0x470).
 #include "kernel/cheats.h"
+#include "kernel/blood_parts.h"
 
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
@@ -291,6 +292,7 @@ TZ_OVERRIDE(822D8C20) {
         if (p && target == p) noteCombatHit(0.75f + float((std::min)(damage, 50.0)) * 0.005f);
         else if (p && ctx.r5.u32 == p && !playerType(target) && damage < 1000.0) noteCombatHit(0.7f);
     }
+    if (target && damage >= 1000.0 && ctx.r5.u32 && ctx.r5.u32 == load32(0x82B58A58)) blood::swordKilled();
     __imp__sub_822D8C20(ctx, base);
 }
 

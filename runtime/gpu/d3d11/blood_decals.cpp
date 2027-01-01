@@ -137,8 +137,61 @@ float4 ps(Varying input) : SV_Target {
 }
 )";
 
+// Drops in the air: a thin square from where a drop was a moment ago to where it is, facing the camera.
+struct Drop {
+    float head[4], tail[4];  // from the batch's own origin; head.w: half the width
+};
+struct DropConstants {
+    float toClip[4][4];  // rows
+    float target[4];     // width, height
+    Drop drops[kMaxQuads];
+};
+constexpr float kShutter = 0.009f;  // seconds a streak is long
+
+const char* kDropShader = R"(
+struct Drop { float4 head, tail; };
+cbuffer Drops : register(b0) { float4 toClip[4]; float4 target; Drop drops[64]; };
+#ifdef MULTISAMPLED
+Texture2DMS<float> depths : register(t0);
+float Depth(int2 at) { return depths.Load(at, 0); }
+#else
+Texture2D<float> depths : register(t0);
+float Depth(int2 at) { return depths.Load(int3(at, 0)); }
+#endif
+struct Varying { float4 position : SV_Position; noperspective float3 place : PLACE; };
+float4 Clip(float3 p) { float4 at = float4(p, 1.0); return float4(dot(toClip[0], at), dot(toClip[1], at), dot(toClip[2], at), dot(toClip[3], at)); }
+Varying vs(uint id : SV_VertexID) {
+    static const float2 kSquare[6] = {float2(0, -1), float2(1, -1), float2(1, 1), float2(0, -1), float2(1, 1), float2(0, 1)};
+    Drop d = drops[id / 6];
+    float2 corner = kSquare[id % 6];
+    float4 head = Clip(d.head.xyz), tail = Clip(d.tail.xyz);
+    Varying output;
+    if (head.w < 1.0 || tail.w < 1.0) { output.position = float4(0, 0, 0, 0); output.place = 0; return output; }
+    float2 from = tail.xy / tail.w * target.xy * 0.5, to = head.xy / head.w * target.xy * 0.5, along = to - from;
+    float reach = length(along);
+    along = reach > 0.01 ? along / reach : float2(0, 1);
+    // Half the width in pixels: how far a unit beside the drop is on the screen. Never thinner than a line.
+    float unit = length(float3(toClip[1].xyz)) * target.y * 0.5 / head.w;
+    float wide = max(d.head.w * unit, 0.9), shown = min(d.head.w * unit / 0.9, 1.0);
+    float2 at = lerp(from - along * wide, to + along * wide, corner.x) + float2(-along.y, along.x) * corner.y * wide;
+    float4 end = lerp(tail, head, corner.x);
+    output.position = float4(at / (target.xy * 0.5) * end.w, end.z, end.w);
+    output.place = float3(corner, 0.35 + 0.65 * shown);
+    return output;
+}
+float4 ps(Varying input) : SV_Target {
+    if (input.position.z < Depth(int2(input.position.xy))) discard;  // reversed: nearer is greater
+    // Thick at the head, thin behind.
+    float side = abs(input.place.y), thick = lerp(0.15, 1.0, saturate(input.place.x));
+    float shape = saturate((thick - side) * 2.0) * saturate(input.place.x * 2.5) * saturate((1.0 - input.place.x) * 8.0);
+    return float4(0.27, 0.010, 0.010, shape * input.place.z * 0.95);
+}
+)";
+
 std::mutex g_mutex;
-std::vector<BloodDecals::Place> g_places;
+// This frame's list and the ones before: drawing is some frames behind, and drops move.
+std::vector<BloodDecals::Place> g_places[4];
+size_t g_newest = 0;
 
 void subtract(const float (&a)[3], const float (&b)[3], float* out) {
     for (int i = 0; i < 3; ++i) out[i] = a[i] - b[i];
@@ -174,27 +227,34 @@ bool invert(const double (&m)[4][4], float (&out)[4][4]) {
 
 void BloodDecals::publish(std::vector<Place> places) {
     std::lock_guard lock(g_mutex);
-    g_places.swap(places);
+    g_places[g_newest = (g_newest + 1) % std::size(g_places)].swap(places);
 }
 
 bool BloodDecals::published(Quad& quad) {
-    float center[3];
+    float(&center)[3] = quad.center;
     for (int i = 0; i < 3; ++i) center[i] = (quad.corner[0][i] + quad.corner[2][i]) * 0.5f;
+    const Place* best = nullptr;
+    float nearest = 1.0f;
     std::lock_guard lock(g_mutex);
-    const auto place = std::find_if(g_places.begin(), g_places.end(), [&](const Place& p) {
-        return std::fabs(p.center[0] - center[0]) < 1.0f && std::fabs(p.center[1] - center[1]) < 1.0f &&
-               std::fabs(p.center[2] - center[2]) < 1.0f;
-    });
-    if (place == g_places.end()) return false;
-    std::memcpy(quad.foot, place->foot, sizeof(quad.foot));
+    for (size_t back = 0; back < std::size(g_places); ++back)
+        for (const Place& p : g_places[(g_newest + std::size(g_places) - back) % std::size(g_places)]) {
+            const float off = (std::max)({std::fabs(p.center[0] - center[0]), std::fabs(p.center[1] - center[1]),
+                                          std::fabs(p.center[2] - center[2])});
+            if (off < nearest) nearest = off, best = &p;
+        }
+    if (!best) return false;
+    std::memcpy(quad.foot, best->foot, sizeof(quad.foot));
+    std::memcpy(quad.speed, best->speed, sizeof(quad.speed));
+    quad.drop = best->drop;
     return true;
 }
 
 void BloodDecals::initialize(ID3D11Device* device, ID3D11DeviceContext* context) {
     context_ = context;
+    const char* source = kShader;
     auto compile = [&](const char* entry, const char* profile, const D3D_SHADER_MACRO* macros) -> ID3DBlob* {
         ID3DBlob *code = nullptr, *errors = nullptr;
-        if (FAILED(D3DCompile(kShader, std::strlen(kShader), "blood", macros, nullptr, entry, profile, 0, 0, &code, &errors)))
+        if (FAILED(D3DCompile(source, std::strlen(source), "blood", macros, nullptr, entry, profile, 0, 0, &code, &errors)))
             logf("[d3d11] blood shader %s: %s", entry, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "?");
         if (errors) errors->Release();
         return code;
@@ -229,6 +289,73 @@ void BloodDecals::initialize(ID3D11Device* device, ID3D11DeviceContext* context)
         raster.MultisampleEnable = TRUE;
         device->CreateRasterizerState(&raster, &raster_[i]);
     }
+
+    source = kDropShader;
+    if (ID3DBlob* code = compile("vs", "vs_5_0", nullptr)) {
+        device->CreateVertexShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &dropVertex_);
+        code->Release();
+    }
+    for (int i = 0; i < 2; ++i)
+        if (ID3DBlob* code = compile("ps", "ps_5_0", i ? multisampled : nullptr)) {
+            device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &dropPixel_[i]);
+            code->Release();
+        }
+    buffer.ByteWidth = (sizeof(DropConstants) + 15) & ~15u;
+    device->CreateBuffer(&buffer, nullptr, &dropConstants_);
+    D3D11_BLEND_DESC blend{};
+    blend.RenderTarget[0].BlendEnable = TRUE;
+    blend.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+    blend.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    blend.RenderTarget[0].BlendOp = blend.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    blend.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ZERO;
+    blend.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+    blend.RenderTarget[0].RenderTargetWriteMask = 7;  // the picture's alpha is the title's
+    device->CreateBlendState(&blend, &dropBlend_);
+    D3D11_RASTERIZER_DESC raster{};
+    raster.FillMode = D3D11_FILL_SOLID;
+    raster.CullMode = D3D11_CULL_NONE;
+    raster.ScissorEnable = raster.MultisampleEnable = TRUE;
+    device->CreateRasterizerState(&raster, &dropRaster_);
+    flyingBlood = dropVertex_ && dropPixel_[0] && dropPixel_[1] && dropConstants_ && dropBlend_ && dropRaster_ &&
+                  ready(false) && ready(true);
+}
+
+void BloodDecals::drawDrops(const std::vector<Quad>& quads, const float (&toClip)[4][4], float width, float height,
+                            ID3D11ShaderResourceView* depth, bool multisampled) {
+    if (quads.empty() || !depth || !flyingBlood) return;
+    DropConstants c;
+    const float(&base)[3] = quads[0].center;
+    for (int r = 0; r < 4; ++r) {
+        double at = toClip[r][3];
+        for (int k = 0; k < 3; ++k) at += double(toClip[r][k]) * base[k], c.toClip[r][k] = toClip[r][k];
+        c.toClip[r][3] = float(at);
+    }
+    c.target[0] = width, c.target[1] = height, c.target[2] = c.target[3] = 0.0f;
+    uint32_t used = 0;
+    for (const Quad& q : quads) {
+        if (used == kMaxQuads) break;
+        Drop& d = c.drops[used++];
+        subtract(q.center, base, d.head);
+        for (int i = 0; i < 3; ++i) d.tail[i] = d.head[i] - q.speed[i] * kShutter;
+        d.head[3] = q.drop, d.tail[3] = 0.0f;
+    }
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(context_->Map(dropConstants_, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
+    std::memcpy(mapped.pData, &c, offsetof(DropConstants, drops) + used * sizeof(Drop));
+    context_->Unmap(dropConstants_, 0);
+    context_->RSSetState(dropRaster_);
+    context_->OMSetBlendState(dropBlend_, nullptr, 0xFFFFFFFF);
+    context_->OMSetDepthStencilState(nullptr, 0);
+    context_->IASetInputLayout(nullptr);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context_->VSSetShader(dropVertex_, nullptr, 0);
+    context_->GSSetShader(nullptr, nullptr, 0);
+    context_->PSSetShader(dropPixel_[multisampled], nullptr, 0);
+    context_->VSSetConstantBuffers(0, 1, &dropConstants_);
+    context_->PSSetShaderResources(0, 1, &depth);
+    context_->Draw(used * 6, 0);
+    ID3D11ShaderResourceView* none = nullptr;
+    context_->PSSetShaderResources(0, 1, &none);
 }
 
 bool BloodDecals::ready(bool multisampled) const {

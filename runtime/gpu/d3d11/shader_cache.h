@@ -39,6 +39,10 @@ std::string blendPictures(const std::string& hlsl);
 // bound as b2; g_detail: strength, 2 / target size). litCharacter: a vertex shader with those lights.
 bool litCharacter(const std::string& vertexHlsl);
 std::string characterDetail(const std::string& hlsl, const xenos::ShaderInfo& info);
+// Blood on a blade ([extras] bloody_sword): a pixel shader of a rigid mesh whose color picture is the first
+// texture. g_blade[0..2]: rows from (ndc x * w, ndc y * w, w, 1) to the blade's own space; [3]: amount, the
+// blade's length, 2 / target size. Empty when the shader is another kind.
+std::string bloodyBlade(const std::string& hlsl);
 constexpr uint64_t kPictureShader = 0x24B4609EA06718B1ull;  // the one the stages use (K2XMesh.FXO)
 
 const std::filesystem::path& directory();
