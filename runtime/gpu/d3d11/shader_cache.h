@@ -39,6 +39,10 @@ std::string blendPictures(const std::string& hlsl);
 // bound as b2; g_detail: strength, 2 / target size). litCharacter: a vertex shader with those lights.
 bool litCharacter(const std::string& vertexHlsl);
 std::string characterDetail(const std::string& hlsl, const xenos::ShaderInfo& info);
+// Remastered surfaces ([graphics] remastered_surfaces): the lit world shaders with fine wood, plaster and
+// stone (surface_maps.h: detail maps in t20, the material map in t21, sampler s13) added to the title's color and normal
+// map, and bumps that answer to the lanterns baked into the light map. Empty when the shader is another.
+std::string remasteredSurface(const std::string& hlsl, const xenos::ShaderInfo& info);
 // Blood on a blade ([extras] bloody_sword): a pixel shader of a rigid mesh whose color picture is the first
 // texture. g_blade[0..2]: rows from (ndc x * w, ndc y * w, w, 1) to the blade's own space; [3]: amount, the
 // blade's length, 2 / target size. Empty when the shader is another kind.

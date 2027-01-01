@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <tuple>
+#include <vector>
 
 namespace tz::gpu {
 
@@ -35,6 +36,9 @@ public:
     ID3D11ShaderResourceView* view(const TextureFetch& fetch);
     // instructionFilters: mag/min/mip from the fetch instruction (2 bits each, 3 = use the constant's).
     ID3D11SamplerState* sampler(const TextureFetch& fetch, uint32_t instructionFilters = 0x3F);
+    // The last view()'s texture: a hash of its data, and its blocks or texels in linear host order.
+    uint64_t lastHash() const { return lastEntry_ ? lastEntry_->hash : 0; }
+    std::vector<uint8_t> linearBlocks(const TextureFetch& fetch) const;
     // Drops cached uploads when a resolve overwrites guest memory.
     void invalidate(uint32_t physicalAddress);
     // Uploads are revalidated against guest memory at most once per frame.

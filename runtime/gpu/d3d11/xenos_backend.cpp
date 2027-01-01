@@ -5,6 +5,7 @@
 #include "host/stage_ground.h"
 #include "gpu/d3d11/texture_cache.h"
 #include "gpu/d3d11/blood_decals.h"
+#include "gpu/d3d11/surface_maps.h"
 #include "gpu/blade_blood.h"
 #include "gpu/d3d11/post_effects.h"
 #include "gpu/d3d11/lava_floor_log.h"
@@ -74,6 +75,7 @@ struct SharedConstants {
     float pictureFade[4];  // shader_cache blendPictures: the way to the next picture, how much of it
     float detail[4];       // shader_cache characterDetail: strength, 2 / the target's host size
     float blade[4][4];     // shader_cache bloodyBlade
+    float surface[4];      // shader_cache remasteredSurface: strength
 };
 
 // Layout of cbuffer ClipConstants in the translated vertex shaders (user clip planes).
@@ -556,11 +558,13 @@ struct XenosBackend::Impl {
         std::string coverageSource;                    // its HLSL until it is built
         ID3D11PixelShader* pixelBlend = nullptr;       // between two pictures of an animated texture
         std::string blendSource;                       // the same
-        ID3D11PixelShader* pixelDetail = nullptr;      // relief on characters; below: with the smoothed alpha test
-        ID3D11PixelShader* pixelDetailCoverage = nullptr;
+        std::atomic<ID3D11PixelShader*> pixelDetail = nullptr;  // relief on characters, built by a worker
+        std::atomic<ID3D11PixelShader*> pixelDetailCoverage = nullptr;  // with the smoothed alpha test
         std::string detailSource, detailCoverageSource;
         std::atomic<ID3D11PixelShader*> pixelBlade[2]{};  // blood on the sword; [1]: with the smoothed alpha test
         std::string bladeSource[2];
+        std::atomic<ID3D11PixelShader*> pixelSurface[2]{};  // remastered surfaces, the same way
+        std::string surfaceSource[2];
         bool litCharacter = false;                     // a vertex shader with the lights the relief uses
         bool picksPicture = false;                     // a vertex shader that chooses the picture
         ID3D11GeometryShader* streamOut = nullptr;  // TENCHU_PROBE_VS: captures SV_Position + t0
@@ -580,8 +584,8 @@ struct XenosBackend::Impl {
         xenos::ShaderType type{};
         std::vector<uint32_t> words;
         CompiledShader* entry = nullptr;
-        std::string blade;  // set: only this variant, for entry->pixelBlade
-        bool smoothedTest = false;
+        std::string variant;  // set: only this variant, for *target
+        std::atomic<ID3D11PixelShader*>* target = nullptr;
     };
     std::mutex shaderJobMutex;
     std::condition_variable shaderJobReady;
@@ -606,8 +610,8 @@ struct XenosBackend::Impl {
                 job = std::move(shaderJobs.front());
                 shaderJobs.pop_front();
             }
-            if (!job.blade.empty()) {
-                job.entry->pixelBlade[job.smoothedTest] = buildVariant(job.blade, job.hash);
+            if (!job.variant.empty()) {
+                *job.target = buildVariant(job.variant, job.hash);
                 continue;
             }
             build(job.hash, job.type, job.words, *job.entry);
@@ -746,6 +750,8 @@ struct XenosBackend::Impl {
             if (!entry.detailSource.empty()) entry.detailCoverageSource = shader_cache::withCoverage(entry.detailSource);
             entry.bladeSource[0] = shader_cache::bloodyBlade(translated.hlsl);
             if (!entry.bladeSource[0].empty()) entry.bladeSource[1] = shader_cache::withCoverage(entry.bladeSource[0]);
+            entry.surfaceSource[0] = shader_cache::remasteredSurface(translated.hlsl, translated.info);
+            if (!entry.surfaceSource[0].empty()) entry.surfaceSource[1] = shader_cache::withCoverage(entry.surfaceSource[0]);
             if (host::settings().smoothCutouts) coverageShader(entry, hash);
         }
     }
@@ -773,28 +779,26 @@ struct XenosBackend::Impl {
         return entry.pixelCoverage;
     }
 
-    // Relief on characters ([graphics] character_detail), the same way.
+    // Relief on characters ([graphics] character_detail). Built by a worker, null until then: three of them
+    // in one draw were a frame of 0.6 s.
     ID3D11PixelShader* detailShader(CompiledShader& entry, uint64_t hash, bool smoothedTest) {
-        ID3D11PixelShader*& shader = smoothedTest ? entry.pixelDetailCoverage : entry.pixelDetail;
-        std::string& source = smoothedTest ? entry.detailCoverageSource : entry.detailSource;
-        if (!source.empty()) {
-            shader = buildVariant(source, hash);
-            source = {};
-        }
-        return shader;
+        return smoothedTest ? workerVariant(entry, hash, entry.detailCoverageSource, entry.pixelDetailCoverage)
+                            : workerVariant(entry, hash, entry.detailSource, entry.pixelDetail);
     }
 
     // Blood on the player's sword ([extras] bloody_sword). Built by a worker, null until then: it is first
     // needed as a kill strikes, and after a long frame the title skips what its animation does at that
     // moment (the kill then had no blood at all).
     ID3D11PixelShader* bladeShader(CompiledShader& entry, uint64_t hash, bool smoothedTest) {
-        std::string& source = entry.bladeSource[smoothedTest];
+        return workerVariant(entry, hash, entry.bladeSource[smoothedTest], entry.pixelBlade[smoothedTest]);
+    }
+    ID3D11PixelShader* workerVariant(CompiledShader& entry, uint64_t hash, std::string& source, std::atomic<ID3D11PixelShader*>& target) {
         if (!source.empty()) {
             if (shaderWorkers.empty()) {
-                entry.pixelBlade[smoothedTest] = buildVariant(source, hash);
+                target = buildVariant(source, hash);
             } else {
                 ShaderJob job;
-                job.hash = hash, job.entry = &entry, job.blade = std::move(source), job.smoothedTest = smoothedTest;
+                job.hash = hash, job.entry = &entry, job.variant = std::move(source), job.target = &target;
                 {
                     std::lock_guard lock(shaderJobMutex);
                     shaderJobs.push_front(std::move(job));
@@ -803,7 +807,7 @@ struct XenosBackend::Impl {
             }
             source = {};
         }
-        return entry.pixelBlade[smoothedTest];
+        return target;
     }
     // Is this draw the sword in the player's hand, with blood on it? Fills in what the shader needs.
     bool stainBlade(const CompiledShader& vs, SharedConstants& shared, uint32_t width, uint32_t height) {
@@ -1137,6 +1141,21 @@ struct XenosBackend::Impl {
     std::map<uint32_t, ID3D11RasterizerState*> rasterStates;
     std::map<uint32_t, ID3D11SamplerState*> samplers;
     TextureCache textures;
+    // Remastered surfaces ([graphics] remastered_surfaces).
+    SurfaceMaps surfaceMaps;
+    ID3D11SamplerState* surfaceSampler = nullptr;
+    // The material map of a world draw's color texture (fetch constant 2); null = draw it as the title does.
+    ID3D11ShaderResourceView* surfaceMaterial() {
+        if (!surfaceMaps.detail()) return nullptr;
+        TextureFetch fetch;
+        for (int i = 0; i < 6; ++i) fetch.words[i] = reg(reg::SHADER_CONSTANT_FETCH_00_0 + 2 * 6 + i);
+        if (fetch.format() < 18 || fetch.format() > 20 || !textures.view(fetch)) return nullptr;
+        const uint64_t hash = textures.lastHash();
+        bool known = false;
+        auto* view = surfaceMaps.material(hash, known);
+        if (!known) surfaceMaps.request(hash, fetch.format(), fetch.width(), fetch.height(), textures.linearBlocks(fetch));
+        return view;
+    }
     PostEffects postEffects;
     lavalog::Recorder lavaLog{device, context};  // lava_Floor_Log.txt (issue #3)
     ID3D11Texture2D* whiteTexture = nullptr;
@@ -1332,6 +1351,13 @@ struct XenosBackend::Impl {
             }
         }
         textures.initialize(device, context);
+        surfaceMaps.initialize(device);
+        {
+            D3D11_SAMPLER_DESC wrap{};
+            wrap.Filter = D3D11_FILTER_ANISOTROPIC, wrap.MaxAnisotropy = 8, wrap.MaxLOD = D3D11_FLOAT32_MAX;
+            wrap.AddressU = wrap.AddressV = wrap.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+            device->CreateSamplerState(&wrap, &surfaceSampler);
+        }
         postEffects.initialize(device, context);
         bloodDecals.initialize(device, context);
     }
@@ -1608,6 +1634,8 @@ struct XenosBackend::Impl {
         ID3D11SamplerState* vertexSamplers[16]{};
         ID3D11ShaderResourceView* pixelViews[16]{};
         ID3D11SamplerState* pixelSamplers[16]{};
+        ID3D11ShaderResourceView* surfaceMaterial = nullptr;
+        bool surfaceDetail = false;
         SharedConstants shared{};
         bool sharedValid = false;
         ClipConstants clip{};
@@ -1624,6 +1652,8 @@ struct XenosBackend::Impl {
     }
     void forgetBoundState() {
         bound.valid = false;
+        bound.surfaceMaterial = nullptr;
+        bound.surfaceDetail = false;
         forgetTextureBindings();
     }
     struct ScopedTime {
@@ -1951,15 +1981,26 @@ struct XenosBackend::Impl {
         const bool blendedPictures = host::settings().smoothCaustics && ps && !smoothedTest && vs->picksPicture &&
                                      readPictureFade(picture[0], picture[1], fade) && blendShader(*ps, psHash);
         if (blendedPictures) shared.pictureFade[0] = fade.u, shared.pictureFade[1] = fade.v, shared.pictureFade[2] = fade.blend;
-        ID3D11PixelShader* detailed = host::settings().characterDetail > 0 && ps && vs->litCharacter && colorMask
+        bool woven = false;  // with the cloth map of the remastered surfaces
+        ID3D11PixelShader* detailed = (std::max)(host::settings().characterDetail, host::settings().remasteredSurfaces) > 0 && ps && vs->litCharacter && colorMask
                                           ? detailShader(*ps, psHash, smoothedTest) : nullptr;
         if (detailed) {
-            shared.detail[0] = float(host::settings().characterDetail) / 100.0f;
+            shared.detail[0] = float((std::max)(host::settings().characterDetail, host::settings().remasteredSurfaces)) / 100.0f;
+            woven = host::settings().remasteredSurfaces > 0 && surfaceMaps.detail();
+            if (woven) shared.detail[3] = float(host::settings().remasteredSurfaces) / 100.0f;
             shared.detail[1] = 2.0f / float(scaledX(firstTarget->width));
             shared.detail[2] = 2.0f / float(scaledY(firstTarget->height));
         }
         ID3D11PixelShader* bloody = BladeBlood::any() && ps && colorMask && stainBlade(*vs, shared, firstTarget->width, firstTarget->height)
                                         ? bladeShader(*ps, psHash, smoothedTest) : nullptr;
+        // Remastered surfaces: the world's lit draws, once their shader and material map are ready.
+        ID3D11PixelShader* surfaced = nullptr;
+        ID3D11ShaderResourceView* material = nullptr;
+        if (host::settings().remasteredSurfaces > 0 && ps && colorMask && !bloody && !blendedPictures)
+            if ((surfaced = workerVariant(*ps, psHash, ps->surfaceSource[smoothedTest], ps->pixelSurface[smoothedTest])))
+                material = surfaceMaterial();
+        if (!material) surfaced = nullptr;
+        if (surfaced) shared.surface[0] = float(host::settings().remasteredSurfaces) / 100.0f;
         shared.alphaTest[3] = float(shadowScale);  // fineShadows; the composite has its own use for it below
         for (int i = 0; i < 16; ++i) {
             shared.textureSize[i][0] = shared.textureSize[i][1] = shared.textureSize[i][2] = 1.0f;
@@ -2169,11 +2210,22 @@ struct XenosBackend::Impl {
             if (!flat && adjustedComposite) pixel = ps->pixelAdjustable;
             else if (!flat && detailed) pixel = detailed;
             else if (!flat && bloody) pixel = bloody;
+            else if (!flat && surfaced) pixel = surfaced;
             else if (!flat && smoothedTest) pixel = ps->pixelCoverage;
             else if (!flat && blendedPictures) pixel = ps->pixelBlend;
             if (!bound.valid || pixel != bound.pixel) {
                 context->PSSetShader(pixel, nullptr, 0);
                 bound.pixel = pixel;
+            }
+            if ((surfaced || woven) && !bound.surfaceDetail) {
+                ID3D11ShaderResourceView* detail = surfaceMaps.detail();
+                context->PSSetShaderResources(20, 1, &detail);
+                context->PSSetSamplers(13, 1, &surfaceSampler);
+                bound.surfaceDetail = true;
+            }
+            if (surfaced && material != bound.surfaceMaterial) {
+                context->PSSetShaderResources(21, 1, &material);
+                bound.surfaceMaterial = material;
             }
             if (pixelViewCount &&
                 (std::memcmp(pixelViews, bound.pixelViews, pixelViewCount * sizeof(pixelViews[0])) != 0 ||

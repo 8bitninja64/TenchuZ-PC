@@ -235,6 +235,8 @@ bool litCharacter(const std::string& vertexHlsl) {
 namespace {
 constexpr const char* kCharacterDetail = R"(
 cbuffer VertexConstants : register(b2) { float4 g_vertex[256]; };
+Texture2DArray g_surfaceDetail : register(t20);  // surface_maps.h
+SamplerState g_surfaceSampler : register(s13);
 static const float kReliefHeight = 3.0;  // game units, at 100%
 static const float kSheen = 0.07;        // what the bumps of black cloth reflect
 
@@ -271,6 +273,23 @@ float Relief(Texture2D map, SamplerState state, float2 uv, float4 pixel, float3 
     // Painted lines and folds have steep steps: no slope gets past 45 degrees.
     gradient *= kReliefHeight * g_detail.x;
     gradient /= 1.0 + length(gradient);
+    // Skin stays smooth: painted pores and features make bad bumps.
+    float high = max(color.r, max(color.g, color.b)), low = min(color.r, min(color.g, color.b));
+    float saturation = (high - low) / max(high, 1e-3);
+    float skin = float(color.r >= color.g && color.g >= color.b) * smoothstep(0.12, 0.25, saturation) *
+                 (1.0 - smoothstep(0.6, 0.75, saturation)) * smoothstep(0.2, 0.35, high);
+    // Remastered surfaces: woven cloth, its threads the same size everywhere on the body.
+    float weave = 1.0, uvArea = dx.x * dy.y - dx.y * dy.x;
+    if (g_detail.w > 0.0 && abs(uvArea) > 1e-14) {
+        float3 U = (Px * dy.y - Py * dx.y) / uvArea, V = (Py * dx.x - Px * dy.x) / uvArea;
+        float lu = length(U), lv = length(V), level = log2(sqrt(lu * lv)) + 0.37, whole = floor(level);
+        float scale = exp2(whole - 0.37) / 36.0, blend = smoothstep(0.25, 0.75, level - whole);
+        float4 cloth = lerp(g_surfaceDetail.SampleGrad(g_surfaceSampler, float3(uv * scale, 3), float3(dx * scale, 0), float3(dy * scale, 0)),
+                            g_surfaceDetail.SampleGrad(g_surfaceSampler, float3(uv * scale * 2.0, 3), float3(dx * scale * 2.0, 0), float3(dy * scale * 2.0, 0)), blend);
+        float amount = g_detail.w * (1.0 - skin);
+        gradient += 1.6 * amount * ((cloth.x - 0.502) * U / lu + (cloth.y - 0.502) * V / lv);
+        weave = 1.0 + 1.6 * amount * (cloth.z - 0.502);
+    }
     float3 bumped = normalize(N - gradient);
     // The title's diffuse light, before and after: ambient, main and back light.
     float3 sun = -g_vertex[10].xyz, back = -g_vertex[14].xyz;
@@ -281,12 +300,7 @@ float Relief(Texture2D map, SamplerState state, float2 uv, float4 pixel, float3 
     float reverse = dot(g_vertex[15].xyz * g_vertex[16].xyz, kLuma);
     float before = ambient + main * saturate(dot(N, sun)) + reverse * saturate(dot(N, back));
     float after = ambient + main * saturate(dot(bumped, sun)) + reverse * saturate(dot(bumped, back));
-    // Skin stays smooth: painted pores and features make bad bumps.
-    float high = max(color.r, max(color.g, color.b)), low = min(color.r, min(color.g, color.b));
-    float saturation = (high - low) / max(high, 1e-3);
-    float skin = float(color.r >= color.g && color.g >= color.b) * smoothstep(0.12, 0.25, saturation) *
-                 (1.0 - smoothstep(0.6, 0.75, saturation)) * smoothstep(0.2, 0.35, high);
-    return lerp(clamp((after + 0.02) / (before + 0.02), 0.4, 2.0), 1.0, 0.85 * skin);
+    return weave * lerp(clamp((after + 0.02) / (before + 0.02), 0.4, 2.0), 1.0, 0.85 * skin);
 }
 
 )";
@@ -313,6 +327,135 @@ std::string characterDetail(const std::string& hlsl, const xenos::ShaderInfo& in
         return source;
     }
     return {};
+}
+
+namespace {
+constexpr const char* kSurface = R"(
+Texture2DArray g_surfaceDetail : register(t20);
+Texture2D g_surfaceMaterial : register(t21);
+SamplerState g_surfaceSampler : register(s13);
+struct Surface {
+    float2 slope;   // against the title's tangent and bitangent
+    float tone;     // lighter or darker than the title's color
+    float sheen;    // the lanterns' light mirrored in it
+    float lamp;     // how much of the baked light the bumps catch
+};
+// (Three part gradients: Linux's compiler, vkd3d-shader, wants them for arrays; Windows' takes either.)
+// A detail map at the size it has in the world, between two sizes a factor of two apart.
+float4 SurfaceDetail(float layer, float2 uv, float2 dx, float2 dy, float2 scale, float blend, float tile, bool turned) {
+    if (turned) uv = uv.yx, dx = dx.yx, dy = dy.yx, scale = scale.yx;
+    scale /= tile;
+    float4 fine = g_surfaceDetail.SampleGrad(g_surfaceSampler, float3(uv * scale, layer), float3(dx * scale, 0), float3(dy * scale, 0));
+    float4 finer = g_surfaceDetail.SampleGrad(g_surfaceSampler, float3(uv * scale * 2.0, layer), float3(dx * scale * 2.0, 0), float3(dy * scale * 2.0, 0));
+    float4 d = lerp(fine, finer, blend);
+    d.xy = (d.xy - 0.502) * 4.0, d.z = (d.z - 0.502) * 2.0;
+    if (turned) d.xy = d.yx;
+    return d;
+}
+Surface SurfaceOf(SamplerState colorState, float2 uv, Texture2D lightMap, SamplerState lightState, float2 lightUv,
+                  float2 bumpUv, float3 N, float3 eye, float3 place) {
+    Surface s;
+    s.slope = 0.0, s.tone = 1.0, s.sheen = 0.0, s.lamp = 1.0;
+    // How the picture lies on the surface: the way and length of one of it along u and along v.
+    // (`place` is a fixed point minus the position; the way to the eye arrives normalized, so it has no lengths.)
+    float3 Px = -ddx(place), Py = -ddy(place);
+    float2 dx = ddx(uv), dy = ddy(uv), lx = ddx(lightUv), ly = ddy(lightUv), bx = ddx(bumpUv), by = ddy(bumpUv);
+    float area = dx.x * dy.y - dx.y * dy.x, lightArea = lx.x * ly.y - lx.y * ly.x, bumpArea = bx.x * by.y - bx.y * by.x;
+    float4 material = g_surfaceMaterial.Sample(colorState, uv);
+    if (abs(area) < 1e-14 || abs(bumpArea) < 1e-14 || dot(material, 1.0) < 0.02) return s;
+    float3 U = (Px * dy.y - Py * dx.y) / area, V = (Py * dx.x - Px * dy.x) / area;
+    float lu = length(U), lv = length(V);
+    float stretch = exp2(0.5 * clamp(round(log2(lu / lv)), -4.0, 4.0));
+    float level = log2(sqrt(lu * lv)) + 0.37, whole = floor(level), blend = smoothstep(0.25, 0.75, level - whole);
+    float2 scale = exp2(whole - 0.37) * float2(stretch, 1.0 / stretch);
+
+    float4 d = 0.0;
+    float total = 0.0;
+    if (material.x > 0.02) d += material.x * SurfaceDetail(0, uv, dx, dy, scale, blend, 110.0, false), total += material.x;
+    if (material.y > 0.02) d += material.y * SurfaceDetail(0, uv, dx, dy, scale, blend, 110.0, true), total += material.y;
+    if (material.z > 0.02) d += material.z * SurfaceDetail(1, uv, dx, dy, scale, blend, 190.0, false), total += material.z;
+    if (material.w > 0.02) d += material.w * SurfaceDetail(2, uv, dx, dy, scale, blend, 150.0, false), total += material.w;
+    float amount = g_surface.x * saturate(total);
+    float3 T = normalize((Px * by.y - Py * bx.y) / bumpArea), B = normalize((Py * bx.x - Px * by.x) / bumpArea);
+    // The title's normal is turned with the object, the rest here is not: use it where the two agree.
+    eye = normalize(eye), N = normalize(N);
+    float3 face = normalize(cross(Px, Py));
+    if (dot(face, eye) < 0.0) face = -face;
+    N = dot(N, face) > 0.7 ? N : face;
+    float3 slope = d.x * U / lu + d.y * V / lv;
+    s.slope = 0.55 * amount * float2(dot(slope, T), dot(slope, B));
+    s.tone = max(0.25, 1.0 + 1.15 * amount * d.z);
+
+    // Where the baked light comes from: it grows towards its lantern.
+    float3 toLamp = 0.0;
+    float baked = 0.0;
+    if (abs(lightArea) > 1e-14) {
+        float3 LU = (Px * ly.y - Py * lx.y) / lightArea, LV = (Py * lx.x - Px * ly.x) / lightArea;
+        float2 size;
+        lightMap.GetDimensions(size.x, size.y);
+        float2 reach = 6.0 / size;
+        float l = lightMap.SampleLevel(lightState, lightUv - float2(reach.x, 0), 0).g, r = lightMap.SampleLevel(lightState, lightUv + float2(reach.x, 0), 0).g;
+        float t = lightMap.SampleLevel(lightState, lightUv - float2(0, reach.y), 0).g, b = lightMap.SampleLevel(lightState, lightUv + float2(0, reach.y), 0).g;
+        baked = 0.25 * (l + r + t + b);
+        float3 growth = (r - l) / (2.0 * reach.x) * LU / max(dot(LU, LU), 1e-9) + (b - t) / (2.0 * reach.y) * LV / max(dot(LV, LV), 1e-9);
+        toLamp = growth * 60.0 / (baked + 0.12);
+        toLamp *= smoothstep(0.08, 0.35, length(toLamp));
+        toLamp /= 1.0 + length(toLamp);
+    }
+    float3 bumped = normalize(N - 0.55 * amount * slope);
+    float3 toLight = normalize(N * 0.75 + toLamp);
+    s.lamp = lerp(1.0, clamp(saturate(dot(bumped, toLight)) / max(saturate(dot(N, toLight)), 0.25), 0.55, 1.6), saturate(3.0 * length(toLamp) + 0.25));
+    float3 between = normalize(eye + toLight);
+    float glossy = amount * d.w;
+    float mirrored = pow(saturate(dot(bumped, between)), 28.0) * 0.5 + pow(1.0 - saturate(dot(bumped, eye)), 4.0) * 0.45;
+    s.sheen = glossy * mirrored * saturate(baked * 1.6);
+    return s;
+}
+
+)";
+}  // namespace
+
+std::string remasteredSurface(const std::string& hlsl, const xenos::ShaderInfo& info) {
+    // The world's lit shaders share their vertex shader's outputs: color at r1.xy (fetch constant 2), light map at
+    // r1.zw (7), normal map at r2.xy (4), normal r4, the way to the eye r5 and the impact light minus the position r8.
+    int color = -1, normal = -1, light = -1;
+    for (size_t slot = 0; slot < info.textures.size(); ++slot) {
+        const uint32_t constant = info.textures[slot].fetchConstant;
+        if (constant == 2) color = int(slot);
+        if (constant == 4) normal = int(slot);
+        if (constant == 7) light = int(slot);
+    }
+    if (color < 0 || normal < 0 || light < 0 || info.textures.size() > 13) return {};
+    std::string source = hlsl;
+    const auto after = [&](int slot, const char* at, const std::string& code) {
+        const std::string number = std::to_string(slot);
+        const std::regex read(R"(float2 uv = r\[)" + std::string(at) + R"(;\s+uv \*= [^;]+;\s+float4 texel = t)" + number +
+                              R"(\.Sample\(s)" + number + R"(, uv\);\s+texel = ApplySwizzle\([^;]+\);\n(\s+texel\.rgb \+= [^;]+;\n)?)");
+        std::smatch match;
+        if (!std::regex_search(source, match, read)) return false;
+        source.insert(size_t(match.position() + match.length()), code);
+        return true;
+    };
+    if (!after(color, R"(1\]\.xy)", "// Seams and dark stains do not shine.\ntexel.rgb = texel.rgb * surface.tone + surface.sheen * smoothstep(0.02, 0.45, dot(texel.rgb, 1.0 / 3.0));\n") ||
+        !after(light, R"(1\]\.zw)", "texel.rgb *= surface.lamp;\n") ||
+        !after(normal, R"(2\]\.xy)",
+               "{ float3 n = texel.xyz * 2.0 - 1.0; n = normalize(float3(n.xy / max(n.z, 0.2) - surface.slope, 1.0)); texel.xyz = n * 0.5 + 0.5; }\n"))
+        return {};
+    const std::string start = "float4 oDepth = input.position.zzzz";
+    const size_t begin = source.find(start);
+    if (begin == std::string::npos) return {};
+    const std::string c = std::to_string(color), l = std::to_string(light);
+    source.insert(begin, "Surface surface = SurfaceOf(s" + c + ", input.t[1].xy * g_textureScale[" + std::to_string(color / 2) +
+                             (color % 2 ? "].zw" : "].xy") + ", t" + l + ", s" + l + ", input.t[1].zw * g_textureScale[" +
+                             std::to_string(light / 2) + (light % 2 ? "].zw" : "].xy") +
+                             ", input.t[2].xy, input.t[4].xyz, input.t[5].xyz, input.t[8].xyz);\n    ");
+    const size_t main = source.find("PixelOutput main(");
+    const size_t member = source.find("float4 g_lighting;");
+    const size_t close = member == std::string::npos ? member : source.find("\n};", member);
+    if (close == std::string::npos || main == std::string::npos) return {};
+    source.insert(main, kSurface);
+    source.insert(close, "\n    float4 g_pictureFade;\n    float4 g_detail;\n    float4 g_blade[4];\n    float4 g_surface;");
+    return source;
 }
 
 namespace {
@@ -508,6 +651,11 @@ Prepared prepare(const std::function<bool(const std::string&, std::vector<uint8_
                     if (const std::string detail = characterDetail(hlsl, translated.info); !detail.empty()) {
                         build(detail);
                         if (const std::string smooth = withCoverage(detail); !smooth.empty()) build(smooth);
+                    }
+                if (job.mesh)
+                    if (const std::string surface = remasteredSurface(hlsl, translated.info); !surface.empty()) {
+                        build(surface);
+                        if (const std::string smooth = withCoverage(surface); !smooth.empty()) build(smooth);
                     }
                 if (job.mesh)
                     if (const std::string blade = bloodyBlade(hlsl); !blade.empty()) {

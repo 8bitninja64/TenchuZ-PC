@@ -234,6 +234,28 @@ void TextureCache::invalidate(uint32_t physicalAddress) {
     }
 }
 
+std::vector<uint8_t> TextureCache::linearBlocks(const TextureFetch& fetch) const {
+    FormatInfo info;
+    if (fetch.type() != 2 || fetch.dimension() != 1 || !formatInfo(fetch.format(), info)) return {};
+    const uint32_t blocksWide = (fetch.width() + info.blockSize - 1) / info.blockSize;
+    const uint32_t blocksHigh = (fetch.height() + info.blockSize - 1) / info.blockSize;
+    const uint32_t pitchBlocks = (std::max)(fetch.pitchTexels() / info.blockSize, blocksWide);
+    const size_t size = fetch.tiled() ? size_t((pitchBlocks + 31) & ~31u) * ((blocksHigh + 31) & ~31u) * info.bytesPerBlock
+                                      : size_t(pitchBlocks) * blocksHigh * info.bytesPerBlock;
+    const uint32_t address = fetch.baseAddress() & 0x1FFFFFFF, logBpp = log2Bytes(info.bytesPerBlock);
+    if (!address || size > (64u << 20)) return {};
+    const uint8_t* guest = memory->host(Memory::fromPhysical(address));
+    std::vector<uint8_t> blocks(size_t(blocksWide) * blocksHigh * info.bytesPerBlock);
+    for (uint32_t y = 0; y < blocksHigh; ++y)
+        for (uint32_t x = 0; x < blocksWide; ++x) {
+            const size_t source = (fetch.tiled() ? size_t(tiledOffset(x, y, pitchBlocks, logBpp)) : size_t(y) * pitchBlocks + x) * info.bytesPerBlock;
+            if (source + info.bytesPerBlock <= size)
+                std::memcpy(&blocks[(size_t(y) * blocksWide + x) * info.bytesPerBlock], guest + source, info.bytesPerBlock);
+        }
+    swapEndian(blocks.data(), blocks.size(), fetch.endian());
+    return blocks;
+}
+
 ID3D11ShaderResourceView* TextureCache::view(const TextureFetch& fetch) {
     lastEntry_ = nullptr;
     // 2D textures and cube maps (six 2D faces). 1D and 3D textures are not uploaded.

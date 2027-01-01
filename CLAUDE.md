@@ -1285,3 +1285,11 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - Never stall a frame during a kill: the title runs its animation's events by exact frame, and a long frame skips them (a whole kill lost its blood
   while a shader was built in the draw). Build variants on the shader workers.
 - Some kills ask for no blood effect at all: the scene composite's pixel constant c0 (kill blur) jumping to 1 marks the blow there.
+
+## Remastered surfaces (2027-01-01)
+- `[graphics] remastered_surfaces`, off by default. docs/GRAPHICS_ENHANCEMENTS.md has the design. gpu/d3d11/surface_maps.* (detail maps, material maps,
+  worker), shader_cache `remasteredSurface` (world) and `characterDetail` (weave, g_detail.w); t20 detail array, t21 material map, s13.
+- World shaders' interpolators: r5, the way to the eye, arrives NORMALIZED: its derivatives are no distances. r8 (impact light minus position) is not.
+- The color texture's alpha is also the alpha test (reference 0.996 on solid walls): scaling it makes walls vanish.
+- vkd3d-shader wants float3 gradients for Texture2DArray.SampleGrad. Run --compile-shaders on Linux after any shader edit.
+- windows.h defines `near` and `far`: no variables of that name in files that include d3d11.h.

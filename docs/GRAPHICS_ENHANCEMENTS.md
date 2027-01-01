@@ -229,3 +229,32 @@ Checked:
 - Not seen: open fights, bosses, other missions, other player characters and weapons.
 
 Limits: one kind of stab on the ground has no blood of the game's own, so only the sword is bloody there.
+
+## Remastered surfaces
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[graphics] remastered_surfaces` | 0 | Percent, 0-100. Wood, plaster, stone and earth get fine grain, cracks, relief and shine that answer to the lanterns; clothes get a weave, and the relief of `character_detail` at the same strength. At once. 0 is the original |
+
+The game runs underneath unchanged: its models, skeletons, textures, normal maps and light maps drive a new top layer.
+Everything new is worked out by this port's own code. No game art is stored, replaced or shipped.
+
+- Detail maps (`surface_maps.cpp`): wood, plaster, stone and cloth, 512x512 each, made from noise at the first use.
+- Material maps: one per color texture, sorted on a thread of their own from brightness, color and the way the fine
+  lines run. Most textures mix materials (a plaster panel in a wooden frame), so the choice is made per texel.
+- The shader (`remasteredSurface` in `shader_cache.cpp`) puts the detail on at one size in the world, whatever the
+  texture's own scale, and adds it to the title's normal map. The way to a lantern is read from the light map:
+  it grows brighter towards it. Characters go through `characterDetail`, which leaves skin smooth.
+- A surface keeps its original look until its shader and material map are ready.
+
+Checked:
+
+- Ninja Training and two places of mission 1, off and on, also with MSAA 4x, smooth cut-out edges and high shadow quality.
+- Speed, RTX 3070, mission 1 at 4K, unlimited, off and on three times: 9.1 and 10.5 ms of GPU time a frame (109 and 95 fps).
+- Turning it on: no frame over 28 ms. It was 0.6 s, because `character_detail` built its shaders inside the draw; workers do it now.
+- Shimmer while the camera turns: back-and-forth change between frames is the same share of all change as without it.
+- Linux: builds, and all shaders compile. Not looked at there. Android, AMD and Intel graphics: not tested.
+- Not seen: other missions, the hideout, daylight, combat.
+
+Limits: the sorting is a guess. Light planks without clear grain can get plaster, and a few dark stones wood. Leaves,
+grass, white paper and strongly colored pictures are left alone. Models keep their shape: outlines are as angular as before.

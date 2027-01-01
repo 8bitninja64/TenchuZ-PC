@@ -237,6 +237,8 @@ std::vector<Category> build() {
                               &Settings::smoothCutouts);
         cutouts.enabled = [] { return settings().msaa > 1; };
         graphics.items.push_back(cutouts);
+        graphics.items.push_back(list<int>("Remastered Surfaces", "Fine wood, plaster, stone and earth.\nOff: the original.",
+                                           &Settings::remasteredSurfaces, range(0, 100, 10), percentOrOff));
         graphics.items.push_back(list<int>("Character Detail", "Folds, weave and armor catch the light.\nOff: the original.",
                                            &Settings::characterDetail, range(0, 100, 10), percentOrOff));
         graphics.items.push_back(toggle("Smooth Water Caustics", "Light from water moves evenly on walls.\nShows above 30 FPS.",
