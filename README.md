@@ -228,6 +228,8 @@ RTX 3070 laptop; menus and the hideout run far higher.
 - **Remastered surfaces** (Esc > Graphics, off by default): wood grain, plaster, stone and woven cloth with fine relief that
   catches the light of the lanterns, made by the port itself on top of the game's own textures. See
   [docs/GRAPHICS_ENHANCEMENTS.md](docs/GRAPHICS_ENHANCEMENTS.md#remastered-surfaces).
+- **Wet floors** (Esc > Graphics, off by default): wet ground that mirrors lanterns, walls and characters, with puddles on
+  stone and earth. See [docs/GRAPHICS_ENHANCEMENTS.md](docs/GRAPHICS_ENHANCEMENTS.md#wet-floors).
 - **Extras** (Esc > Extras; on by default, turn them off to play as in the original): more and redder blood with
   pools that stay as long as the bodies, blood splatter on walls and on the ground, bloody footprints, blood on the sword,
   knocked-out enemies that stay down until another enemy wakes them, and no time limit for hanging from

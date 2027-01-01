@@ -339,6 +339,8 @@ struct Surface {
     float tone;     // lighter or darker than the title's color
     float sheen;    // the lanterns' light mirrored in it
     float lamp;     // how much of the baked light the bumps catch
+    float3 T, B;    // the title's tangent and bitangent
+    float2 wet;     // wet floors: water that can stand here, a film of it
 };
 // (Three part gradients: Linux's compiler, vkd3d-shader, wants them for arrays; Windows' takes either.)
 // A detail map at the size it has in the world, between two sizes a factor of two apart.
@@ -355,7 +357,7 @@ float4 SurfaceDetail(float layer, float2 uv, float2 dx, float2 dy, float2 scale,
 Surface SurfaceOf(SamplerState colorState, float2 uv, Texture2D lightMap, SamplerState lightState, float2 lightUv,
                   float2 bumpUv, float3 N, float3 eye, float3 place) {
     Surface s;
-    s.slope = 0.0, s.tone = 1.0, s.sheen = 0.0, s.lamp = 1.0;
+    s.slope = 0.0, s.tone = 1.0, s.sheen = 0.0, s.lamp = 1.0, s.T = s.B = 0.0, s.wet = 0.0;
     // How the picture lies on the surface: the way and length of one of it along u and along v.
     // (`place` is a fixed point minus the position; the way to the eye arrives normalized, so it has no lengths.)
     float3 Px = -ddx(place), Py = -ddy(place);
@@ -363,6 +365,11 @@ Surface SurfaceOf(SamplerState colorState, float2 uv, Texture2D lightMap, Sample
     float area = dx.x * dy.y - dx.y * dy.x, lightArea = lx.x * ly.y - lx.y * ly.x, bumpArea = bx.x * by.y - bx.y * by.x;
     float4 material = g_surfaceMaterial.Sample(colorState, uv);
     if (abs(area) < 1e-14 || abs(bumpArea) < 1e-14 || dot(material, 1.0) < 0.02) return s;
+    float3 T = normalize((Px * by.y - Py * bx.y) / bumpArea), B = normalize((Py * bx.x - Px * by.x) / bumpArea);
+    s.T = T, s.B = B;
+    // Earth and stone take puddles, wood a thin film. (Plain earth counts as plaster; only level places get wet.)
+    s.wet = saturate(material.z + material.w + float2(0.0, 0.8) * (material.x + material.y));
+    [branch] if (g_surface.x <= 0.0) return s;  // only the wet floors are on
     float3 U = (Px * dy.y - Py * dx.y) / area, V = (Py * dx.x - Px * dy.x) / area;
     float lu = length(U), lv = length(V);
     float stretch = exp2(0.5 * clamp(round(log2(lu / lv)), -4.0, 4.0));
@@ -376,7 +383,6 @@ Surface SurfaceOf(SamplerState colorState, float2 uv, Texture2D lightMap, Sample
     if (material.z > 0.02) d += material.z * SurfaceDetail(1, uv, dx, dy, scale, blend, 190.0, false), total += material.z;
     if (material.w > 0.02) d += material.w * SurfaceDetail(2, uv, dx, dy, scale, blend, 150.0, false), total += material.w;
     float amount = g_surface.x * saturate(total);
-    float3 T = normalize((Px * by.y - Py * bx.y) / bumpArea), B = normalize((Py * bx.x - Px * by.x) / bumpArea);
     // The title's normal is turned with the object, the rest here is not: use it where the two agree.
     eye = normalize(eye), N = normalize(N);
     float3 face = normalize(cross(Px, Py));
@@ -411,6 +417,84 @@ Surface SurfaceOf(SamplerState colorState, float2 uv, Texture2D lightMap, Sample
     s.sheen = glossy * mirrored * saturate(baked * 1.6);
     return s;
 }
+)";
+
+// Wet floors ([graphics] wet_floors), in the same variant: level ground mirrors the last finished picture.
+constexpr const char* kWet = R"(
+Texture2D g_wetScene : register(t22);        // the last picture before the HUD, with mips
+Texture2D<float> g_wetDepth : register(t23); // how far away what it shows is
+SamplerState g_wetSampler : register(s14);
+float WetHash(float2 p) { p = frac(p * float2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return frac((p.x + p.y) * p.x); }
+float WetNoise(float2 p) {
+    float2 cell = floor(p), f = p - cell;
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(WetHash(cell), WetHash(cell + float2(1, 0)), f.x),
+                lerp(WetHash(cell + float2(0, 1)), WetHash(cell + 1.0), f.x), f.y);
+}
+// Where a place in the world was in that picture: uv times w, w.
+float3 WetPlace(float4 at) {
+    float3 clip = float3(dot(g_wetPicture[0], at), dot(g_wetPicture[1], at), dot(g_wetPicture[2], at));
+    return float3(clip.xy * float2(0.5, -0.5) + (0.5 + float2(0.5 / 1280.0, 0.5 / 720.0)) * clip.z, clip.z);
+}
+// Not filtered: between an outline and what is behind it there is nothing to hit.
+float WetDepth(float2 uv, uint2 size) { return g_wetDepth.Load(int3(min(uint2(saturate(uv) * size), size - 1), 0)); }
+// What a ray from P along R meets there; a: how sure. Steps of even length across the picture.
+float4 WetMirror(float3 P, float3 R, float rough) {
+    float3 from = WetPlace(float4(P, 1.0)), way = WetPlace(float4(R, 0.0));
+    float reach = way.z < 0.0 ? min(3000.0, (from.z - 5.0) / -way.z) : 3000.0;
+    float3 to = from + way * reach;
+    // uv and 1 / distance change evenly along the ray's line in the picture.
+    float3 a = float3(from.xy, 1.0) / from.z, b = float3(to.xy, 1.0) / to.z, d = b - a;
+    float2 leaves = (step(0.0, d.xy) - a.xy) / (abs(d.xy) < 1e-6 ? 1e-6 : d.xy);
+    float last = saturate(min(leaves.x, leaves.y)), before = 0.0, found = -1.0, was = from.z;
+    uint2 size;
+    g_wetDepth.GetDimensions(size.x, size.y);
+    [loop] for (int i = 1; i <= 40; ++i) {
+        float k = i / 40.0, s = last * k * (0.4 + 0.6 * k);
+        float3 at = a + d * s;
+        float z = 1.0 / at.z, behind = z - WetDepth(at.xy, size);
+        if (behind > 0.0 && behind < 22.0 + 1.5 * abs(z - was)) { found = s; break; }
+        before = s, was = z;
+    }
+    // Nothing there: the dim light of that part of the picture.
+    float3 color = g_wetScene.SampleLevel(g_wetSampler, (a + d * last).xy, 7.0).rgb * 0.55;
+    if (found < 0.0) return float4(color, 0.0);
+    [unroll] for (int j = 0; j < 4; ++j) {
+        float middle = 0.5 * (before + found);
+        float3 at = a + d * middle;
+        if (1.0 / at.z > WetDepth(at.xy, size)) found = middle; else before = middle;
+    }
+    float2 uv = (a + d * found).xy, edge = smoothstep(0.0, 0.08, min(uv, 1.0 - uv));
+    float away = reach * found * from.z / ((1.0 - found) * to.z + found * from.z);
+    float sure = edge.x * edge.y * (1.0 - smoothstep(0.6, 1.0, away / 3000.0));
+    float3 seen = g_wetScene.SampleLevel(g_wetSampler, uv, rough * log2(1.0 + away / 25.0)).rgb;
+    return float4(lerp(color, seen, sure), sure);
+}
+float3 Wet(float3 color, Surface surface, float2 bump, float tone, float4 pixel, float3 air) {
+    float4 at = float4((pixel.x * g_wet.z - 1.0) * pixel.w, (1.0 - pixel.y * g_wet.w) * pixel.w, pixel.w, 1.0);
+    float3 P = float3(dot(g_wetWorld[0], at), dot(g_wetWorld[1], at), dot(g_wetWorld[2], at));
+    float3 eye = float3(g_wetWorld[0].w, g_wetWorld[1].w, g_wetWorld[2].w) - P, face = cross(ddx(P), ddy(P));
+    float away = length(eye);
+    eye /= away;
+    face = normalize(dot(face, eye) < 0.0 ? -face : face);
+    float level = smoothstep(0.88, 0.97, face.y) * (1.0 - smoothstep(3000.0, 5000.0, away));
+    float2 wet = surface.wet * level * g_wet.x;
+    [branch] if (wet.y < 0.01) return color;
+    // Water stands in the low places, and the dark of a texture is mostly its seams and hollows.
+    float ground = 0.62 * WetNoise(P.xz / 210.0) + 0.27 * WetNoise(P.xz / 83.0 + 17.0) + 0.11 * WetNoise(P.xz / 31.0 + 5.0);
+    float puddle = wet.x * smoothstep(0.44, 0.52, ground + 0.22 * (0.30 - tone) + 0.06 * (g_wet.x - 0.5));
+    float3 slope = (surface.T * bump.x + surface.B * bump.y) * lerp(0.10, 0.008, puddle);
+    float3 N = normalize(face + slope * (1.0 - smoothstep(600.0, 2500.0, away)));
+    float3 R = reflect(-eye, N);
+    R = normalize(float3(R.x, max(R.y, 0.02), R.z));
+    float4 mirror = WetMirror(P + face * 1.5, R, lerp(0.75, 0.22, puddle));
+    float grazing = 1.0 - saturate(dot(N, eye));
+    float much = lerp(0.35, 1.0, grazing * grazing) * lerp(0.6 * wet.y, 1.0, puddle);
+    // Wet ground is darker; light adds up as light, not as the picture's numbers.
+    color *= 1.0 - 0.30 * max(puddle, 0.5 * wet.y);
+    float3 light = pow(mirror.rgb, 1.7) * 1.2 * air;
+    return sqrt(max(color * color * (1.0 - 0.5 * much) + light * much, 0.0));
+}
 
 )";
 }  // namespace
@@ -436,10 +520,10 @@ std::string remasteredSurface(const std::string& hlsl, const xenos::ShaderInfo& 
         source.insert(size_t(match.position() + match.length()), code);
         return true;
     };
-    if (!after(color, R"(1\]\.xy)", "// Seams and dark stains do not shine.\ntexel.rgb = texel.rgb * surface.tone + surface.sheen * smoothstep(0.02, 0.45, dot(texel.rgb, 1.0 / 3.0));\n") ||
+    if (!after(color, R"(1\]\.xy)", "wetTone = dot(texel.rgb, 1.0 / 3.0);\n// Seams and dark stains do not shine.\ntexel.rgb = texel.rgb * surface.tone + surface.sheen * smoothstep(0.02, 0.45, dot(texel.rgb, 1.0 / 3.0));\n") ||
         !after(light, R"(1\]\.zw)", "texel.rgb *= surface.lamp;\n") ||
         !after(normal, R"(2\]\.xy)",
-               "{ float3 n = texel.xyz * 2.0 - 1.0; n = normalize(float3(n.xy / max(n.z, 0.2) - surface.slope, 1.0)); texel.xyz = n * 0.5 + 0.5; }\n"))
+               "{ float3 n = texel.xyz * 2.0 - 1.0; n = normalize(float3(n.xy / max(n.z, 0.2) - surface.slope, 1.0)); wetBump = n.xy; texel.xyz = n * 0.5 + 0.5; }\n"))
         return {};
     const std::string start = "float4 oDepth = input.position.zzzz";
     const size_t begin = source.find(start);
@@ -448,13 +532,17 @@ std::string remasteredSurface(const std::string& hlsl, const xenos::ShaderInfo& 
     source.insert(begin, "Surface surface = SurfaceOf(s" + c + ", input.t[1].xy * g_textureScale[" + std::to_string(color / 2) +
                              (color % 2 ? "].zw" : "].xy") + ", t" + l + ", s" + l + ", input.t[1].zw * g_textureScale[" +
                              std::to_string(light / 2) + (light % 2 ? "].zw" : "].xy") +
-                             ", input.t[2].xy, input.t[4].xyz, input.t[5].xyz, input.t[8].xyz);\n    ");
+                             ", input.t[2].xy, input.t[4].xyz, input.t[5].xyz, input.t[8].xyz);\n    float2 wetBump = 0.0;\n    float wetTone = 0.0;\n    ");
+    const size_t end = source.find("output.color = oC;");
+    if (end == std::string::npos) return {};
+    // The air between (r10) dims what the floor mirrors as it does the floor.
+    source.insert(end, "if (g_wet.x > 0.0) oC[0].rgb = Wet(oC[0].rgb, surface, wetBump, wetTone, input.position, saturate(input.t[10].xyz));\n    ");
     const size_t main = source.find("PixelOutput main(");
     const size_t member = source.find("float4 g_lighting;");
     const size_t close = member == std::string::npos ? member : source.find("\n};", member);
     if (close == std::string::npos || main == std::string::npos) return {};
-    source.insert(main, kSurface);
-    source.insert(close, "\n    float4 g_pictureFade;\n    float4 g_detail;\n    float4 g_blade[4];\n    float4 g_surface;");
+    source.insert(main, std::string(kSurface) + kWet);
+    source.insert(close, "\n    float4 g_pictureFade;\n    float4 g_detail;\n    float4 g_blade[4];\n    float4 g_surface;\n    float4 g_wet;\n    float4 g_wetWorld[3];\n    float4 g_wetPicture[3];");
     return source;
 }
 

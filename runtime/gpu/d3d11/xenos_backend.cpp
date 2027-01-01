@@ -76,6 +76,9 @@ struct SharedConstants {
     float detail[4];       // shader_cache characterDetail: strength, 2 / the target's host size
     float blade[4][4];     // shader_cache bloodyBlade
     float surface[4];      // shader_cache remasteredSurface: strength
+    float wet[4];          // the same, wet floors: strength, 2 / the target's host size (z, w)
+    float wetWorld[3][4];    // a pixel's place in the world, as blade[0..2]
+    float wetPicture[3][4];  // a place in the last picture: x, y, w
 };
 
 // Layout of cbuffer ClipConstants in the translated vertex shaders (user clip planes).
@@ -830,7 +833,13 @@ struct XenosBackend::Impl {
         const float length = bladeLength[stain.hand];
         if (!(length > 25.0f && length < 250.0f)) return false;  // something else in the hand
         BladeBlood::length[stain.hand] = length, BladeBlood::seen[stain.hand] = true;
-        // clip = x * c0 + y * c1 + z * c2 + c3, then the viewport: solved for x, y, z from its x, y and w.
+        if (!unproject(c, shared, shared.blade)) return false;
+        shared.blade[3][0] = stain.amount, shared.blade[3][1] = length;
+        shared.blade[3][2] = 2.0f / float(scaledX(width)), shared.blade[3][3] = 2.0f / float(scaledY(height));
+        return true;
+    }
+    // clip = x * c0 + y * c1 + z * c2 + c3, then the viewport: solved for x, y, z from its x, y and w.
+    static bool unproject(const float* c, const SharedConstants& shared, float (*out)[4]) {
         double m[3][3], from[3];
         for (int k = 0; k < 4; ++k) {
             const double w = c[k * 4 + 3];
@@ -848,12 +857,10 @@ struct XenosBackend::Impl {
             double rest = 0.0;
             for (int i = 0; i < 3; ++i) {
                 const double value = minor(i, k) / whole;
-                shared.blade[k][i] = float(value), rest -= value * from[i];
+                out[k][i] = float(value), rest -= value * from[i];
             }
-            shared.blade[k][3] = float(rest);
+            out[k][3] = float(rest);
         }
-        shared.blade[3][0] = stain.amount, shared.blade[3][1] = length;
-        shared.blade[3][2] = 2.0f / float(scaledX(width)), shared.blade[3][3] = 2.0f / float(scaledY(height));
         return true;
     }
     uint32_t bladeAddress[2]{};
@@ -1155,6 +1162,50 @@ struct XenosBackend::Impl {
         auto* view = surfaceMaps.material(hash, known);
         if (!known) surfaceMaps.request(hash, fetch.format(), fetch.width(), fetch.height(), textures.linearBlocks(fetch));
         return view;
+    }
+    // Wet floors ([graphics] wet_floors) mirror the last picture: its camera (x, y and w of a place in the
+    // world) and the camera of this one, both taken from the floors' own draws.
+    float wetCamera[3][4]{}, wetCameraBefore[3][4]{};
+    uint64_t wetCameraFrame = ~0ull, wetSceneFrame = ~0ull;
+    bool wetFloor(SharedConstants& shared, uint32_t width, uint32_t height) {
+        const float* c = reinterpret_cast<const float*>(registers) + reg::SHADER_CONSTANT_000_X;  // c0: to the picture, c8: to the world
+        // Not the scene drawn upside down for the water's reflections.
+        const float turn = c[0] * (c[5] * c[11] - c[7] * c[9]) - c[1] * (c[4] * c[11] - c[7] * c[8]) + c[3] * (c[4] * c[9] - c[5] * c[8]);
+        if (!(turn > 0.0f) || !unproject(c, shared, shared.wetWorld)) return false;
+        for (int lane = 0; lane < 4; ++lane) {
+            const float at[3] = {shared.wetWorld[0][lane], shared.wetWorld[1][lane], shared.wetWorld[2][lane]};
+            for (int i = 0; i < 3; ++i)
+                shared.wetWorld[i][lane] = at[0] * c[32 + i] + at[1] * c[36 + i] + at[2] * c[40 + i] + (lane == 3 ? c[44 + i] : 0.0f);
+        }
+        // Most of a stage stands where it was made: its matrix is the camera's alone.
+        static const float still[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        if (std::memcmp(c + 32, still, sizeof(still)) == 0) {
+            for (int lane = 0; lane < 4; ++lane)
+                wetCamera[0][lane] = c[lane * 4], wetCamera[1][lane] = c[lane * 4 + 1], wetCamera[2][lane] = c[lane * 4 + 3];
+            wetCameraFrame = frames;
+        }
+        if (wetSceneFrame + 1 != frames) return false;  // no last picture
+        std::memcpy(shared.wetPicture, wetCameraBefore, sizeof(wetCameraBefore));
+        shared.wet[0] = float(host::settings().wetFloors) / 100.0f;
+        shared.wet[2] = 2.0f / float(scaledX(width)), shared.wet[3] = 2.0f / float(scaledY(height));
+        return true;
+    }
+    // The scene composite: what the next frame's floors mirror.
+    void keepWetScene(const xenos::ShaderInfo& info, UINT count) {
+        if (wetCameraFrame != frames || wetSceneFrame == frames) return;
+        ResolvedTexture *scene = nullptr, *depth = nullptr;
+        for (UINT slot = 0; slot < count; ++slot) {
+            if (info.textures[slot].fetchConstant == 2) scene = resolvedBinding(info, slot);
+            if (info.textures[slot].fetchConstant == 3) depth = resolvedBinding(info, slot);
+        }
+        if (!scene || !depth || !depth->depth) return;
+        TextureFetch fetch;
+        for (int i = 0; i < 6; ++i) fetch.words[i] = reg(reg::SHADER_CONSTANT_FETCH_00_0 + 2 * 6 + i);
+        if (postEffects.keepScene(scene->view, depth->texture, depth->view, (fetch.swizzle() & 7) == 2)) {
+            std::memcpy(wetCameraBefore, wetCamera, sizeof(wetCamera));
+            wetSceneFrame = frames;
+        }
+        forgetBoundState();  // the passes bound their own pipeline
     }
     PostEffects postEffects;
     lavalog::Recorder lavaLog{device, context};  // lava_Floor_Log.txt (issue #3)
@@ -1636,6 +1687,7 @@ struct XenosBackend::Impl {
         ID3D11SamplerState* pixelSamplers[16]{};
         ID3D11ShaderResourceView* surfaceMaterial = nullptr;
         bool surfaceDetail = false;
+        bool wetPicture = false;
         SharedConstants shared{};
         bool sharedValid = false;
         ClipConstants clip{};
@@ -1654,6 +1706,7 @@ struct XenosBackend::Impl {
         bound.valid = false;
         bound.surfaceMaterial = nullptr;
         bound.surfaceDetail = false;
+        bound.wetPicture = false;
         forgetTextureBindings();
     }
     struct ScopedTime {
@@ -1996,11 +2049,12 @@ struct XenosBackend::Impl {
         // Remastered surfaces: the world's lit draws, once their shader and material map are ready.
         ID3D11PixelShader* surfaced = nullptr;
         ID3D11ShaderResourceView* material = nullptr;
-        if (host::settings().remasteredSurfaces > 0 && ps && colorMask && !bloody && !blendedPictures)
+        if ((host::settings().remasteredSurfaces > 0 || host::settings().wetFloors > 0) && ps && colorMask && !bloody && !blendedPictures)
             if ((surfaced = workerVariant(*ps, psHash, ps->surfaceSource[smoothedTest], ps->pixelSurface[smoothedTest])))
                 material = surfaceMaterial();
         if (!material) surfaced = nullptr;
         if (surfaced) shared.surface[0] = float(host::settings().remasteredSurfaces) / 100.0f;
+        const bool wet = surfaced && host::settings().wetFloors > 0 && wetFloor(shared, firstTarget->width, firstTarget->height);
         shared.alphaTest[3] = float(shadowScale);  // fineShadows; the composite has its own use for it below
         for (int i = 0; i < 16; ++i) {
             shared.textureSize[i][0] = shared.textureSize[i][1] = shared.textureSize[i][2] = 1.0f;
@@ -2037,6 +2091,7 @@ struct XenosBackend::Impl {
             forgetBoundState();
         }
         if (ps && psHash == kSceneCompositeShader) {
+            if (host::settings().wetFloors > 0) keepWetScene(ps->info, pixelViewCount);
             if (postEffects.enabled()) substituteCompositeScene(ps->info, pixelViews, pixelViewCount);
             noteSceneDepth(ps->info, pixelViewCount);
         } else if (ps && psHash == kBloomShrinkShader) {
@@ -2222,6 +2277,13 @@ struct XenosBackend::Impl {
                 context->PSSetShaderResources(20, 1, &detail);
                 context->PSSetSamplers(13, 1, &surfaceSampler);
                 bound.surfaceDetail = true;
+            }
+            if (wet && !bound.wetPicture) {
+                ID3D11ShaderResourceView* picture[2] = {postEffects.keptScene(), postEffects.keptDepth()};
+                ID3D11SamplerState* clamp = postEffects.clampSampler();
+                context->PSSetShaderResources(22, 2, picture);
+                context->PSSetSamplers(14, 1, &clamp);
+                bound.wetPicture = true;
             }
             if (surfaced && material != bound.surfaceMaterial) {
                 context->PSSetShaderResources(21, 1, &material);

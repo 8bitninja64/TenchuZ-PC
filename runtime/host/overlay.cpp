@@ -742,6 +742,8 @@ bool drawGraphics(Settings& st) {
     ImGui::TextDisabled("Leaves, fences and cloth without jagged edges. Needs anti-aliasing (MSAA), best at 4x or 8x.");
     changed |= ImGui::SliderInt("Remastered surfaces", &st.remasteredSurfaces, 0, 100, st.remasteredSurfaces ? "%d%%" : "Off");
     ImGui::TextDisabled("Fine wood, plaster, stone and earth with relief and shine. Off: the original.");
+    changed |= ImGui::SliderInt("Wet floors", &st.wetFloors, 0, 100, st.wetFloors ? "%d%%" : "Off");
+    ImGui::TextDisabled("Ground and floors look wet and mirror what stands on them, with puddles outside. Off: the original.");
     changed |= ImGui::SliderInt("Character detail", &st.characterDetail, 0, 100, st.characterDetail ? "%d%%" : "Off");
     ImGui::TextDisabled("Folds, weave and armor on characters catch the light. Off: the original.");
     changed |= ImGui::Checkbox("Smooth water caustics", &st.smoothCaustics);

@@ -51,6 +51,13 @@ public:
     // centers lie on texel corners (Direct3D 9's half-pixel offset): the copy the composite reads is
     // half a pixel soft, and SMAA finds almost none of its edges there. So this runs before it.
     ID3D11ShaderResourceView* smoothScene(ID3D11Texture2D* scene, ID3D11ShaderResourceView* sceneView);
+    // Wet floors ([graphics] wet_floors): keeps the scene (half size, with mips) and how far away its
+    // places are for the next frame's floors to mirror. swapped: red and blue change places.
+    bool keepScene(ID3D11ShaderResourceView* sceneView, ID3D11Texture2D* depth, ID3D11ShaderResourceView* depthView,
+                   bool swapped);
+    ID3D11ShaderResourceView* keptScene() const { return keptScene_.view; }
+    ID3D11ShaderResourceView* keptDepth() const { return keptDepth_.view; }
+    ID3D11SamplerState* clampSampler() const { return linearClamp_; }
     // Stable bloom at resolution scales above 1: the bloom shrink's 16 taps sample the scaled
     // scene at fixed UV offsets, so each covers 1/scale^2 of its original footprint and small
     // highlights sparkle. It reads this instead: the scene averaged back to its guest size
@@ -72,7 +79,7 @@ private:
         UINT width = 0, height = 0;
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     };
-    bool ensure(Target& target, UINT width, UINT height, DXGI_FORMAT format);
+    bool ensure(Target& target, UINT width, UINT height, DXGI_FORMAT format, bool mips = false);
     void bindCommonState();
     void writeConstants(const void* data, size_t size);
     void pass(ID3D11PixelShader* shader, const Target& target, ID3D11ShaderResourceView* const* inputs, UINT count,
@@ -105,7 +112,8 @@ private:
     ID3D11Buffer* constants_ = nullptr;
     ID3D11SamplerState* pointClamp_ = nullptr;
     ID3D11SamplerState* linearClamp_ = nullptr;
-    Target viewDepth_, occlusion_[2], indirect_[2], output_, bloom_;
+    Target viewDepth_, occlusion_[2], indirect_[2], output_, bloom_, keptScene_, keptDepth_;
+    ID3D11PixelShader* shrink_ = nullptr;  // the scene at half size
 
     // Projection votes of this frame's depth-writing draws; the winner of the last frame
     // stands in when a frame has none.

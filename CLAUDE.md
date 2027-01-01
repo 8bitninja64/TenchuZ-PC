@@ -1293,3 +1293,11 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - The color texture's alpha is also the alpha test (reference 0.996 on solid walls): scaling it makes walls vanish.
 - vkd3d-shader wants float3 gradients for Texture2DArray.SampleGrad. Run --compile-shaders on Linux after any shader edit.
 - windows.h defines `near` and `far`: no variables of that name in files that include d3d11.h.
+
+## Wet floors (2027-01-01)
+- `[graphics] wet_floors`, off by default, in the `remasteredSurface` variant (shader_cache `kWet`; t22 kept picture, t23 its distances, s14).
+  xenos_backend `wetFloor` / `keepWetScene`, post_effects `keepScene`. docs/GRAPHICS_ENHANCEMENTS.md has the design.
+- World shaders: c0-c3 world-view-projection, c8-c11 world. With MSAA the scene is drawn in 640-wide tiles: never test for a 1280-wide target.
+- The scene resolve holds blue and red swapped (the composite's fetch swizzle puts them right): check it when reading the scene directly.
+- Read the distances unfiltered when tracing rays: filtered ones draw a net around characters.
+- Plain earth is classified as plaster; on level ground treat both as earth.

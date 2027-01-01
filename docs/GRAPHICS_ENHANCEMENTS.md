@@ -258,3 +258,31 @@ Checked:
 
 Limits: the sorting is a guess. Light planks without clear grain can get plaster, and a few dark stones wood. Leaves,
 grass, white paper and strongly colored pictures are left alone. Models keep their shape: outlines are as angular as before.
+
+## Wet floors
+
+| Setting | Default | What it does |
+|---|---|---|
+| `[graphics] wet_floors` | 0 | Percent, 0-100. Level ground and floors look wet and mirror what stands on them; puddles on stone and earth, a thin film on wood. At once. 0 is the original |
+
+Works with `remastered_surfaces` or alone; both are the same shader variant (`kSurface` and `kWet` in `shader_cache.cpp`).
+
+- At the scene composite the finished picture (before the HUD) is kept at half size with mips, with its distances and its
+  camera. The next frame's floors look up what their mirrored rays meet in it, so a reflection is one frame old.
+- The camera comes from the floors' own draws (c0-c3 to the picture, c8-c11 to the world). The scene drawn upside down for
+  the water's reflections is left out by the sign of its matrix.
+- Only level places of a known material get wet, so characters, walls, leaves and water stay as they are. Puddles lie at
+  fixed places in the world, first in the dark hollows of a texture.
+
+Checked:
+
+- Ninja Training (wood) and mission 1 (earth, stone, bridge), off and on, with and without remastered surfaces, also with MSAA 4x,
+  smooth cut-out edges and high shadow quality.
+- Speed, RTX 3070, mission 1 at 4K, unlimited, three times each: 9.0 and 11.0 ms a frame alone (111 and 91 fps), 11.1 and
+  12.4 with remastered surfaces at 100 (90 and 81 fps). No frame over 33 ms when turned on.
+- Shimmer while the camera turns: the same share of back-and-forth change as without it.
+- Linux: builds, and all shaders compile. Not looked at there. Android, AMD and Intel graphics: not tested.
+- Not seen: other missions, the hideout, daylight, combat.
+
+Limits: only what is in the picture can be mirrored; the rest gets a dim glow. Indoor floors get wet too: nothing tells
+inside from outside. The first time, a floor waits some seconds for its shader and looks original until then.

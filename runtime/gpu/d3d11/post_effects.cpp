@@ -62,7 +62,7 @@ cbuffer PostFx : register(b0) {
     float strength;        // occlusion exponent; 0 = no occlusion
     float maxDistance;     // occlusion fades out toward this depth
     float sharpness;       // CAS sharpness 0-1; negative = no sharpening
-    uint debugView;        // 1: the occlusion alone (TENCHU_TRACE=aoview)
+    uint debugView;        // 1: the occlusion alone (TENCHU_TRACE=aoview); shrink: red and blue change places
     int2 blurStep;         // (1, 0) or (0, 1)
     int boxSize;           // stable bloom: source texels per target texel vertically
     float indirectStrength;  // experimental bounce light; 0 = off
@@ -289,6 +289,12 @@ float4 apply(float4 position : SV_Position) : SV_Target {
     return color;
 }
 
+// ---- Wet floors: the scene at half size (the middle of each 2x2 block).
+float4 shrink(float4 position : SV_Position) : SV_Target {
+    float4 color = scene.SampleLevel(linearClamp, position.xy * texel, 0);
+    return debugView ? color.bgra : color;
+}
+
 // ---- Stable bloom: the average of each boxWidth x boxSize block (one guest texel; ultrawide
 // pictures are rendered wider, so boxWidth may be fractional: the block's columns are rounded).
 Texture2D boxIn : register(t0);
@@ -408,7 +414,7 @@ void PostEffects::initialize(ID3D11Device* device, ID3D11DeviceContext* context)
     }
     const std::pair<const char*, ID3D11PixelShader**> pixelShaders[] = {
         {"prepass", &prepass_}, {"gtao", &gtao_}, {"blur", &blur_}, {"gtaoIndirect", &gtaoIndirect_},
-        {"blurIndirect", &blurIndirect_}, {"apply", &apply_}, {"downsample", &downsample_}};
+        {"blurIndirect", &blurIndirect_}, {"apply", &apply_}, {"downsample", &downsample_}, {"shrink", &shrink_}};
     for (const auto& [entry, shader] : pixelShaders)
         if (ID3DBlob* code = compile(entry, "ps_5_0")) {
             device_->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, shader);
@@ -427,7 +433,7 @@ void PostEffects::initialize(ID3D11Device* device, ID3D11DeviceContext* context)
     device_->CreateSamplerState(&sampler, &pointClamp_);
     sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
     device_->CreateSamplerState(&sampler, &linearClamp_);
-    ready_ = vertex_ && prepass_ && gtao_ && blur_ && gtaoIndirect_ && blurIndirect_ && apply_ && downsample_ &&
+    ready_ = vertex_ && prepass_ && gtao_ && blur_ && gtaoIndirect_ && blurIndirect_ && apply_ && downsample_ && shrink_ &&
              constants_ && pointClamp_ && linearClamp_;
     if (!ready_) logf("[postfx] unavailable (shader or state creation failed)");
 }
@@ -442,7 +448,7 @@ bool PostEffects::wantsProjection() const {
     static const bool trace = traceEnabled("postfx");
     const host::Settings& s = host::settings();
     // While the menu is open the haze may be turned on for the paused frame (live preview).
-    return ready_ && (s.ambientOcclusion || s.haze > 0 || s.impactFocus > 0 || host::overlay::isOpen() || trace);
+    return ready_ && (s.ambientOcclusion || s.haze > 0 || s.impactFocus > 0 || s.wetFloors > 0 || host::overlay::isOpen() || trace);
 }
 
 void PostEffects::noteProjection(const float* constants, float zScale, float zOffset) {
@@ -529,7 +535,7 @@ void PostEffects::skipped(const char* reason) {
     ++skippedCount_;
 }
 
-bool PostEffects::ensure(Target& target, UINT width, UINT height, DXGI_FORMAT format) {
+bool PostEffects::ensure(Target& target, UINT width, UINT height, DXGI_FORMAT format, bool mips) {
     if (target.texture && target.width == width && target.height == height && target.format == format) return true;
     release(target.view);
     release(target.target);
@@ -537,10 +543,12 @@ bool PostEffects::ensure(Target& target, UINT width, UINT height, DXGI_FORMAT fo
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width;
     desc.Height = height;
-    desc.MipLevels = desc.ArraySize = 1;
+    desc.MipLevels = mips ? 0 : 1;
+    desc.ArraySize = 1;
     desc.Format = format;
     desc.SampleDesc.Count = 1;
     desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    desc.MiscFlags = mips ? D3D11_RESOURCE_MISC_GENERATE_MIPS : 0;
     if (FAILED(device_->CreateTexture2D(&desc, nullptr, &target.texture))) return false;
     device_->CreateRenderTargetView(target.texture, nullptr, &target.target);
     device_->CreateShaderResourceView(target.texture, nullptr, &target.view);
@@ -787,6 +795,32 @@ ID3D11ShaderResourceView* PostEffects::processScene(ID3D11Texture2D* scene, ID3D
     lastValid_ = true;
     ++applied_;
     return output_.view;
+}
+
+bool PostEffects::keepScene(ID3D11ShaderResourceView* sceneView, ID3D11Texture2D* depth, ID3D11ShaderResourceView* depthView,
+                            bool swapped) {
+    const Projection* camera = projection();
+    D3D11_TEXTURE2D_DESC desc{};
+    depth->GetDesc(&desc);
+    const UINT width = (desc.Width + 1) / 2, height = (desc.Height + 1) / 2;
+    if (!ready_ || !camera || desc.Format != DXGI_FORMAT_R32G32_FLOAT ||
+        !ensure(keptScene_, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, true) ||
+        !ensure(keptDepth_, width, height, DXGI_FORMAT_R32_FLOAT))
+        return false;
+    bindCommonState();
+    PostConstants k{};
+    k.projA = camera->a;
+    k.projB = camera->b;
+    k.depthScale = camera->zScale;
+    k.depthOffset = camera->zOffset;
+    k.texel[0] = 1.0f / float(width);
+    k.texel[1] = 1.0f / float(height);
+    k.debugView = swapped;
+    writeConstants(&k, sizeof(k));
+    pass(prepass_, keptDepth_, &depthView, 1);
+    pass(shrink_, keptScene_, &sceneView, 1);
+    context_->GenerateMips(keptScene_.view);
+    return true;
 }
 
 ID3D11ShaderResourceView* PostEffects::bloomSource(ID3D11ShaderResourceView* sceneView, UINT guestWidth,
