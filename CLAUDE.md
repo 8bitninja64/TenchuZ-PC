@@ -1301,3 +1301,8 @@ textures to build/resolved; `TENCHU_PROF=start,seconds` with trace `prof`;
 - The scene resolve holds blue and red swapped (the composite's fetch swizzle puts them right): check it when reading the scene directly.
 - Read the distances unfiltered when tracing rays: filtered ones draw a net around characters.
 - Plain earth is classified as plaster; on level ground treat both as earth.
+
+## Remastered Graphics tab (2027-01-01)
+- Remastered surfaces, wet floors and character detail have their own page after Graphics in both menus (overlay `drawRemastered`,
+  recomp_options "Remastered Graphics"). New remaster effects go there. The ini keys stay under `[graphics]`.
+- Control command `menu <n>`: 2 is now this page, so every later page moved up by one.

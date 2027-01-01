@@ -261,6 +261,8 @@ grass, white paper and strongly colored pictures are left alone. Models keep the
 
 ## Wet floors
 
+In the menus: Remastered Graphics, with remastered surfaces and character detail.
+
 | Setting | Default | What it does |
 |---|---|---|
 | `[graphics] wet_floors` | 0 | Percent, 0-100. Level ground and floors look wet and mirror what stands on them; puddles on stone and earth, a thin film on wood. At once. 0 is the original |

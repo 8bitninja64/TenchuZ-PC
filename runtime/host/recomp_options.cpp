@@ -237,12 +237,6 @@ std::vector<Category> build() {
                               &Settings::smoothCutouts);
         cutouts.enabled = [] { return settings().msaa > 1; };
         graphics.items.push_back(cutouts);
-        graphics.items.push_back(list<int>("Remastered Surfaces", "Fine wood, plaster, stone and earth.\nOff: the original.",
-                                           &Settings::remasteredSurfaces, range(0, 100, 10), percentOrOff));
-        graphics.items.push_back(list<int>("Wet Floors", "Wet ground that mirrors what is above it.\nOff: the original.",
-                                           &Settings::wetFloors, range(0, 100, 10), percentOrOff));
-        graphics.items.push_back(list<int>("Character Detail", "Folds, weave and armor catch the light.\nOff: the original.",
-                                           &Settings::characterDetail, range(0, 100, 10), percentOrOff));
         graphics.items.push_back(toggle("Smooth Water Caustics", "Light from water moves evenly on walls.\nShows above 30 FPS.",
                                         &Settings::smoothCaustics));
     }
@@ -257,6 +251,15 @@ std::vector<Category> build() {
                                        {1, 2, 4, 8},
                                        [](int v) { return v <= 1 ? std::string("Off") : std::to_string(v) + "x"; }, true));
     out.push_back(graphics);
+
+    Category remastered{"Remastered Graphics", "New surfaces on top of the game's own.\nAll off: the original.", {}};
+    remastered.items.push_back(list<int>("Remastered Surfaces", "Fine wood, plaster, stone and earth.\nOff: the original.",
+                                         &Settings::remasteredSurfaces, range(0, 100, 10), percentOrOff));
+    remastered.items.push_back(list<int>("Wet Floors", "Wet ground that mirrors what is above it.\nOff: the original.",
+                                         &Settings::wetFloors, range(0, 100, 10), percentOrOff));
+    remastered.items.push_back(list<int>("Character Detail", "Folds, weave and armor catch the light.\nOff: the original.",
+                                         &Settings::characterDetail, range(0, 100, 10), percentOrOff));
+    out.push_back(remastered);
 
     Category color{"Color & Lighting", "Color grading of the 3D scene.\nThe HUD and menus keep their colors.", {}};
     {

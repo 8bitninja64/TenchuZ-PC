@@ -95,10 +95,10 @@ ULONGLONG g_padCaptureSince = 0;
 std::atomic<bool> g_popupOpen{false};
 
 enum Section {
-    kDisplay, kGraphics, kColor, kAudio, kGame, kMultiplayer, kControls, kMissions, kCheats, kMods, kExtras, kUpdate, kAbout,
+    kDisplay, kGraphics, kRemastered, kColor, kAudio, kGame, kMultiplayer, kControls, kMissions, kCheats, kMods, kExtras, kUpdate, kAbout,
     kSectionCount
 };
-const char* kSectionNames[kSectionCount] = {"Display",  "Graphics", "Color",  "Audio", "Game",   "Multiplayer",
+const char* kSectionNames[kSectionCount] = {"Display",  "Graphics", "Remastered Graphics", "Color",  "Audio", "Game",   "Multiplayer",
                                             "Controls", "Missions", "Cheats", "Mods",  "Extras", "Update", "About"};
 int g_section = 0;
 // Two panes: choosing a section moves the highlight into its options; B
@@ -740,12 +740,6 @@ bool drawGraphics(Settings& st) {
     changed |= ImGui::Checkbox("Smooth cut-out edges", &st.smoothCutouts);
     ImGui::EndDisabled();
     ImGui::TextDisabled("Leaves, fences and cloth without jagged edges. Needs anti-aliasing (MSAA), best at 4x or 8x.");
-    changed |= ImGui::SliderInt("Remastered surfaces", &st.remasteredSurfaces, 0, 100, st.remasteredSurfaces ? "%d%%" : "Off");
-    ImGui::TextDisabled("Fine wood, plaster, stone and earth with relief and shine. Off: the original.");
-    changed |= ImGui::SliderInt("Wet floors", &st.wetFloors, 0, 100, st.wetFloors ? "%d%%" : "Off");
-    ImGui::TextDisabled("Ground and floors look wet and mirror what stands on them, with puddles outside. Off: the original.");
-    changed |= ImGui::SliderInt("Character detail", &st.characterDetail, 0, 100, st.characterDetail ? "%d%%" : "Off");
-    ImGui::TextDisabled("Folds, weave and armor on characters catch the light. Off: the original.");
     changed |= ImGui::Checkbox("Smooth water caustics", &st.smoothCaustics);
     ImGui::TextDisabled("The moving light of water on walls fades from picture to picture. Shows above 30 fps.");
     ImGui::Spacing();
@@ -787,6 +781,22 @@ bool drawGraphics(Settings& st) {
         ImGui::EndCombo();
     }
     if (st.msaa == 8 && st.resolutionScale >= 3) ImGui::TextDisabled("4x at internal resolutions of 4K and above.");
+    return changed;
+}
+
+// The new layers on top of the title's own picture (gpu/d3d11/surface_maps.h, shader_cache.cpp); they apply live.
+bool drawRemastered(Settings& st) {
+    bool changed = false;
+    focusFirstOption();
+    // No typing: a slider that is focused first would open as a text field.
+    changed |= ImGui::SliderInt("Remastered surfaces", &st.remasteredSurfaces, 0, 100, st.remasteredSurfaces ? "%d%%" : "Off", ImGuiSliderFlags_NoInput);
+    ImGui::TextDisabled("Fine wood, plaster, stone and earth with relief and shine. Off: the original.");
+    changed |= ImGui::SliderInt("Wet floors", &st.wetFloors, 0, 100, st.wetFloors ? "%d%%" : "Off", ImGuiSliderFlags_NoInput);
+    ImGui::TextDisabled("Ground and floors look wet and mirror what stands on them, with puddles outside. Off: the original.");
+    changed |= ImGui::SliderInt("Character detail", &st.characterDetail, 0, 100, st.characterDetail ? "%d%%" : "Off", ImGuiSliderFlags_NoInput);
+    ImGui::TextDisabled("Folds, weave and armor on characters catch the light. Off: the original.");
+    ImGui::Spacing();
+    ImGui::TextDisabled("Each works alone. The first time, a surface keeps its original look for some seconds.");
     return changed;
 }
 
@@ -1796,7 +1806,10 @@ void drawMenu() {
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));  // drawn below, rounded
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(style.ItemSpacing.x, 4 * u));
-    const float entryHeight = ImGui::GetTextLineHeight() * 1.5f;
+    // Lower entries rather than Quit out of sight below the column.
+    const float under = 6 * u + 4 * u + (launcher ? 2.0f : 1.0f) * (ImGui::GetFrameHeight() + style.ItemSpacing.y);
+    const float fitting = (ImGui::GetContentRegionAvail().y - under) / float(kSectionCount) - 4 * u;
+    const float entryHeight = std::clamp(fitting, ImGui::GetTextLineHeight() * 1.05f, ImGui::GetTextLineHeight() * 1.5f);
     const float entryWidth = ImGui::GetContentRegionAvail().x;  // beside the scroll bar, if there is one
     // Fills go under the entries' words: channel 0 for the fills, 1 for the entries.
     ImDrawList* column = ImGui::GetWindowDrawList();
@@ -1873,6 +1886,7 @@ void drawMenu() {
     static const char* const kSectionHints[kSectionCount] = {
         "Window, frame rate, picture shape and the HUD.",
         "Effects of the 3D scene. The HUD and menus are not affected.",
+        "New surfaces and wet ground on top of the game's own. All off: the original.",
         "Exposure, colors, haze and the light of lanterns.",
         "Volume and speakers.",
         "Language, updates and the game's own behaviour.",
@@ -1906,6 +1920,7 @@ void drawMenu() {
     switch (g_section) {
     case kDisplay: changed |= drawDisplay(st); break;
     case kGraphics: changed |= drawGraphics(st); break;
+    case kRemastered: changed |= drawRemastered(st); break;
     case kColor: changed |= drawColor(st); break;
     case kAudio: changed |= drawAudio(st); break;
     case kGame: changed |= drawGame(st); break;
